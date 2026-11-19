@@ -467,23 +467,120 @@ def test_absent_hour_is_skipped_until_recheck(tmp_path, gridsat, monkeypatch):
     assert len(calls) == 2
 
 
-def test_complete_hour_skips_the_download(tmp_path, gridsat, monkeypatch):
-    storms = tmp_path / "storms.json.gz"
-    sid = "1992269S05087"
-    _write_storms(storms, _one_storm(sid, "1992-09-25 00:00:00", -5.0, 88.0))
+def _forbid_real_upload(gridsat, monkeypatch):
+    def real_uploader(*_args, **_kwargs):
+        raise AssertionError("real uploader")
+
+    monkeypatch.setattr(gridsat, "make_s3_client", real_uploader)
+
+
+def _hour_pair(tmp_path):
+    """One complete hour with a NetCDF, plus a second manifest record."""
     out = tmp_path / "out"
+    source = tmp_path / "source"
+    source.mkdir()
+    sid = "1992269S05087"
     rel = f"{sid}/199209250000.jpg"
     _jpeg(out / rel)
     name = "GRIDSAT-B1.1992.09.25.00.v02r01.nc"
-    (out / "manifest.json").write_text(json.dumps({
-        "hours": {name: {"status": "complete", "source": "nodd", "frames": [rel]}}
-    }))
+    nc = source / name
+    nc.write_bytes(b"NetCDF")
+    other = "GRIDSAT-B1.1992.09.25.03.v02r01.nc"
+    other_rel = "1992268N11193/199209250300.jpg"
+    _jpeg(out / other_rel)
+    kept = {"status": "complete", "source": "nodd", "frames": [other_rel]}
+    manifest = out / "manifest.json"
+    manifest.write_text(json.dumps({
+        "hours": {
+            name: {"status": "complete", "source": "nodd", "frames": [rel]},
+            other: kept,
+        }
+    }) + "\n")
+    return out, source, name, rel, nc, other, kept
+
+
+def test_successful_upload_deletes_the_hour_and_keeps_the_other_record(
+    tmp_path, gridsat, monkeypatch
+):
+    """Puts succeed, then the NetCDF and the crops go away. The other hour stays."""
+    storms = tmp_path / "storms.json.gz"
+    sid = "1992269S05087"
+    _write_storms(storms, _one_storm(sid, "1992-09-25 00:00:00", -5.0, 88.0))
+    out, source, name, rel, nc, other, kept = _hour_pair(tmp_path)
+    during = {}
+
+    def ok(directory, frames):
+        during["jpeg"] = (Path(directory) / rel).is_file()
+        during["nc"] = nc.is_file()
+        during["frames"] = list(frames)
 
     def fail(url, dest):
         raise AssertionError(url)
 
+    monkeypatch.setattr(gridsat, "upload_hour", ok)
     monkeypatch.setattr(gridsat, "fetch", fail)
-    gridsat.main(["--dates", "1992-09-25", "--out", str(out), "--storms", str(storms)])
+    _forbid_real_upload(gridsat, monkeypatch)
+    gridsat.main([
+        "--dates", "1992-09-25",
+        "--out", str(out),
+        "--storms", str(storms),
+        "--source-dir", str(source),
+    ])
+    assert during == {"jpeg": True, "nc": True, "frames": [rel]}
+    assert not (out / rel).exists()
+    assert not nc.exists()
+    assert (out / kept["frames"][0]).is_file()
+    body = json.loads((out / "manifest.json").read_text())
+    assert body["hours"][name]["status"] == "uploaded"
+    assert body["hours"][name]["frames"] == [rel]
+    assert body["hours"][other] == kept
+
+
+def test_failed_upload_keeps_the_crops_and_leaves_the_hour_complete(
+    tmp_path, gridsat, monkeypatch
+):
+    out, source, name, rel, nc, other, kept = _hour_pair(tmp_path)
+    during = {}
+
+    def bad(directory, frames):
+        during["jpeg"] = (Path(directory) / frames[0]).is_file()
+        during["nc"] = nc.is_file()
+        raise RuntimeError("put failed")
+
+    monkeypatch.setattr(gridsat, "upload_hour", bad)
+    _forbid_real_upload(gridsat, monkeypatch)
+    result = gridsat.process_hour(
+        name, [], str(out), str(source), str(out / "manifest.json"), False
+    )
+    assert result == "complete"
+    assert during["jpeg"] is True
+    assert during["nc"] is True
+    assert (out / rel).is_file()
+    assert nc.is_file()
+    body = json.loads((out / "manifest.json").read_text())
+    assert body["hours"][name]["status"] == "complete"
+    assert body["hours"][name]["frames"] == [rel]
+    assert body["hours"][other] == kept
+
+
+def test_put_jpeg_uses_the_published_key(tmp_path, gridsat):
+    rel = "1992269S05087/199209250000.jpg"
+    path = tmp_path / rel
+    _jpeg(path)
+    puts = []
+
+    class Client:
+        def put_object(self, **kwargs):
+            puts.append(kwargs)
+
+    gridsat.put_jpeg(Client(), str(path), rel)
+    assert puts == [{
+        "Bucket": "makoa.link",
+        "Key": "hurricane-gridsat/1992269S05087/199209250000.jpg",
+        "Body": path.read_bytes(),
+        "ContentType": "image/jpeg",
+        "CacheControl": "public, max-age=31536000, immutable",
+    }]
 
 
 def test_worker_count_is_one_through_eight(gridsat):
@@ -614,7 +711,7 @@ def test_two_hour_records_both_survive(tmp_path):
     assert body["hours"]["hour-b.nc"]["frames"] == ["hour-b.nc.jpg"]
 
 
-def _two_complete_hours(tmp_path):
+def _two_complete_hours(tmp_path, status="complete"):
     """Two finished hours. An empty source dir means a miss cannot download."""
     storms_path = tmp_path / "storms.json.gz"
     out = tmp_path / "out"
@@ -644,7 +741,7 @@ def _two_complete_hours(tmp_path):
             + when[0:4] + "." + when[5:7] + "." + when[8:10] + "."
             + when[11:13] + ".v02r01.nc"
         )
-        manifest_hours[name] = {"status": "complete", "source": "nodd", "frames": [rel]}
+        manifest_hours[name] = {"status": status, "source": "nodd", "frames": [rel]}
     _write_storms(storms_path, payload)
     (out / "manifest.json").write_text(json.dumps({"hours": manifest_hours}) + "\n")
     return storms_path, out, source, manifest_hours
@@ -660,6 +757,13 @@ def _forbid_popen(gridsat, monkeypatch):
 def test_one_worker_does_not_start_a_process(tmp_path, gridsat, monkeypatch):
     storms_path, out, source, manifest_hours = _two_complete_hours(tmp_path)
     _forbid_popen(gridsat, monkeypatch)
+    uploaded = []
+
+    def ok(_directory, frames):
+        uploaded.append(list(frames))
+
+    monkeypatch.setattr(gridsat, "upload_hour", ok)
+    _forbid_real_upload(gridsat, monkeypatch)
     gridsat.main([
         "--dates", "1992-09-25",
         "--out", str(out),
@@ -669,6 +773,11 @@ def test_one_worker_does_not_start_a_process(tmp_path, gridsat, monkeypatch):
     ])
     body = json.loads((out / "manifest.json").read_text())
     assert set(body["hours"]) == set(manifest_hours)
+    assert sorted(uploaded) == sorted(record["frames"] for record in manifest_hours.values())
+    for name, record in manifest_hours.items():
+        assert body["hours"][name]["status"] == "uploaded"
+        assert body["hours"][name]["frames"] == record["frames"]
+        assert not (out / record["frames"][0]).exists()
 
 
 def test_one_hour_stays_in_this_process(tmp_path, gridsat, monkeypatch):
@@ -686,6 +795,12 @@ def test_one_hour_stays_in_this_process(tmp_path, gridsat, monkeypatch):
         "hours": {name: {"status": "complete", "source": "nodd", "frames": [rel]}}
     }))
     _forbid_popen(gridsat, monkeypatch)
+
+    def ok(_directory, frames):
+        assert frames == [rel]
+
+    monkeypatch.setattr(gridsat, "upload_hour", ok)
+    _forbid_real_upload(gridsat, monkeypatch)
     gridsat.main([
         "--dates", "1992-09-25",
         "--out", str(out),
@@ -695,12 +810,13 @@ def test_one_hour_stays_in_this_process(tmp_path, gridsat, monkeypatch):
     ])
     body = json.loads((out / "manifest.json").read_text())
     assert body["hours"][name]["frames"] == [rel]
-    assert body["hours"][name]["status"] == "complete"
+    assert body["hours"][name]["status"] == "uploaded"
+    assert not (out / rel).exists()
 
 
 def test_two_workers_keep_both_hour_records(tmp_path):
-    """Two processes skip two finished hours, and both records remain."""
-    storms_path, out, source, manifest_hours = _two_complete_hours(tmp_path)
+    """Two processes skip two uploaded hours, and both records remain."""
+    storms_path, out, source, manifest_hours = _two_complete_hours(tmp_path, status="uploaded")
     proc = subprocess.run(
         [
             sys.executable, str(SCRIPT),
@@ -729,15 +845,17 @@ def test_two_workers_keep_both_hour_records(tmp_path):
     body = json.loads((out / "manifest.json").read_text())
     assert set(body["hours"]) == set(manifest_hours)
     for name, record in manifest_hours.items():
-        assert body["hours"][name]["status"] == "complete"
-        assert body["hours"][name]["frames"] == record["frames"]
+        assert body["hours"][name] == record
+        assert (out / record["frames"][0]).is_file()
 
 
 def test_date_line_join_and_fill(tmp_path):
     """A contiguous longitude slice misses the date line. A fill window writes no JPEG.
 
     The NetCDF is synthetic and the child does not download. The fill file is
-    only a few MB and is opened and recorded empty, not skipped for its length.
+    only a few MB and is opened, recorded empty, and deleted. It is not
+    uploaded. The scene hour is uploaded by a replacement uploader, which
+    then deletes that NetCDF and that crop.
     """
     child = textwrap.dedent(
         """
@@ -809,21 +927,33 @@ def test_date_line_join_and_fill(tmp_path):
         with gzip.open(storms_path, "wb") as handle:
             handle.write(json.dumps(storms).encode("utf-8"))
         out = os.path.join(work, "out")
+        calls = []
+
+        def upload_hour(directory, frames):
+            for rel in frames:
+                data = open(os.path.join(directory, rel), "rb").read()
+                assert data[:2] == b"\\xff\\xd8" and data[-2:] == b"\\xff\\xd9"
+                calls.append(rel)
+
+        mod.upload_hour = upload_hour
         mod.main([
             "--dates", "1992-09-25",
             "--out", out,
             "--storms", storms_path,
             "--source-dir", source,
         ])
+        empty_name = "GRIDSAT-B1.1992.09.25.00.v02r01.nc"
+        ward_name = "GRIDSAT-B1.1992.09.25.03.v02r01.nc"
         manifest = json.load(open(os.path.join(out, "manifest.json")))
-        assert manifest["hours"]["GRIDSAT-B1.1992.09.25.00.v02r01.nc"]["status"] == "empty"
-        assert manifest["hours"]["GRIDSAT-B1.1992.09.25.00.v02r01.nc"]["frames"] == []
-        ward = manifest["hours"]["GRIDSAT-B1.1992.09.25.03.v02r01.nc"]
-        assert ward["status"] == "complete"
+        assert manifest["hours"][empty_name]["status"] == "empty"
+        assert manifest["hours"][empty_name]["frames"] == []
+        assert not os.path.exists(os.path.join(source, empty_name))
+        ward = manifest["hours"][ward_name]
+        assert ward["status"] == "uploaded"
         assert ward["frames"] == ["1992268N11193/199209250300.jpg"]
-        jpeg = os.path.join(out, "1992268N11193", "199209250300.jpg")
-        data = open(jpeg, "rb").read()
-        assert data[:2] == b"\\xff\\xd8" and data[-2:] == b"\\xff\\xd9"
+        assert calls == ["1992268N11193/199209250300.jpg"]
+        assert not os.path.exists(os.path.join(out, "1992268N11193", "199209250300.jpg"))
+        assert not os.path.exists(os.path.join(source, ward_name))
         assert not os.path.exists(os.path.join(out, "1992265N18099", "199209250000.jpg"))
         print("seam-fill ok")
         """
