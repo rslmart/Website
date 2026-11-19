@@ -154,6 +154,57 @@ def test_index_and_cross_file_rules():
     assert {"index-dangling", "file-unindexed", "person-inconsistent"} <= rules(f)
 
 
+def test_index_provenance_is_valid_and_not_a_data_change():
+    base = files(T=tree())
+    stamped = {
+        "generatedAt": "2026-11-19T03:04:05Z",
+        "sourceWindow": {"from": "2026-11-01T00:00:00Z", "to": "2026-11-19T03:04:05Z"},
+        "monarchies": list(base["index.json"]),
+    }
+    current = dict(base)
+    current["index.json"] = stamped
+    assert rules(current) == set()
+    assert validate.diff_files(base, current) == {}
+    stamped["generatedAt"] = "yesterday"
+    assert "schema-index" in rules(current)
+    renamed = dict(base)
+    renamed["index.json"] = {**stamped, "generatedAt": "2026-11-19T03:04:05Z",
+                             "monarchies": ["T", "U"]}
+    assert validate.diff_files(base, renamed)["index.json"]["entries"]["added"] == ["U"]
+
+
+def test_same_parent_prints_the_qid_and_fails(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(validate, "ALLOWLIST", {})
+    public = tmp_path / "royalty"
+    public.mkdir()
+    payload = tree()
+    payload["nodes"]["Q3"]["father"] = "Q103560123"
+    payload["nodes"]["Q3"]["mother"] = "Q103560123"
+    SplitDataForFrontend._write_gz(str(public / "T.json.gz"), payload)
+    (public / "index.json").write_text(json.dumps(["T"]))
+    assert validate.run_check(str(public)) == 1
+    out = capsys.readouterr().out
+    assert "father-is-mother Q3" in out
+    assert "Q103560123" in out
+
+
+def test_allowlisted_same_parent_is_still_flagged(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(validate, "ALLOWLIST", {
+        "father-is-mother": {"reason": "wikidata", "subjects": {"Q3"}},
+    })
+    public = tmp_path / "royalty"
+    public.mkdir()
+    payload = tree()
+    payload["nodes"]["Q3"]["father"] = "Q103560123"
+    payload["nodes"]["Q3"]["mother"] = "Q103560123"
+    SplitDataForFrontend._write_gz(str(public / "T.json.gz"), payload)
+    (public / "index.json").write_text(json.dumps(["T"]))
+    assert validate.run_check(str(public)) == 0
+    out = capsys.readouterr().out
+    assert "Q103560123" in out
+    assert "OK" in out
+
+
 def test_allowlist_split():
     t = tree()
     t["nodes"]["Q3"]["father"] = "Q3"

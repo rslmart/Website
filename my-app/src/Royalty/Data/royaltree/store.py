@@ -55,6 +55,27 @@ def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# Kinds whose fetch times are the Wikidata window stamped into index.json.
+# Labels are names, not the genealogy the page shows.
+_WINDOW_KINDS = ("person", "wdqs")
+
+
+def fetch_window_from(conn):
+    """``{"from", "to"}`` fetch times for person and wdqs rows, or None.
+
+    ``LEGACY_TIME`` is an unknown import time, so it is not a source bound.
+    """
+    marks = ",".join("?" * len(_WINDOW_KINDS))
+    row = conn.execute(
+        "SELECT MIN(fetched_at), MAX(fetched_at) FROM entities "
+        f"WHERE kind IN ({marks}) AND fetched_at != ?",
+        (*_WINDOW_KINDS, LEGACY_TIME),
+    ).fetchone()
+    if not row or row[0] is None or row[1] is None:
+        return None
+    return {"from": row[0], "to": row[1]}
+
+
 def dumps(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
@@ -137,6 +158,10 @@ class Store:
             for r in self.conn.execute(sql + f" AND qid IN ({marks})", [kind, *chunk]):
                 out[r[0]] = r[1:]
         return out
+
+    def fetch_window(self):
+        """Earliest and latest real fetch time for the rows a build publishes."""
+        return fetch_window_from(self.conn)
 
     def count(self, kind, revised=False):
         """Rows of ``kind``; with revised=True only those fetched with a known revision."""

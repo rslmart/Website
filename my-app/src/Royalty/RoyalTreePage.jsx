@@ -9,7 +9,7 @@ import HomeButton from "../components/HomeButton";
 import ControlsFab from "../components/ControlsFab";
 import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
-import { convertToChart, mergeMonarchies, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs } from './RoyalTreeUtils';
+import { convertToChart, mergeMonarchies, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
 import SuccessionRail from './SuccessionRail';
 import { buildReignLanes, railCollapsedForWidth, sharedDomain } from './reignBars';
 import {
@@ -172,6 +172,7 @@ class RoyalTree extends Component {
     this.state = {
       selectedMonarchs: [DEFAULT_MONARCHY],
       monarchyOptions: [],
+      dataAsOf: '',
       houseOptions: [],
       bridgeOptions: DEFAULT_BRIDGE_OPTIONS,
       rankOptions: { visibleRanks: DEFAULT_VISIBLE_RANKS },
@@ -1267,7 +1268,8 @@ class RoyalTree extends Component {
     window.addEventListener('keydown', this.onGraphKeyDown);
     this.installMeasureHook();
     try {
-      const monarchyOptions = await loadGzipJson(royaltyUrl('index.json'));
+      const royaltyIndex = readRoyaltyIndex(await loadGzipJson(royaltyUrl('index.json')));
+      const monarchyOptions = royaltyIndex.monarchies;
       // Houses are optional (only present once BuildHouses has run).
       let houseOptions = [];
       try {
@@ -1279,7 +1281,7 @@ class RoyalTree extends Component {
       const initial = monarchyOptions.includes(DEFAULT_MONARCHY)
           ? DEFAULT_MONARCHY
           : monarchyOptions[0];
-      this.setState({ monarchyOptions, houseOptions });
+      this.setState({ monarchyOptions, houseOptions, dataAsOf: dataAsOfText(royaltyIndex) });
       await this.loadMonarchies([initial]);
     } catch (error) {
       console.error('Failed to load monarchy index:', error);
@@ -1799,6 +1801,7 @@ class RoyalTree extends Component {
             <a href="https://www.wikipedia.org" target="_blank" rel="noopener noreferrer">Wikipedia</a>
             {' '}· Images from{' '}
             <a href="https://commons.wikimedia.org" target="_blank" rel="noopener noreferrer">Wikimedia Commons</a>
+            {this.state.dataAsOf ? <span> · {this.state.dataAsOf}</span> : null}
           </div>
           </div>
         </div>

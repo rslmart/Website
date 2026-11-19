@@ -488,7 +488,9 @@ def test_build_refuses_to_drop_published_trees_the_store_lacks(tmp_path, seeded)
     assert _snapshot(out) == before
     assert json.loads((fresh / "monarchy_family_trees.json").read_text()).keys() == {"Alpha", "Beta"}
     _build(fresh, out, "Alpha", extra=["--allow-dropped-trees"])  # on purpose
-    assert json.loads((out / "index.json").read_text()) == ["Alpha"]
+    index = json.loads((out / "index.json").read_text())
+    assert index["monarchies"] == ["Alpha"]
+    assert index["generatedAt"]
     assert not (out / "Beta.json.gz").exists()  # listed before, so pruned
 
 

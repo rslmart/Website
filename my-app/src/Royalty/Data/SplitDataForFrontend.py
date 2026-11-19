@@ -12,7 +12,7 @@ from ``public/`` and gunzips it at runtime.
 Inputs  (data/):   monarchy_data.json, monarchy_family_trees.json, monarch_list.json,
                    houses.json (optional)
 Outputs (public/royalty/):
-    index.json                -> sorted list of available monarchy names
+    index.json                -> {generatedAt, sourceWindow, monarchies}
     <Monarchy>.json.gz        -> { successionList, monarchList, nodes }
     houses.json               -> [{ id, name }] of available houses (optional)
     <House>.json.gz           -> { type:"house", monarchList, successionList:[],
@@ -25,8 +25,15 @@ import gzip
 import io
 import json
 import os
+import re
+import sqlite3
 
-from royaltree.store import atomic_write
+from royaltree.store import STORE_NAME, atomic_write, fetch_window_from, now_iso
+
+_STAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+# Passed by derive_outputs when it already asked the open store. A direct
+# split() looks the window up itself.
+_UNSET = object()
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 PUBLIC_DIR = os.path.abspath(
@@ -74,7 +81,73 @@ def _write_gz(path, payload):
     return len(raw)
 
 
-def split():
+def read_source_window(data_dir):
+    """Fetch window from ``royaltree.sqlite``, read-only, or None.
+
+    Does not take the store's writer lock, so a running fetch can keep the
+    database. A locked or missing file leaves the stamp to the caller.
+    """
+    path = os.path.join(data_dir, STORE_NAME)
+    if not os.path.exists(path):
+        return None
+    uri = "file:" + path + "?mode=ro"
+    conn = None
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=1)
+        return fetch_window_from(conn)
+    except sqlite3.Error:
+        return None
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _load_json(path):
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path) as handle:
+            return json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _reuse_stamp(path, monarchies, source_window):
+    """Keep the previous generatedAt when a repeat split changes no list."""
+    previous = _load_json(path)
+    if not isinstance(previous, dict) or previous.get("monarchies") != monarchies:
+        return None
+    if previous.get("sourceWindow") != source_window:
+        return None
+    stamp = previous.get("generatedAt")
+    if isinstance(stamp, str) and _STAMP.match(stamp):
+        return stamp
+    return None
+
+
+def _generated_at(path, monarchies, source_window, generated_at):
+    """End of the fetch window when the store has one, else a stable stamp.
+
+    A rebuild that fetches nothing keeps the same generatedAt, so the index
+    bytes do not move. With no store, the first split uses the clock and a
+    repeat of the same monarchy list reuses it.
+    """
+    if generated_at:
+        return generated_at
+    if source_window and source_window.get("to"):
+        return source_window["to"]
+    return _reuse_stamp(path, monarchies, source_window) or now_iso()
+
+
+def write_index(path, monarchies, generated_at, source_window):
+    """Provenance plus the monarchy names. Key order is part of the bytes."""
+    doc = {"generatedAt": generated_at, "monarchies": monarchies}
+    if source_window:
+        doc["sourceWindow"] = {"from": source_window["from"], "to": source_window["to"]}
+    atomic_write(path, json.dumps(doc))
+
+
+def split(source_window=_UNSET, generated_at=None):
     with open(os.path.join(DATA_DIR, "monarchy_data.json")) as f:
         data = json.load(f)
     with open(os.path.join(DATA_DIR, "monarchy_family_trees.json")) as f:
@@ -113,7 +186,11 @@ def split():
             extra = f", {len(payload['extendedNodes'])} extended"
         print(f"{monarchy}: {len(payload['nodes'])} nodes{extra} -> {out_path} ({raw_size} B raw)")
 
-    atomic_write(os.path.join(PUBLIC_DIR, "index.json"), json.dumps(monarchies))
+    index_path = os.path.join(PUBLIC_DIR, "index.json")
+    if source_window is _UNSET:
+        source_window = read_source_window(DATA_DIR)
+    stamp = _generated_at(index_path, monarchies, source_window, generated_at)
+    write_index(index_path, monarchies, stamp, source_window)
     print(f"Wrote index with {len(monarchies)} monarchies to {PUBLIC_DIR}")
     return monarchies
 
@@ -157,11 +234,17 @@ def split_houses():
 
 
 def listed_names(path, key=None):
-    """Names a royalty index file lists (strings only; anything else is ignored)."""
+    """Names a royalty index file lists (strings only; anything else is ignored).
+
+    ``index.json`` is either the older name list or ``{monarchies, generatedAt,
+    sourceWindow}``. House indexes stay a list of ``{id, name}``.
+    """
     if not os.path.exists(path):
         return set()
     with open(path) as f:
         items = json.load(f)
+    if key is None and isinstance(items, dict):
+        items = items.get("monarchies")
     if not isinstance(items, list):
         return set()
     if key:
