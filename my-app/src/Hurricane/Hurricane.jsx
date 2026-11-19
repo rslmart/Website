@@ -16,7 +16,8 @@ import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
 import { isolateMapControls } from "../hooks/mapControls";
 import CategoryLegend from "./category-legend";
-import { colorForWind, formatKnots, formatMillibars, hasWindInRange, isSpurTrack, statusName } from "./trackSemantics";
+import { colorForWind, formatKnots, formatMillibars, statusName } from "./trackSemantics";
+import { SYSTEM_STATUSES, filteredStormData, patchFilterState } from "./filterState";
 
 const HELP_SEEN_KEY = "hurricaneHelpSeen";
 
@@ -235,18 +236,6 @@ const loadGridsatFrames = async () => {
     } catch (e) {
         return [];
     }
-};
-
-const SYSTEM_STATUSES = {
-    "None": "",
-    "Tropical Depression": "TD",
-    "Tropical Storm": "TS",
-    "Hurricane": "HU",
-    "Extra-Tropical": "EX",
-    "Sub-Tropical Depression": "SD",
-    "Sub-Tropical Storm": "SS",
-    "Low": "LO",
-    "Disturbance": "DB"
 };
 
 // Re-exported so storm-info can colour a point. Null wind is gray, not a category.
@@ -647,98 +636,11 @@ class Hurricane extends Component {
     // update this.state before the next line, so a step used to filter and
     // paint with the previous point.
     patchFromEvent(state, evt) {
-        const name = evt.target.name;
-        if (name === "name") return { name: evt.target.value };
-        if (name === "minYear") return { minYear: evt.target.value };
-        if (name === "maxYear") return { maxYear: evt.target.value };
-        if (name === "minMonth") return { minMonth: evt.target.value };
-        if (name === "maxMonth") return { maxMonth: evt.target.value };
-        if (name === "minWind") return { minWind: evt.target.value };
-        if (name === "maxWind") return { maxWind: evt.target.value };
-        if (name === "filterByPressure") return { filterByPressure: evt.target.checked };
-        if (name === "minPressure") return { minPressure: evt.target.value };
-        if (name === "maxPressure") return { maxPressure: evt.target.value };
-        if (name === "systemStatus") return { systemStatus: evt.target.value };
-        if (name === "landfall") return { landfall: evt.target.checked };
-        if (name === "showSpurs") return { showSpurs: evt.target.checked };
-        if (name === "showMaxWindPoly") return { showMaxWindPoly: evt.target.checked };
-        if (name === "showWindPoly") return { showWindPoly: evt.target.checked };
-        if (name === "only6Hour") return { only6Hour: evt.target.checked };
-        if (name === "plotType") return { plotType: evt.target.value };
-        if (name === "basin") return { basin: evt.target.value };
-        if (name === "selectStorm") {
-            const selectedStorm = state.storms[evt.target.value.id];
-            return {
-                stormInfo: selectedStorm,
-                viewState: this.viewStateForStorm(selectedStorm, false),
-                stormSheetCollapsed: false,
-            };
-        }
-        if (name === "selectedPoint") return { selectedPoint: parseInt(evt.target.value, 10) };
-        if (name === "backwardSelectedPoint" && state.selectedPoint > 0) {
-            return { selectedPoint: state.selectedPoint - 1 };
-        }
-        if (name === "forwardSelectedPoint" && state.stormInfo && state.selectedPoint < state.stormInfo.track_points.length - 1) {
-            return { selectedPoint: state.selectedPoint + 1 };
-        }
-        if (name === "exitStorm") {
-            return { stormInfo: null, selectedPoint: 0, stormSheetCollapsed: false };
-        }
-        return {};
+        return patchFilterState(state, evt, (storm, collapsed) => this.viewStateForStorm(storm, collapsed));
     }
 
     layersFor(state) {
-        let only6Hour = state.only6Hour;
-        let dataSource;
-        if (state.plotType === PLOT_TYPES.STORM) {
-            dataSource = state.storms;
-        } else {
-            // Spur tracks repeat a main track. Heatmap, Grid, Max Wind Grid
-            // and Scatter never count them. The storm-view toggle does not apply here.
-            dataSource = Object.values(state.storms)
-                .filter(storm => !isSpurTrack(storm))
-                .flatMap(storm => storm["track_points"]);
-            // Aggregation layers drop off-synoptic points so the counts stay unbiased.
-            if (state.plotType === PLOT_TYPES.HEATMAP || state.plotType === PLOT_TYPES.GRID) {
-                only6Hour = true;
-            }
-            if (state.landfall) {
-                only6Hour = false;
-            }
-        }
-        const view = only6Hour === state.only6Hour ? state : { ...state, only6Hour };
-        let data;
-        if (Array.isArray(dataSource)) {
-            data = dataSource
-                .filter(point =>
-                    (view.basin === "ALL" ? true : view.storms[point.id].basin === view.basin)
-                    && point.year >= view.minYear
-                    && point.year <= view.maxYear
-                    && point.month >= view.minMonth
-                    && point.month <= view.maxMonth
-                    && hasWindInRange(point.wind, view.minWind, view.maxWind)
-                    && (view.filterByPressure ? point.pressure && point.pressure >= view.minPressure : true)
-                    && (view.filterByPressure ? point.pressure && point.pressure <= view.maxPressure : true)
-                    && (SYSTEM_STATUSES[view.systemStatus] ? point.status === SYSTEM_STATUSES[view.systemStatus] : true)
-                    && (view.landfall ? point.record_type === "L" : true)
-                    && (view.only6Hour ? point.minutes === 0 && point.hours % 6 === 0 : true));
-        } else {
-            data = Object.fromEntries(Object.entries(dataSource)
-                .filter(([k, storm]) =>
-                    (view.stormInfo ? view.stormInfo["id"] === storm["id"] : true)
-                    && (view.basin === "ALL" ? true : storm.basin === view.basin)
-                    && (view.name ? storm.name.startsWith(view.name.toUpperCase()) : true)
-                    && storm.season >= view.minYear
-                    && storm.season <= view.maxYear
-                    && storm.track_points[0].month >= view.minMonth
-                    && storm.track_points[storm.track_points.length - 1].month <= view.maxMonth
-                    && (view.showSpurs || !isSpurTrack(storm))
-                    && hasWindInRange(storm.max_wind, view.minWind, view.maxWind)
-                    && (view.filterByPressure ? storm.min_pressure && storm.min_pressure >= view.minPressure : true)
-                    && (view.filterByPressure ? storm.min_pressure && storm.min_pressure <= view.maxPressure : true)
-                    && (SYSTEM_STATUSES[view.systemStatus] ? storm.status_list.includes(SYSTEM_STATUSES[view.systemStatus]) : true)
-                    && (view.landfall ? storm.record_type_list.includes("L") : true)));
-        }
+        const { only6Hour, dataSource, data, view } = filteredStormData(state);
         let layers;
         if (view.plotType === PLOT_TYPES.STORM) {
             layers = getStormLayers(data, hoverInfo => this.setState({hoverInfo}), this.onChange,
