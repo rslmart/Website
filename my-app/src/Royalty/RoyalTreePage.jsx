@@ -27,6 +27,15 @@ import {
   usableFocusViewport,
 } from './focusHourglass';
 import { PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, toLayoutElements, packComponents, positionsById, assignLayoutBands, bandWidths, visibleSuccession } from './royalTreeLayout';
+import {
+  TIMELINE_PX_PER_YEAR,
+  assignTimelineY,
+  formatAxisYear,
+  formatImputedYear,
+  labelWithImputedBirth,
+  readLayoutMode,
+  writeLayoutMode,
+} from './timelineLayout';
 import { requestLayout, terminateLayoutWorker } from './layoutClient';
 import {
   DEFAULT_MIN_ZOOM,
@@ -150,6 +159,15 @@ class RoyalTree extends Component {
     this.focusBackStack = [];
     this.treeSnapshot = null;
     this.badgeLayerRef = React.createRef();
+    this.yearRulerRef = React.createRef();
+    this.yearTicksRef = React.createRef();
+    // Packed generation positions and the labels they were drawn with.
+    // Timeline mode changes y only, and the toggle restores these.
+    this.generationPositions = new Map();
+    this.baseLabels = new Map();
+    this.layoutMode = readLayoutMode();
+    this.focusedLayoutMode = this.layoutMode;
+    this.relayoutMode = false;
 
     this.state = {
       selectedMonarchs: [DEFAULT_MONARCHY],
@@ -195,6 +213,7 @@ class RoyalTree extends Component {
       viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 1440,
       railManualCollapsed: null,
       railHighlightId: null,
+      layoutMode: this.layoutMode,
     };
   }
 
@@ -573,6 +592,8 @@ class RoyalTree extends Component {
       let done;
       try {
         packComponents(cy, layout);
+        this.captureGeneration(cy);
+        this.applyStoredLayoutMode();
         mark('geometry');
         done = await inSlices(cy.elements(), slice => slice.boundingBox(), stale);
       } finally {
@@ -601,6 +622,12 @@ class RoyalTree extends Component {
         this.setState(complete
             ? { layingOut: 0 }
             : { layingOut: 0, error: 'Could not draw this view.' });
+        this.syncYearRuler();
+        if (this.relayoutMode) {
+          this.relayoutMode = false;
+          this.applyStoredLayoutMode();
+          if (complete && elements.length) this.fitView();
+        }
       }
     }
   };
@@ -608,6 +635,145 @@ class RoyalTree extends Component {
   // Show the canvas again after applyGraph hid it.
   revealCanvas = () => {
     this.containerRef.current?.classList.remove('is-swapping');
+  };
+
+  // Generations is the default. A stored timeline choice is restored on reload.
+  // Storage failures keep the in-memory choice and still open on generations.
+  setLayoutMode = (mode) => {
+    if (mode !== 'generations' && mode !== 'timeline') return;
+    writeLayoutMode(mode);
+    if (mode === this.layoutMode) return;
+    this.layoutMode = mode;
+    this.setState({ layoutMode: mode }, () => {
+      if (this.applying) {
+        this.relayoutMode = true;
+        return;
+      }
+      if (!this.cy || this.state.focusedPersonId) {
+        this.syncYearRuler();
+        return;
+      }
+      this.applyStoredLayoutMode();
+      this.fitView();
+    });
+  };
+
+  captureGeneration = (cy) => {
+    this.generationPositions = new Map();
+    this.baseLabels = new Map();
+    cy.nodes().forEach((node) => {
+      this.generationPositions.set(node.id(), { x: node.position('x'), y: node.position('y') });
+      this.baseLabels.set(node.id(), node.data('label'));
+    });
+  };
+
+  applyStoredLayoutMode = () => {
+    const cy = this.cy;
+    if (!cy || !this.generationPositions.size) return;
+    const run = () => {
+      if (this.layoutMode === 'timeline') this.placeTimeline(cy);
+      else this.restoreGeneration(cy);
+    };
+    if (cy.batching()) run();
+    else cy.batch(run);
+  };
+
+  placeTimeline = (cy) => {
+    const nodes = [];
+    const edges = [];
+    cy.nodes().forEach((node) => {
+      const saved = this.generationPositions.get(node.id());
+      nodes.push({
+        id: node.id(),
+        x: saved ? saved.x : node.position('x'),
+        type: node.data('type'),
+        monarch: !!node.data('monarch'),
+        label: this.baseLabels.get(node.id()) ?? node.data('label'),
+        'date of birth': node.data('date of birth'),
+        'date of death': node.data('date of death'),
+      });
+    });
+    cy.edges().forEach((edge) => {
+      edges.push({
+        source: edge.data('source'),
+        target: edge.data('target'),
+        relation: edge.data('relation'),
+      });
+    });
+    const assigned = assignTimelineY(nodes, edges);
+    cy.nodes().forEach((node) => {
+      const saved = this.generationPositions.get(node.id());
+      const placed = assigned.positions.get(node.id());
+      const x = saved ? saved.x : node.position('x');
+      const y = placed && Number.isFinite(placed.y) ? placed.y : (saved ? saved.y : 0);
+      node.position({ x, y });
+      const base = this.baseLabels.get(node.id());
+      if (placed?.imputed && node.data('type') !== 'marriage') {
+        node.data('birthImputed', formatImputedYear(placed.year));
+        node.data('label', labelWithImputedBirth(base ?? node.data('label'), node.data('date of death'), placed.year));
+      } else {
+        node.removeData('birthImputed');
+        if (base != null) node.data('label', base);
+      }
+    });
+  };
+
+  restoreGeneration = (cy) => {
+    cy.nodes().forEach((node) => {
+      const saved = this.generationPositions.get(node.id());
+      if (saved) node.position(saved);
+      const base = this.baseLabels.get(node.id());
+      if (base != null) node.data('label', base);
+      node.removeData('birthImputed');
+    });
+  };
+
+  // The ruler is a DOM overlay on the light canvas, so pan and zoom move the
+  // ticks and not the strip itself.
+  syncYearRuler = () => {
+    const shell = this.yearRulerRef.current;
+    const root = this.yearTicksRef.current;
+    if (!shell || !root) return;
+    const cy = this.cy;
+    const show = this.layoutMode === 'timeline' && !this.state.focusedPersonId && cy && !cy.destroyed();
+    shell.hidden = !show;
+    if (!show) {
+      root.replaceChildren();
+      return;
+    }
+    const zoom = cy.zoom();
+    const pxPerYear = zoom * TIMELINE_PX_PER_YEAR;
+    const extent = cy.extent();
+    if (!Number.isFinite(pxPerYear) || pxPerYear <= 0 || !Number.isFinite(extent.y1)) {
+      root.replaceChildren();
+      return;
+    }
+    const steps = [25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+    const raw = 64 / pxPerYear;
+    let step = steps[steps.length - 1];
+    for (let i = 0; i < steps.length; i += 1) {
+      if (steps[i] >= raw) {
+        step = steps[i];
+        break;
+      }
+    }
+    const start = Math.ceil((extent.y1 / TIMELINE_PX_PER_YEAR) / step) * step;
+    const end = Math.floor((extent.y2 / TIMELINE_PX_PER_YEAR) / step) * step;
+    const panY = cy.pan().y;
+    const height = cy.height();
+    const frag = document.createDocumentFragment();
+    let count = 0;
+    for (let year = start; year <= end && count < 40; year += step) {
+      const top = panY + year * TIMELINE_PX_PER_YEAR * zoom;
+      if (!Number.isFinite(top) || top < -24 || top > height + 24) continue;
+      const tick = document.createElement('div');
+      tick.className = 'royal-tree-year-tick';
+      tick.style.top = `${top}px`;
+      tick.textContent = formatAxisYear(year);
+      frag.appendChild(tick);
+      count += 1;
+    }
+    root.replaceChildren(frag);
   };
 
   // Fit, then clamp with defaultZoomLevel. That clamp is the default zoom
@@ -645,6 +811,7 @@ class RoyalTree extends Component {
   // not run a layout. Detail and mid classes go on elements in the viewport,
   // so a tier change does not restyle the whole 9-monarchy graph.
   applyZoomTier = () => {
+    this.syncYearRuler();
     const cy = this.cy;
     if (!cy) return;
     const tier = zoomTier(cy.zoom());
@@ -726,6 +893,7 @@ class RoyalTree extends Component {
   onPan = () => {
     this.scheduleViewportSync();
     this.scheduleBadgeSync();
+    this.syncYearRuler();
   };
 
   scheduleBadgeSync = () => {
@@ -761,6 +929,7 @@ class RoyalTree extends Component {
       const view = { zoom: this.cy.zoom(), pan: { ...this.cy.pan() } };
       this.treeSnapshot = { elements: this.cy.elements().jsons(), ...view };
       this.focusBackStack = rememberView([], view);
+      this.focusedLayoutMode = this.layoutMode;
     }
     this.setState({
       focusedPersonId: personId,
@@ -811,8 +980,11 @@ class RoyalTree extends Component {
     const zoom = restored.view ? restored.view.zoom : snap.zoom;
     const pan = restored.view ? restored.view.pan : snap.pan;
     cy.viewport({ zoom, pan });
+    const modeChanged = this.layoutMode !== this.focusedLayoutMode;
+    this.applyStoredLayoutMode();
     this.zoomTierReady = false;
     this.applyZoomTier();
+    if (modeChanged) this.fitView();
   };
 
   drawFocus = () => {
@@ -1116,6 +1288,9 @@ class RoyalTree extends Component {
   }
 
   componentDidUpdate(prevProps, prevState) {
+    if (prevState.layoutMode !== this.state.layoutMode || prevState.focusedPersonId !== this.state.focusedPersonId) {
+      this.syncYearRuler();
+    }
     if (this.isRailCollapsed(prevState) === this.isRailCollapsed()) return;
     const cy = this.cy;
     if (!cy) return;
@@ -1418,6 +1593,31 @@ class RoyalTree extends Component {
               ref={this.containerRef}
               className="cytoscape-container"
           >
+          </div>
+          <div
+              className="royal-tree-year-ruler"
+              ref={this.yearRulerRef}
+              hidden={this.state.layoutMode !== 'timeline' || !!this.state.focusedPersonId}
+              aria-hidden="true"
+          >
+            <div className="royal-tree-year-ruler-caption">Year</div>
+            <div ref={this.yearTicksRef} />
+          </div>
+          <div className="royal-tree-layout-toggle" role="group" aria-label="Layout">
+            <button
+                type="button"
+                aria-pressed={this.state.layoutMode !== 'timeline'}
+                onClick={() => this.setLayoutMode('generations')}
+            >
+              Generations
+            </button>
+            <button
+                type="button"
+                aria-pressed={this.state.layoutMode === 'timeline'}
+                onClick={() => this.setLayoutMode('timeline')}
+            >
+              Timeline
+            </button>
           </div>
           <div className="royal-tree-focus-layer" ref={this.badgeLayerRef}>
             {this.state.focusedPersonId && (

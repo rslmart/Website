@@ -99,6 +99,17 @@ export function tooltipRows(data) {
     const rows = [];
     const seen = new Set();
     FIELD_ORDER.forEach((key) => {
+        if (key === 'date of birth' && data.birthImputed) {
+            const mark = String(data.birthImputed).trim();
+            const recorded = String(formatValue(key, data[key]) ?? '').trim();
+            const text = recorded && recorded !== '?' && recorded !== 'N/A' && recorded !== mark
+                ? `${mark} (${recorded})`
+                : mark;
+            if (text && text !== '?') {
+                rows.push({ key, label: formatKey(key), value: text });
+            }
+            return;
+        }
         if (!Object.prototype.hasOwnProperty.call(data, key)) return;
         const raw = data[key];
         if (isBlank(raw)) return;
