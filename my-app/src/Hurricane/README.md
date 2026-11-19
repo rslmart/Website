@@ -175,32 +175,46 @@ A missing object omits the layer. The page does not load a catalog frame
 list. Those JPEGs are not in the Vite build and are not under
 `public/hurricane/gridsat/`.
 
-The crop job groups fixes by hour and downloads each
+The crop job groups fixes by hour. For each hour it downloads
 `GRIDSAT-B1.{YYYY}.{MM}.{DD}.{HH}.v02r01.nc` once from the NOAA Open Data
-bucket. The NCEI `access/{year}/` folder is the fallback only when that
-object 404s. Longitude is wrapped into −180..180. A 301-cell window that
-crosses the date line is read from both edges and joined. A fill window
-writes no JPEG. An hour whose windows are all fill is recorded empty. A 404
-is recorded absent. A finished hour is skipped when every expected JPEG is
-present and starts and ends with JPEG markers. The NetCDF is deleted after
-its crops. The scratch manifest stays in `--out`, outside the repo. The
-script's default `--out` is `public/hurricane/gridsat/`; do not use that for
-this catalog. This does not upload to S3.
+bucket, crops every storm in that file, uploads that hour's JPEGs, and only
+then deletes the NetCDF and the crops. The NCEI `access/{year}/` folder is
+the fallback only when that object 404s. Longitude is wrapped into −180..180.
+A 301-cell window that crosses the date line is read from both edges and
+joined. A fill window writes no JPEG. An hour whose windows are all fill is
+recorded empty: there is no upload, and its NetCDF is deleted when that
+record is written. A 404 is recorded absent.
+
+`complete` means the crops are on disk and not uploaded. `uploaded` means
+those puts succeeded. A later run skips an uploaded hour. It does not treat
+`complete` as uploaded: when every expected JPEG is present and starts and
+ends with JPEG markers, it uploads those files without downloading the
+NetCDF again, then deletes the NetCDF and the crops. A failed upload keeps
+the crops and leaves the hour `complete`. Objects are
+`s3://makoa.link/hurricane-gridsat/{sid}/{YYYYMMDDHHMM}.jpg` with
+`Content-Type: image/jpeg` and
+`Cache-Control: public, max-age=31536000, immutable`. That prefix is not
+`hurricane-ir/` and not `public/hurricane/gridsat/`. The scratch manifest
+stays in `--out`, outside the repo. The script's default `--out` is
+`public/hurricane/gridsat/`; do not use that for this catalog.
 
 `--workers` accepts 1 through 8 and defaults to 1. A later slice uses 4 to 8
 processes on the remaining hours. Each process claims the next hour from a
 shared index under a lock, so two processes never take the same hour. It
-downloads that file, crops it, and deletes the NetCDF before it claims
-another. With `--workers 1`, or when only one hour is left, this process
-does that hour itself and does not start another. A process does not use
-threads, and it opens one NetCDF at a time. The manifest write reads the
-file again under a lock and replaces that hour's record only, so one
-process cannot drop another's. Slice 1 already fetched 2023-10-20 and
-1992-09-25; do not download those days again.
+downloads that file, crops it, uploads the JPEGs, and only then deletes the
+NetCDF and the crops before it claims another. With `--workers 1`, or when
+only one hour is left, this process does that hour itself and does not start
+another. A process does not use threads, and it opens one NetCDF at a time.
+The manifest write reads the file again under a lock and replaces that
+hour's record only, so one process cannot drop another's. Slice 1 already
+fetched 2023-10-20 and 1992-09-25 into `/tmp/makoa-gridsat-slice1` (16 hours
+marked complete, crops on disk, no NetCDF). Do not download those days
+again. A later run against that directory uploads those JPEGs and leaves the
+hours uploaded.
 
 ```bash
 cd src/Hurricane/data
-uv run --with netCDF4 --with numpy --with pillow --with matplotlib \
+uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib \
     python buildGridsatWindow.py \
     --dates 2023-10-20,1992-09-25 \
     --out /tmp/makoa-gridsat-slice1
@@ -290,5 +304,6 @@ instance metadata is disabled. S3 tests take the `moto_s3` fixture; its dummy
 `testing` keys exist only inside that fixture, and the credential files stay
 on `/dev/null`. `make_s3_client` still requests the `makoa` profile, which
 cannot load under that setting, so a test that calls it has to patch
-`make_s3_client`. pytest-socket does not see a `curl` subprocess; patch the
+`make_s3_client`. GridSat hour tests replace `upload_hour` and do not call
+the client. pytest-socket does not see a `curl` subprocess; patch the
 download helper instead of letting it run.

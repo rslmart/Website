@@ -1,25 +1,32 @@
 """Crop one GridSat-B1 window per storm from each occupied hour.
 
-Download each GRIDSAT-B1.YYYY.MM.DD.HH.v02r01.nc once, cut every exact
-3-hour fix in that file, then delete the NetCDF. NOAA Open Data is tried
-first. The NCEI access folder is used only when that object 404s. A window
-that crosses the date line is read from both edges and joined. A fill
-window writes no JPEG. The scratch manifest stays next to the JPEGs.
+For each hour: download the NetCDF, crop every storm in that file, upload
+that hour's JPEGs, and only then delete the NetCDF and those crops. NOAA
+Open Data is tried first. The NCEI access folder is used only when that
+object 404s. A window that crosses the date line is read from both edges
+and joined. A fill window writes no JPEG.
 
-The default --out is public/hurricane/gridsat/. Catalog crops do not belong
-there; pass a directory outside the repo. Published objects, after a later
-approved upload, are https://makoa.link/hurricane-gridsat/{sid}/{stamp}.jpg.
-They are not part of the Vite build. Sandy, Matthew, Hugo, and Melissa keep
-the frames already committed under public/hurricane/gridsat/.
+complete means the crops are on disk and not uploaded. uploaded means the
+puts succeeded. A failed upload keeps the crops and leaves the hour
+complete. An empty hour has no upload: its NetCDF is deleted when the hour
+is recorded empty, and it is not marked uploaded. The scratch manifest
+stays next to the JPEGs, outside the repo.
+
+Published keys are s3://makoa.link/hurricane-gridsat/{sid}/{stamp}.jpg
+with Content-Type image/jpeg and Cache-Control public, max-age=31536000,
+immutable. The public URL is https://makoa.link/hurricane-gridsat/{sid}/{stamp}.jpg.
+That prefix is not hurricane-ir/ and not public/hurricane/gridsat/. The
+default --out is public/hurricane/gridsat/; do not use it for this catalog.
+Sandy, Matthew, Hugo, and Melissa keep the frames already committed there.
 
 --workers is 1 through 8 and defaults to 1. Later slices use 4 to 8
-processes. Each process claims a different hour, downloads it, crops it,
-and deletes the NetCDF. One process does the hour itself when --workers
-is 1 or only one hour remains. Do not download 2023-10-20 or 1992-09-25
-again. The scratch manifest for the slice that already ran is
-/tmp/makoa-gridsat-slice1.
+processes. Each process claims a different hour. One process does the hour
+itself when --workers is 1 or only one hour remains. Do not download
+2023-10-20 or 1992-09-25 again. Those 16 hours are complete in
+/tmp/makoa-gridsat-slice1 (crops on disk, no NetCDF). A later run uploads
+them and does not download those files.
 
-    uv run --with netCDF4 --with numpy --with pillow --with matplotlib \
+    uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib \
         python buildGridsatWindow.py \
         --dates 2023-10-20,1992-09-25 \
         --out /tmp/makoa-gridsat-slice1
@@ -67,6 +74,12 @@ R_M = 6378137.0
 
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}$")
 VERSION = "v02r01"
+
+S3_BUCKET = "makoa.link"
+S3_PREFIX = "hurricane-gridsat"
+S3_PROFILE = "makoa"
+JPEG_CONTENT_TYPE = "image/jpeg"
+JPEG_CACHE_CONTROL = "public, max-age=31536000, immutable"
 
 
 class NotFound(Exception):
@@ -367,6 +380,75 @@ def frames_ready(out, frames):
     return all(jpeg_markers(os.path.join(out, rel)) for rel in frames)
 
 
+def _nc_paths(out, source_dir, name):
+    """Files this hour may still be holding. Missing paths are ignored."""
+    paths = []
+    if source_dir:
+        paths.append(os.path.join(source_dir, name))
+    paths.append(os.path.join(out, "_nc", name))
+    return paths
+
+
+def _remove_files(paths):
+    for path in paths:
+        if path and os.path.isfile(path):
+            os.remove(path)
+
+
+def make_s3_client():
+    """The makoa profile. Tests never call this; they replace upload_hour."""
+    import boto3
+
+    return boto3.session.Session(profile_name=S3_PROFILE).client("s3")
+
+
+def put_jpeg(client, path, rel):
+    """One object at hurricane-gridsat/{sid}/{YYYYMMDDHHMM}.jpg."""
+    with open(path, "rb") as fp:
+        body = fp.read()
+    client.put_object(
+        Bucket=S3_BUCKET,
+        Key=f"{S3_PREFIX}/{rel}",
+        Body=body,
+        ContentType=JPEG_CONTENT_TYPE,
+        CacheControl=JPEG_CACHE_CONTROL,
+    )
+
+
+def upload_hour(out, frames):
+    """Put this hour's JPEGs. Tests replace this function.
+
+    A return means every put succeeded. The caller then deletes the NetCDF
+    and the crops and marks the hour uploaded. An exception leaves that to
+    the caller: the crops stay, and the hour stays complete.
+    """
+    client = make_s3_client()
+    for rel in frames:
+        put_jpeg(client, os.path.join(out, rel), rel)
+
+
+def _publish(name, out, frames, manifest_path, source, nc_paths):
+    """Record complete, upload, and only then delete the files.
+
+    The complete record is written first, so a crash before the upload
+    leaves the JPEGs. A failed upload keeps those crops and the NetCDF.
+    """
+    record = {"status": "complete", "source": source, "frames": list(frames)}
+    write_hour_record(manifest_path, name, record)
+    try:
+        upload_hour(out, frames)
+    except Exception as exc:
+        print(f"upload failed {name} {exc}", flush=True)
+        return "complete"
+    _remove_files(os.path.join(out, rel) for rel in frames)
+    _remove_files(nc_paths)
+    write_hour_record(
+        manifest_path, name, {"status": "uploaded", "source": source, "frames": list(frames)}
+    )
+    print(f"uploaded {name} {len(frames)} {source}", flush=True)
+    return "uploaded"
+
+
 def file_time(nc, ds):
     """Nominal grid time. The scan window can run about 30 minutes past it."""
     var = ds.variables["time"]
@@ -585,12 +667,24 @@ def crop_fix(np, nc, ds, fix):
 
 
 def process_hour(name, fixes, out, source_dir, manifest_path, recheck_absent):
-    """Download one file, crop every fix, delete the NetCDF, record the hour."""
+    """Download one file, crop it, upload the JPEGs, then delete both.
+
+    uploaded hours are skipped. complete means the crops are still on disk:
+    they are uploaded without another download, and deleted only after the
+    puts succeed. An empty hour deletes its NetCDF and is not uploaded.
+    """
     record = load_manifest(manifest_path).get(name) or {}
     status = record.get("status")
-    if status == "complete" and frames_ready(out, record.get("frames") or []):
-        print(f"skip complete {name} {len(record['frames'])}", flush=True)
-        return "complete"
+    frames = record.get("frames") or []
+    nc_paths = _nc_paths(out, source_dir, name)
+    if status == "uploaded":
+        print(f"skip uploaded {name}", flush=True)
+        return "uploaded"
+    if status == "complete" and frames_ready(out, frames):
+        print(f"upload {name} {len(frames)}", flush=True)
+        return _publish(
+            name, out, frames, manifest_path, record.get("source") or "local", nc_paths
+        )
     if status == "empty":
         print(f"skip empty {name}", flush=True)
         return "empty"
@@ -598,22 +692,19 @@ def process_hour(name, fixes, out, source_dir, manifest_path, recheck_absent):
         print(f"skip absent {name}", flush=True)
         return "absent"
 
-    delete_nc = False
     if source_dir:
         nc_path = os.path.join(source_dir, name)
         if not os.path.isfile(nc_path):
             raise SystemExit(f"missing local NetCDF {nc_path}")
         source = "local"
     else:
-        fd, nc_path = tempfile.mkstemp(prefix="gridsat_", suffix=".nc")
-        os.close(fd)
-        delete_nc = True
+        nc_path = os.path.join(out, "_nc", name)
+        os.makedirs(os.path.dirname(nc_path), exist_ok=True)
         year = int(name.split(".")[1])
         try:
             source = download_hour(name, year, nc_path)
         except NotFound:
-            if os.path.exists(nc_path):
-                os.remove(nc_path)
+            _remove_files([nc_path])
             write_hour_record(manifest_path, name, {"status": "absent", "frames": []})
             print(f"absent {name}", flush=True)
             return "absent"
@@ -623,46 +714,39 @@ def process_hour(name, fixes, out, source_dir, manifest_path, recheck_absent):
     np, nc, _mpl, _image = _imaging()
     frames = []
     any_scene = False
+    ds = nc.Dataset(nc_path)
     try:
-        ds = nc.Dataset(nc_path)
-        try:
-            for fix in fixes:
-                stamp = stamp_of(fix["track_time"])
-                rel = f"{fix['sid']}/{stamp}.jpg"
-                path = os.path.join(out, fix["sid"], stamp + ".jpg")
-                if abs(fix["lat"]) > 70.0:
-                    print(f"no-cell {fix['sid']} {stamp}", flush=True)
-                    continue
-                if jpeg_markers(path):
-                    frames.append(rel)
-                    any_scene = True
-                    print(f"keep {rel}", flush=True)
-                    continue
-                built = crop_fix(np, nc, ds, fix)
-                if built is None:
-                    print(f"fill {fix['sid']} {stamp}", flush=True)
-                    continue
-                write_jpeg(built["rgb"], path)
+        for fix in fixes:
+            stamp = stamp_of(fix["track_time"])
+            rel = f"{fix['sid']}/{stamp}.jpg"
+            path = os.path.join(out, fix["sid"], stamp + ".jpg")
+            if abs(fix["lat"]) > 70.0:
+                print(f"no-cell {fix['sid']} {stamp}", flush=True)
+                continue
+            if jpeg_markers(path):
                 frames.append(rel)
                 any_scene = True
-                print(
-                    f"{fix['sid']} {stamp} center {built['center_km']:.3f} km "
-                    f"{built['center_k']:.1f} K",
-                    flush=True,
-                )
-        finally:
-            ds.close()
+                print(f"keep {rel}", flush=True)
+                continue
+            built = crop_fix(np, nc, ds, fix)
+            if built is None:
+                print(f"fill {fix['sid']} {stamp}", flush=True)
+                continue
+            write_jpeg(built["rgb"], path)
+            frames.append(rel)
+            any_scene = True
+            print(
+                f"{fix['sid']} {stamp} center {built['center_km']:.3f} km "
+                f"{built['center_k']:.1f} K",
+                flush=True,
+            )
     finally:
-        if delete_nc and os.path.exists(nc_path):
-            os.remove(nc_path)
+        ds.close()
 
     if any_scene:
-        write_hour_record(
-            manifest_path, name, {"status": "complete", "source": source, "frames": frames}
-        )
-        print(f"complete {name} {len(frames)} {source}", flush=True)
-        return "complete"
+        return _publish(name, out, frames, manifest_path, source, nc_paths)
     write_hour_record(manifest_path, name, {"status": "empty", "source": source, "frames": []})
+    _remove_files(nc_paths)
     print(f"empty {name} {source}", flush=True)
     return "empty"
 
@@ -729,7 +813,11 @@ def _worker_argv(args, claim_dir):
 
 
 def _start_workers(args, names):
-    """Hand the hours to N processes. This process does not take an hour."""
+    """Hand the hours to N processes. This process does not take an hour.
+
+    Each child downloads one hour, crops it, uploads it, and only then
+    deletes that NetCDF and those crops.
+    """
     claim_dir = tempfile.mkdtemp(prefix="gridsat-claim-")
     procs = []
     try:
@@ -753,7 +841,7 @@ def _start_workers(args, names):
 
 def _print_summary(names, manifest_path):
     manifest = load_manifest(manifest_path)
-    counts = {"complete": 0, "empty": 0, "absent": 0}
+    counts = {"complete": 0, "uploaded": 0, "empty": 0, "absent": 0}
     frame_count = 0
     for name in names:
         record = manifest.get(name) or {}
@@ -761,11 +849,12 @@ def _print_summary(names, manifest_path):
         if status not in counts:
             continue
         counts[status] += 1
-        if status == "complete":
+        if status in ("complete", "uploaded"):
             frame_count += len(record.get("frames") or [])
     print(
         f"summary hours={len(names)} complete={counts['complete']} "
-        f"empty={counts['empty']} absent={counts['absent']} frames={frame_count}",
+        f"uploaded={counts['uploaded']} empty={counts['empty']} "
+        f"absent={counts['absent']} frames={frame_count}",
         flush=True,
     )
     print(f"wrote {manifest_path}", flush=True)
