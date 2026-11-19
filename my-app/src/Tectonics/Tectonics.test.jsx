@@ -24,11 +24,16 @@ import Tectonics, {
     overridingSign,
     velocityArrowLengthPx,
     velocityReference,
+    platePairLabel,
+    motionLines,
+    BOUNDARY_PICKING_RADIUS,
     VELOCITY_SCALE,
     buildBoundarySegments,
     buildSubductionTeeth,
 } from "./Tectonics";
 import { CATEGORIES } from "./constants";
+import HelpPanel from "./help-panel";
+import InfoPanel from "./InfoPanel";
 import { fromColumnar } from "./boundaries.mjs";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
@@ -151,6 +156,11 @@ describe("Tectonics columnar boundaries", () => {
                 properties: { Code: "PA", PlateName: "Pacific" },
                 geometry: { type: "Polygon", coordinates: [[[170, 0], [180, 0], [180, 10], [170, 10], [170, 0]]] },
             },
+            {
+                type: "Feature",
+                properties: { Code: "AU", PlateName: "Australia" },
+                geometry: { type: "Polygon", coordinates: [[[150, -40], [160, -40], [160, -30], [150, -30], [150, -40]]] },
+            },
         ],
     };
     const empty = { type: "FeatureCollection", features: [] };
@@ -200,6 +210,28 @@ describe("Tectonics columnar boundaries", () => {
             },
         });
         expect(lastDeckProps.current.layers.flat(Infinity).some((item) => item?.id === "boundaries-casing")).toBe(false);
+    });
+
+    it("names both plates, shows divergence and slip, and picks within 5px", async () => {
+        render(
+            <MemoryRouter>
+                <Tectonics />
+            </MemoryRouter>
+        );
+        await waitFor(() => expect(screen.getByTestId("mock-deckgl").dataset.layerIds).toContain("boundaries"));
+        const layer = lastDeckProps.current.layers.flat(Infinity).find((item) => item?.id === "boundaries");
+        expect(layer.props.pickingRadius).toBeGreaterThanOrEqual(5);
+        expect(layer.props.pickingRadius).toBe(BOUNDARY_PICKING_RADIUS);
+        const tip = lastDeckProps.current.getTooltip({
+            object: layer.props.data[0],
+            layer: { id: "boundaries" },
+        });
+        expect(tip.html).toContain("Oceanic spreading ridge");
+        expect(tip.html).toContain("Pacific (left), Australia (right)");
+        expect(tip.html).not.toContain("PA-AU");
+        expect(tip.html).toContain("Relative velocity: 70 mm/yr");
+        expect(tip.html).toContain("Divergence: 1.5 mm/yr");
+        expect(tip.html).toContain("Left-lateral slip: 0.5 mm/yr");
     });
 });
 
@@ -442,6 +474,75 @@ describe("Tectonics velocity tooltip", () => {
         });
         expect(tip.html).toContain("Pacific relative to Australia");
         expect(tip.html).toContain("70 mm/yr");
+        expect(tip.html).toContain("Divergence: 1.5 mm/yr");
+        expect(tip.html).toContain("Left-lateral slip: 0.5 mm/yr");
+    });
+});
+
+describe("Tectonics help and plate info", () => {
+    const plates = {
+        type: "FeatureCollection",
+        features: [
+            {
+                type: "Feature",
+                properties: { Code: "PA", PlateName: "Pacific" },
+                geometry: { type: "Polygon", coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] },
+            },
+            {
+                type: "Feature",
+                properties: { Code: "NA", PlateName: "North America" },
+                geometry: { type: "Polygon", coordinates: [[[2, 0], [3, 0], [3, 1], [2, 0]]] },
+            },
+        ],
+    };
+
+    it("explains step classes, orogens, plate codes, and the data source", () => {
+        render(<HelpPanel open onOpen={() => {}} onClose={() => {}} />);
+        const dialog = screen.getByRole("dialog", { name: "Plate Tectonics — Guide" });
+        expect(dialog).toHaveTextContent("CCB");
+        expect(dialog).toHaveTextContent("OCB");
+        expect(dialog).toHaveTextContent("CRB");
+        expect(dialog).toHaveTextContent("OSR");
+        expect(dialog).toHaveTextContent("CTF");
+        expect(dialog).toHaveTextContent("OTF");
+        expect(dialog).toHaveTextContent("SUB");
+        expect(dialog).toHaveTextContent(/orogen/i);
+        expect(dialog).toHaveTextContent(/two-letter code/);
+        expect(dialog).toHaveTextContent("PA is the Pacific plate");
+        expect(dialog).toHaveTextContent("VELOCITYDI");
+        expect(dialog).toHaveTextContent("VELOCITYRI");
+        expect(dialog).toHaveTextContent("Peter Bird");
+        expect(dialog).toHaveTextContent("Hugo Ahlenius, Nordpil");
+        expect(dialog).toHaveTextContent("ODC-By");
+        expect(dialog).toHaveTextContent("March 2003");
+        expect(screen.getByRole("link", { name: "Bird (2003)" })).toHaveAttribute(
+            "href",
+            "https://doi.org/10.1029/2001GC000252"
+        );
+    });
+
+    it("spells plate names and the signed rates", () => {
+        expect(platePairLabel("PA-NA", plates)).toBe("Pacific (left), North America (right)");
+        expect(platePairLabel("NA/PA", plates)).toBe("North America (left), Pacific (right)");
+        expect(motionLines(1.5, -0.5)).toEqual([
+            "Divergence: 1.5 mm/yr",
+            "Left-lateral slip: 0.5 mm/yr",
+        ]);
+        expect(motionLines(-12, 3)).toEqual([
+            "Convergence: 12 mm/yr",
+            "Right-lateral slip: 3 mm/yr",
+        ]);
+        expect(motionLines(0, 0)).toEqual(["Divergence: 0 mm/yr", "Slip: 0 mm/yr"]);
+        expect(motionLines(undefined, null)).toEqual([]);
+    });
+
+    it("closes the plate panel with the shared close button", () => {
+        const onClose = vi.fn();
+        render(<InfoPanel plate={{ PlateName: "Pacific", Code: "PA" }} onClose={onClose} />);
+        const button = screen.getByRole("button", { name: "Close" });
+        expect(button).toHaveClass("modal-close");
+        button.click();
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 });
 

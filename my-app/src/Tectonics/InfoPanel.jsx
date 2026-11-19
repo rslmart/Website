@@ -28,9 +28,11 @@ function InfoPanel({plate, onClose, embedded}) {
 
     return (
         <div style={panelStyles}>
-            <div style={{height: '22px'}}>
-                <h3 style={{float: 'left', marginTop: 0, marginBottom: 0, color: 'var(--color-text)'}}>{plate.PlateName}</h3>
-                <button onClick={onClose} style={{float: 'right'}}>x</button>
+            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12}}>
+                <h3 style={{margin: 0, color: 'var(--color-text)'}}>{plate.PlateName}</h3>
+                <button type="button" onClick={onClose} aria-label="Close" className="modal-close">
+                    &times;
+                </button>
             </div>
             <div style={{marginTop: 8}}>
                 <div>Plate code: <b>{plate.Code}</b></div>

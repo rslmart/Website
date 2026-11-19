@@ -6,6 +6,7 @@ import {AttributionControl, Map} from 'react-map-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import LegendPanel from './LegendPanel';
 import InfoPanel from './InfoPanel';
+import HelpPanel from './help-panel';
 import HomeButton from '../components/HomeButton';
 import ControlsFab from '../components/ControlsFab';
 import MobileDrawer from '../components/MobileDrawer';
@@ -131,6 +132,9 @@ export const MAP_STYLES = {
 
 const BOUNDARY_WIDTH = 2.5;
 const BOUNDARY_MIN_WIDTH = 1.5;
+// Lines are about 2px wide. This extra radius makes a boundary hittable when
+// the pointer is a few pixels off the stroke.
+export const BOUNDARY_PICKING_RADIUS = 5;
 const TOOTH_WIDTH = 1.5;
 
 // Draw the deck.gl layers on every world copy the basemap shows. The default
@@ -174,19 +178,65 @@ export function mercatorLatitudeDegreesPerPixel(zoom) {
     return 360 / (MERCATOR_TILE_SIZE * 2 ** zoom);
 }
 
-// "Pacific relative to Australia": the left plate of plateBound, then the right.
-export function velocityReference(plateBound, plates) {
-    const parts = String(plateBound ?? '').split(/[-\\/]/);
-    // A plain object: this module imports Map from react-map-gl.
+// A plain object: this module imports Map from react-map-gl.
+function plateLabels(plates) {
     const names = {};
     for (const feature of plates?.features ?? []) {
         const code = feature?.properties?.Code;
         const name = feature?.properties?.PlateName;
         if (code && name) names[code] = name;
     }
+    return names;
+}
+
+function splitPlateBound(plateBound) {
+    const parts = String(plateBound ?? '').split(/[-\\/]/);
+    if (parts.length < 2 || parts[0] === '' || parts[1] === '') return null;
+    return parts;
+}
+
+function namedPair(plateBound, plates) {
+    const parts = splitPlateBound(plateBound);
+    if (!parts) return null;
+    const names = plateLabels(plates);
     const label = (code) => names[code] || code;
-    if (parts.length < 2 || parts[0] === '' || parts[1] === '') return String(plateBound ?? '');
-    return `${label(parts[0])} relative to ${label(parts[1])}`;
+    return [label(parts[0]), label(parts[1])];
+}
+
+// "Pacific relative to Australia": the left plate of plateBound, then the right.
+export function velocityReference(plateBound, plates) {
+    const pair = namedPair(plateBound, plates);
+    if (!pair) return String(plateBound ?? '');
+    return `${pair[0]} relative to ${pair[1]}`;
+}
+
+// Full names in boundary order: left plate, then right plate.
+export function platePairLabel(plateBound, plates) {
+    const pair = namedPair(plateBound, plates);
+    if (!pair) return String(plateBound ?? '');
+    return `${pair[0]} (left), ${pair[1]} (right)`;
+}
+
+function formatMmYr(value) {
+    const rounded = Math.round(Math.abs(value) * 100) / 100;
+    return `${rounded} mm/yr`;
+}
+
+// VELOCITYDI is positive when the plates move apart and negative when they
+// converge. VELOCITYRI is the right-lateral slip; negative is left-lateral.
+export function motionLines(divergence, rightLateral) {
+    const lines = [];
+    if (typeof divergence === 'number' && Number.isFinite(divergence)) {
+        lines.push(divergence < 0
+            ? `Convergence: ${formatMmYr(divergence)}`
+            : `Divergence: ${formatMmYr(divergence)}`);
+    }
+    if (typeof rightLateral === 'number' && Number.isFinite(rightLateral)) {
+        if (rightLateral < 0) lines.push(`Left-lateral slip: ${formatMmYr(rightLateral)}`);
+        else if (rightLateral > 0) lines.push(`Right-lateral slip: ${formatMmYr(rightLateral)}`);
+        else lines.push('Slip: 0 mm/yr');
+    }
+    return lines;
 }
 
 // Shaft plus two barbs. The whole arrow is shifted to the left of the step
@@ -386,7 +436,7 @@ export function buildSubductionTeeth(features, zoom = DESKTOP_ZOOM) {
     return teeth;
 }
 
-function tooltipModel(info) {
+function tooltipModel(info, plates) {
     const object = info?.object;
     const layer = info?.layer;
     if (!object || !layer) return null;
@@ -394,7 +444,11 @@ function tooltipModel(info) {
         const p = object.properties;
         return {
             title: STEP_CLASS_LABEL[p.stepClass] || p.stepClass,
-            lines: [`Plates: ${p.plateBound}`, `Relative velocity: ${p.velocity} mm/yr`],
+            lines: [
+                `Plates: ${platePairLabel(p.plateBound, plates)}`,
+                `Relative velocity: ${p.velocity} mm/yr`,
+                ...motionLines(p.divergence, p.rightLateral),
+            ],
         };
     }
     if (layer.id === 'plates') {
@@ -404,8 +458,11 @@ function tooltipModel(info) {
     if (layer.id === 'velocity') {
         const speed = object.speed;
         return {
-            title: object.reference || object.plateBound,
-            lines: Number.isFinite(speed) ? [`Relative velocity: ${speed} mm/yr`] : [],
+            title: object.reference || platePairLabel(object.plateBound, plates),
+            lines: [
+                ...(Number.isFinite(speed) ? [`Relative velocity: ${speed} mm/yr`] : []),
+                ...motionLines(object.divergence, object.rightLateral),
+            ],
         };
     }
     return null;
@@ -428,6 +485,7 @@ function Tectonics() {
     const [tapTip, setTapTip] = useState(null);
     const [legendOpen, setLegendOpen] = useState(true);
     const [controlsDrawerOpen, setControlsDrawerOpen] = useState(false);
+    const [helpOpen, setHelpOpen] = useState(false);
     const { isMobile } = useViewport();
     const tokenFailed = mapboxTokenFailed(import.meta.env.VITE_MAPBOX_TOKEN, mapError);
     const {theme, tokens} = useThemeTokens(['--map-ink']);
@@ -585,6 +643,7 @@ function Tectonics() {
                 widthMinPixels: BOUNDARY_MIN_WIDTH,
                 wrapLongitude: true,
                 pickable: true,
+                pickingRadius: BOUNDARY_PICKING_RADIUS,
                 autoHighlight: true,
                 // Hover highlight: dark on the light map, light on the dark one.
                 highlightColor: cssColorToRgba(ink, 200, [255, 255, 255, 200]),
@@ -624,7 +683,7 @@ function Tectonics() {
     // click tooltip with an explicit dismiss instead.
     const getTooltip = (info) => {
         if (isMobile) return null;
-        const model = tooltipModel(info);
+        const model = tooltipModel(info, data?.plates);
         if (!model) return null;
         if (info.layer.id === 'plates') {
             return {
@@ -640,7 +699,7 @@ function Tectonics() {
 
     const onMapClick = (info) => {
         if (!isMobile) return;
-        const model = tooltipModel(info);
+        const model = tooltipModel(info, data?.plates);
         setTapTip((current) => {
             if (!model) return null;
             if (current && current.object === info.object && current.layerId === info.layer.id) return null;
@@ -677,6 +736,12 @@ function Tectonics() {
         >
             <style>{TECTONICS_LAYOUT_CSS}</style>
             <HomeButton />
+            <HelpPanel
+                open={helpOpen}
+                onOpen={() => setHelpOpen(true)}
+                onClose={() => setHelpOpen(false)}
+                fabPosition={isMobile ? { top: 12, right: 12 } : { top: 16, left: 112 }}
+            />
             <DeckGL
                 views={MAP_VIEW}
                 viewState={viewState}
