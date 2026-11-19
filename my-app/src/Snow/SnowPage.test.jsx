@@ -26,9 +26,10 @@ const snowfall = {
     },
 };
 
-function mockSnow(body) {
+function mockSnow(body, { enso = { anomaly: null }, oni = null } = {}) {
     server.use(
-        http.get("*/snow/enso.json", () => HttpResponse.json({ anomaly: null })),
+        http.get("*/snow/enso.json", () => HttpResponse.json(enso)),
+        http.get("*/snow/oni.json", () => HttpResponse.json(oni)),
         http.get("*/snow/pass_snowfall_data.json", () => (
             body instanceof Response ? body : HttpResponse.json(body)
         )),
@@ -44,6 +45,7 @@ describe("Snow page", () => {
         let failed = true;
         server.use(
             http.get("*/snow/enso.json", () => HttpResponse.json(null)),
+            http.get("*/snow/oni.json", () => HttpResponse.json(null)),
             http.get("*/snow/pass_snowfall_data.json", () => (
                 failed
                     ? new HttpResponse(null, { status: 500 })
@@ -83,5 +85,50 @@ describe("Snow page", () => {
         expect(screen.getByRole("combobox", { name: "Season" })).toHaveValue("2005");
         expect([...screen.getByRole("combobox", { name: "Season" }).options].map(option => option.value))
             .toEqual(["2005"]);
+    });
+
+    it("shows the CPC alert and latest ONI when 2026 has no DJF yet", async () => {
+        const with2026 = {
+            "Stevens_Pass_US-2": {
+                1999: [month("Jan", 8)],
+                2009: [month("Jan", 11)],
+                2026: [month("Nov", 4)],
+            },
+        };
+        mockSnow(with2026, {
+            enso: {
+                season: "2026",
+                phase: "El Nino",
+                status: "El Niño Advisory",
+                anomaly: 3.2,
+                week: "2026-11-11",
+                issued: "2026-11-12",
+            },
+            oni: {
+                seasons: { 1999: -1.47, 2009: 1.47, 2025: -0.39 },
+                latest: { season: "ASO", value: 2.46, year: 2026 },
+                fetchedAt: "2026-11-20",
+            },
+        });
+        render(
+            <MemoryRouter>
+                <Snow />
+            </MemoryRouter>
+        );
+
+        const badge = await screen.findByText(
+            "El Niño Advisory (ONI +2.46, ASO 2026, as of 20 Nov 2026)"
+        );
+        expect(badge).toHaveAttribute("data-phase", "El Nino");
+        expect(badge).not.toHaveTextContent(/Unknown|Neutral/);
+        expect(screen.getByText("2026–27 season")).toBeInTheDocument();
+        expect(screen.getByText("ASO 2026 · as of 20 Nov 2026")).toBeInTheDocument();
+
+        const season = screen.getByRole("combobox", { name: "Season" });
+        await userEvent.selectOptions(season, "1999");
+        expect(screen.getByText("1999–00 season: La Nina, moderate (ONI -1.47)")).toBeInTheDocument();
+        await userEvent.selectOptions(season, "2009");
+        expect(screen.getByText("2009–10 season: El Nino, moderate (ONI +1.47)")).toBeInTheDocument();
+        expect(screen.getByText("El Niño Advisory (ONI +2.46, ASO 2026, as of 20 Nov 2026)")).toBeInTheDocument();
     });
 });

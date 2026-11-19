@@ -1,10 +1,8 @@
 import React, { Component } from 'react';
 import { ResponsiveContainer, LineChart, CartesianGrid, BarChart, Bar, XAxis, YAxis, Tooltip, Line, ReferenceArea } from 'recharts';
-// NOAA Oceanic Nino Index (ONI) DJF anomaly per season start-year. Small and
-// only changes once a year, so it is imported at build time. Source:
-// https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt (the DJF value
-// labelled year Y covers the winter that starts in Y-1).
-import oni from './Data/oni.json';
+// NOAA Oceanic Niño Index is fetched at runtime from public/snow/oni.json
+// (see ONI_URL). Season S is the DJF anomaly CPC labels year S+1.
+// https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt
 import HomeButton from '../components/HomeButton';
 import MobileDrawer from '../components/MobileDrawer';
 import { withViewport } from '../hooks/useViewport';
@@ -42,6 +40,7 @@ Done:
 // Lambda in src/Snow/lambda). Mirrors the Royalty page's fetch pattern.
 const SNOW_DATA_URL = process.env.PUBLIC_URL + '/snow/pass_snowfall_data.json';
 const ENSO_URL = process.env.PUBLIC_URL + '/snow/enso.json';
+const ONI_URL = process.env.PUBLIC_URL + '/snow/oni.json';
 
 // ENSO classification from an ONI DJF anomaly (standard +/-0.5 thresholds).
 const ensoPhase = (anom) => {
@@ -72,29 +71,56 @@ const formatWeek = (iso) => {
     return `${Number(match[3])} ${months[Number(match[2]) - 1]} ${match[1]}`;
 };
 
-// Human-readable label for a season including the ONI number, e.g.
-// "La Nina, moderate (ONI -1.31)" or "Neutral (ONI -0.37)".
-const describeEnso = (season) => {
-    const anom = oni[season];
+const seasonMap = (oni) => (
+    oni && oni.seasons && typeof oni.seasons === 'object' ? oni.seasons : {}
+);
+
+const anomalyOf = (oni, season) => {
+    const value = seasonMap(oni)[season];
+    return typeof value === 'number' ? value : undefined;
+};
+
+const formatFetchedAt = (value) => {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(String(value || ''));
+    return match ? formatWeek(match[1]) : '';
+};
+
+// Finished-winter label, e.g. "La Nina, moderate (ONI -1.47)".
+const describeAnomaly = (anom) => {
     const phase = ensoPhase(anom);
-    if (!phase) return 'Unknown';
+    if (!phase) return null;
     if (phase === 'Neutral') return `Neutral (ONI ${formatOni(anom)})`;
     return `${phase}, ${ensoStrength(anom)} (ONI ${formatOni(anom)})`;
-}
+};
 
-// The current-status badge. This is the latest weekly Niño 3.4 and the CPC
-// alert, not a finished ONI from an earlier winter.
-const describeLiveEnso = (enso) => {
-    if (!enso || enso.anomaly == null || enso.anomaly === '') return null;
-    const anomaly = Number(enso.anomaly);
-    if (!Number.isFinite(anomaly)) return null;
-    const phase = enso.phase || ensoPhase(anomaly);
-    const number = `Niño 3.4 ${formatOni(anomaly)}`;
-    const status = enso.status || phase;
-    if (!phase || phase === 'Neutral') return `${status} (${number})`;
-    const strength = ensoStrength(anomaly);
-    return strength ? `${status}, ${strength} (${number})` : `${status} (${number})`;
-}
+// Current badge: the CPC alert plus the latest overlapping ONI season.
+// A snowfall year with no DJF yet uses that latest row, not last winter.
+const describeCurrentStatus = (oni, enso) => {
+    const latest = oni && oni.latest;
+    const value = latest && Number(latest.value);
+    const hasValue = Number.isFinite(value);
+    const alertName = (enso && enso.status) || '';
+    if (!hasValue && !alertName) return null;
+    const phase = hasValue ? ensoPhase(value) : (enso && enso.phase);
+    const head = alertName || phase;
+    if (!head) return null;
+    if (!hasValue) return head;
+    const seasonLabel = latest.season && latest.year != null
+        ? `${latest.season} ${latest.year}`
+        : '';
+    const asOf = formatFetchedAt(oni.fetchedAt);
+    const bits = [`ONI ${formatOni(value)}`];
+    if (seasonLabel) bits.push(seasonLabel);
+    if (asOf) bits.push(`as of ${asOf}`);
+    return `${head} (${bits.join(', ')})`;
+};
+
+const statusPhase = (oni, enso) => {
+    const latest = oni && oni.latest;
+    const value = latest && Number(latest.value);
+    if (Number.isFinite(value)) return ensoPhase(value);
+    return (enso && enso.phase) || null;
+};
 
 // Series strokes, measured 2026-11-17 against the page background and the
 // low-confidence band in both themes. Each pair is at least 3:1. Average
@@ -172,8 +198,6 @@ const passNames = {
     'White_Pass_US-12': 'White Pass US-12'
 }
 
-const phaseOf = (season) => ensoPhase(oni[season]);
-
 class Snow extends Component {
     constructor(props) {
         super(props);
@@ -182,6 +206,7 @@ class Snow extends Component {
             snowFallData: null,
             loadError: null,
             currentEnso: null,
+            oni: null,
             passName: "Stevens_Pass_US-2",
             currentSeason: "",
             previousSeason: "",
@@ -249,9 +274,20 @@ class Snow extends Component {
         fetch(ENSO_URL)
             .then(res => (res.ok ? res.json() : null))
             .then(currentEnso => {
-                if (this.mounted && currentEnso && currentEnso.anomaly != null) {
+                if (this.mounted && currentEnso && (currentEnso.status || currentEnso.anomaly != null)) {
                     this.setState({ currentEnso });
                 }
+            })
+            .catch(() => {});
+        fetch(ONI_URL)
+            .then(res => (res.ok ? res.json() : null))
+            .then(oni => {
+                if (!this.mounted || !oni) return;
+                this.setState({ oni }, () => {
+                    if (this.state.snowFallData) {
+                        this.changePass(this.state.passName, this.state.currentSeason || null);
+                    }
+                });
             })
             .catch(() => {});
         fetch(SNOW_DATA_URL)
@@ -277,6 +313,7 @@ class Snow extends Component {
     changePass(passName, requestedSeason) {
         const { snowFallData } = this.state;
         const passData = snowFallData[passName] || {};
+        const phaseOf = (season) => ensoPhase(anomalyOf(this.state.oni, season));
         const [chartData, highestPerYear_accumulatedSnowFall]
             = convertData(passName, snowFallData, phaseOf)
 
@@ -499,14 +536,9 @@ class Snow extends Component {
     }
 
     liveSeasonText(season) {
-        const live = this.state.currentEnso;
-        if (live && String(live.season) === String(season)) {
-            const text = describeLiveEnso(live);
-            if (text) return `${seasonRange(season)} season: ${text}`;
-        }
-        const past = describeEnso(season);
-        if (past === 'Unknown') return `${seasonRange(season)} season`;
-        return `${seasonRange(season)} season: ${past}`;
+        const text = describeAnomaly(anomalyOf(this.state.oni, season));
+        if (!text) return `${seasonRange(season)} season`;
+        return `${seasonRange(season)} season: ${text}`;
     }
 
     renderHeading() {
@@ -568,18 +600,23 @@ class Snow extends Component {
             );
         }
 
-        // Current status is the latest weekly Niño 3.4 and the CPC alert for
-        // this winter. It is not last winter's finished ONI.
+        // The badge is the CPC alert plus the latest ONI season. It does not
+        // look up a DJF value the current snowfall year does not have yet.
         const live = this.state.currentEnso;
-        const liveText = describeLiveEnso(live);
-        const latestSeason = live && live.season;
-        const currentEnsoPhase = (live && live.phase) || 'Unknown';
+        const badgeText = describeCurrentStatus(this.state.oni, live);
+        const currentEnsoPhase = statusPhase(this.state.oni, live) || 'Neutral';
+        const latest = this.state.oni && this.state.oni.latest;
+        const asOf = formatFetchedAt(this.state.oni && this.state.oni.fetchedAt);
+        const latestLabel = latest && latest.season && latest.year != null
+            ? `${latest.season} ${latest.year}`
+            : '';
+        const winterLine = latestLabel && asOf ? `${latestLabel} · as of ${asOf}` : 'NOAA CPC';
 
         const seasonOptions = Object.keys(this.state.snowFallData[this.state.passName])
             .filter(season => seasonHasData(this.state.snowFallData[this.state.passName][season]));
         const ensoBadge = (
             <span className="enso-badge" data-phase={currentEnsoPhase}>
-                {liveText || 'Unavailable'}
+                {badgeText || 'Unavailable'}
             </span>
         );
 
@@ -588,11 +625,14 @@ class Snow extends Component {
         const passOptions = Object.keys(passNames).map(name =>
             <option key={name} value={name}>{passNames[name]}</option>
         );
-        const seasonChoices = seasonOptions.map(season =>
-            <option key={season} value={season}>
-                {seasonRange(season)}: {ensoPhase(oni[season]) || '?'} ({formatOni(oni[season])})
-            </option>
-        );
+        const seasonChoices = seasonOptions.map(season => {
+            const anom = anomalyOf(this.state.oni, season);
+            return (
+                <option key={season} value={season}>
+                    {seasonRange(season)}: {ensoPhase(anom) || '?'} ({formatOni(anom)})
+                </option>
+            );
+        });
 
         return (
             <div className="snow-page">
@@ -616,7 +656,7 @@ class Snow extends Component {
                             <span className="snow-enso-caption">Current ENSO status</span>
                             {ensoBadge}
                             <span className="snow-enso-winter">
-                                {latestSeason ? `${seasonRange(latestSeason)} · week of ${formatWeek(live.week)}` : 'This winter'}
+                                {winterLine}
                             </span>
                         </div>
                         <div className="snow-selects">
@@ -665,7 +705,7 @@ class Snow extends Component {
                         <div className="snow-enso">
                             {ensoBadge}
                             <span className="snow-enso-winter">
-                                {latestSeason ? `${seasonRange(latestSeason)} · week of ${formatWeek(live.week)}` : 'This winter'}
+                                {winterLine}
                             </span>
                         </div>
                         {this.renderLabeledSelect({

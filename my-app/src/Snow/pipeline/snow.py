@@ -16,7 +16,9 @@ any S3 or CloudFront call.
 ``generatedAt`` and ``lastDate`` sit beside the pass map. Season keys stay
 years, which is the shape the page already walks. ``lastDate`` is one ISO
 date per pass. A failed read, fetch, or validation writes no dataset. The
-log records the error unless the run is a dry run.
+log records the error unless the run is a dry run. A local run that writes
+the snowfall file also refreshes the sibling ``enso.json`` and ``oni.json``;
+a NOAA miss is logged and leaves the previous climate files in place.
 """
 
 import argparse
@@ -623,6 +625,27 @@ def _write_missing_meta(args, document):
         raise SnowError(f"upload failed: {err}") from err
 
 
+def _refresh_climate(directory, log):
+    """Write enso.json and oni.json. A NOAA miss does not touch the snowfall file."""
+    try:
+        enso = refresh_enso(directory)
+        log.append(
+            f"enso {enso['season']} {enso['status']} {enso['anomaly']} week {enso['week']}"
+        )
+    except Exception as err:
+        log.append(f"enso not updated: {err}")
+    try:
+        from Snow.pipeline.oni import refresh_oni
+
+        oni = refresh_oni(directory)
+        latest = oni["latest"]
+        log.append(
+            f"oni {latest['season']} {latest['year']} {latest['value']} fetched {oni['fetchedAt']}"
+        )
+    except Exception as err:
+        log.append(f"oni not updated: {err}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="snow")
     mode = parser.add_mutually_exclusive_group()
@@ -664,14 +687,8 @@ def main(argv=None):
         else:
             _write_missing_meta(args, document)
         if args.output:
-            try:
-                enso = refresh_enso(args.output.parent)
-                log.append(
-                    f"enso {enso['season']} {enso['status']} {enso['anomaly']} week {enso['week']}"
-                )
-            except Exception as err:
-                # The snowfall file is already written. A NOAA miss stays in the log.
-                log.append(f"enso not updated: {err}")
+            # The snowfall file is already written. A NOAA miss stays in the log.
+            _refresh_climate(args.output.parent, log)
         write_text(_log_path(args), "\n".join(log) + "\n")
     except SnowError as err:
         message = str(err)
