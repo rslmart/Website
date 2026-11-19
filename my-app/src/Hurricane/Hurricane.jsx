@@ -413,8 +413,10 @@ const nearestGridsatFrame = (frames, sid, dateTime) => {
     return best;
 };
 
-const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog) => {
+const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPercent) => {
     if (!stormInfo || !selectedPoint) return null;
+    const percent = Number(opacityPercent);
+    const opacity = Number.isFinite(percent) ? Math.min(1, Math.max(0, percent / 100)) : 0.6;
     if (GRIDSAT_LOCAL_SIDS.has(stormInfo.id)) {
         const frame = nearestGridsatFrame(frames, stormInfo.id, selectedPoint.date_time);
         if (!frame) return null;
@@ -422,6 +424,7 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog) => {
             id: "gridsat-" + frame.image,
             image: process.env.PUBLIC_URL + "/hurricane/gridsat/" + frame.image,
             bounds: frame.bounds,
+            opacity,
             pickable: false,
         });
     }
@@ -437,6 +440,7 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog) => {
         id: "gridsat-" + stormInfo.id + "-" + stamp,
         image: url,
         bounds,
+        opacity,
         pickable: false,
         onError: () => {
             catalog.report(url);
@@ -445,11 +449,11 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog) => {
     });
 };
 
-const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWindPoly, stormInfo, selectedPoint, scatterplotSettings, lineSettings, gridsatFrames, catalog) => {
+const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWindPoly, stormInfo, selectedPoint, scatterplotSettings, lineSettings, gridsatFrames, catalog, gridsatOpacity) => {
     const track_points = Object.values(storms).flatMap(storm => storm["track_points"]);
     const selectedPointActual = stormInfo ? stormInfo.track_points[selectedPoint] : null;
     const layers = [];
-    const gridsat = getGridsatLayer(stormInfo, gridsatFrames, selectedPointActual, catalog);
+    const gridsat = getGridsatLayer(stormInfo, gridsatFrames, selectedPointActual, catalog, gridsatOpacity);
     if (gridsat) layers.push(gridsat);
     layers.push(
         getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual, scatterplotSettings),
@@ -519,6 +523,10 @@ class Hurricane extends Component {
             widthScale: 1,
             widthMinPixels: 0,
             widthMaxPixels: Number.MAX_SAFE_INTEGER
+        },
+        gridsatSettings: {
+            name: "gridsatSettings",
+            opacity: 60,
         },
         gridSettings: {
             name: "gridSettings",
@@ -737,7 +745,7 @@ class Hurricane extends Component {
                 view.showMaxWindPoly, view.showWindPoly, view.stormInfo, view.selectedPoint, view.scatterplotSettings, view.lineSettings, view.gridsatFrames, {
                     miss: view.gridsatMiss || {},
                     report: (url) => this.noteGridsatMiss(url),
-                });
+                }, view.gridsatSettings && view.gridsatSettings.opacity);
         } else if (view.plotType === PLOT_TYPES.HEATMAP) {
             layers = getHeatmapLayer(data, view.heatmapSettings);
         } else if (view.plotType === PLOT_TYPES.GRID) {
@@ -1090,6 +1098,7 @@ class Hurricane extends Component {
                             toggleSettingsPanel={evt => {this.setState(prevState => ({ settingsOpen: !prevState.settingsOpen}))}}
                             scatterplotSettings={this.state.scatterplotSettings}
                             lineSettings={this.state.lineSettings}
+                            gridsatSettings={this.state.gridsatSettings}
                             gridSettings={this.state.gridSettings}
                             heatmapSettings={this.state.heatmapSettings}
                             plotType={this.state.plotType}
@@ -1145,6 +1154,7 @@ class Hurricane extends Component {
                             onSettingsChange={this.onSettingsChange}
                             scatterplotSettings={this.state.scatterplotSettings}
                             lineSettings={this.state.lineSettings}
+                            gridsatSettings={this.state.gridsatSettings}
                             gridSettings={this.state.gridSettings}
                             heatmapSettings={this.state.heatmapSettings}
                             plotType={this.state.plotType}

@@ -61,13 +61,14 @@ function SettingsPanel(props) {
         (props.settingsOpen ? collapseButtonRef : openButtonRef).current?.focus();
     }, [props.settingsOpen, props.embedded]);
     const {settingsOpen, onSettingsChange, toggleSettingsPanel, scatterplotSettings, lineSettings, gridSettings,
-        heatmapSettings, plotType, embedded
+        heatmapSettings, gridsatSettings, plotType, embedded
     } = props;
     const {radiusScale, radiusMinPixels, radiusMaxPixels, lineWidthScale, lineWidthMinPixels, lineWidthMaxPixels}
         = scatterplotSettings;
     const {widthScale, widthMinPixels, widthMaxPixels} = lineSettings;
     const {cellSize, elevationScale} = gridSettings;
     const {radiusPixels, intensity, threshold} = heatmapSettings;
+    const satellite = gridsatSettings || { name: "gridsatSettings", opacity: 60 };
 
     const field = (label, name, value, min, settings) => (
         <NumberField
@@ -127,6 +128,21 @@ function SettingsPanel(props) {
         if (plotType === PLOT_TYPES.STORM) {
             return (
                 <div>
+                    <div>
+                        <label htmlFor="gridsat-opacity" style={embedded ? { display: "block", fontSize: 16, lineHeight: 1.35 } : undefined}>
+                            Satellite opacity: {satellite.opacity}%
+                        </label>
+                        <input
+                            id="gridsat-opacity"
+                            name="opacity"
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={satellite.opacity}
+                            onChange={evt => onSettingsChange(evt, satellite)}
+                            style={{ width: "100%", minHeight: embedded ? 44 : undefined }}
+                        />
+                    </div>
                     {scatterplotDiv}
                     {lineDiv}
                 </div>
