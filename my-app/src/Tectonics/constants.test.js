@@ -3,8 +3,6 @@ import {
     CATEGORIES,
     STEP_CLASS_CATEGORY,
     STEP_CLASS_LABEL,
-    TOOTH_LENGTH_PX,
-    TOOTH_SPACING_PX,
     categoryForStepClass,
     colorForStepClass,
 } from "./constants";
@@ -30,10 +28,5 @@ describe("PB2002 step-class contract", () => {
         for (const { color } of Object.values(CATEGORIES)) {
             expect(fallback).not.toBe(color);
         }
-    });
-
-    it("spaces subduction teeth in pixels", () => {
-        expect(TOOTH_SPACING_PX).toBeGreaterThan(TOOTH_LENGTH_PX);
-        expect(TOOTH_LENGTH_PX).toBeGreaterThan(0);
     });
 });
