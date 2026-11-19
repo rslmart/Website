@@ -6,7 +6,9 @@ Commands
                  public/royalty payloads
   split          offline: rebuild houses and public/royalty/ from the committed
                  combined files in --data-dir (no store needed)
-  check / diff   validate.py on --out-dir (schema + invariants / data-level diff)
+  check / diff   validate.py on --out-dir (schema + invariants / data-level diff).
+                 check also spot-checks pinned people against Wikidata unless
+                 --offline is set. Drift is printed and does not fail the run.
   lists          scrape monarch lists; --check prints the diff and writes nothing
   import-legacy  one-time, network-free import of the old data/*.json caches
 
@@ -249,20 +251,25 @@ def cmd_fetch(run, args, store, derive):
     if derive:
         with run.stage("write-combined"):
             write_combined(args.data_dir, data, trees, anc)
-        derive_outputs(run, args)
+        derive_outputs(run, args, store)
 
 
-def derive_outputs(run, args):
+def derive_outputs(run, args, store=None):
     import BuildHouses
     import SplitDataForFrontend
     BuildHouses.DATA_DIR = args.data_dir
     SplitDataForFrontend.DATA_DIR = args.data_dir
     SplitDataForFrontend.PUBLIC_DIR = args.out_dir
+    # The open store already holds the lock. A direct split reads the file.
+    if store is not None:
+        window = store.fetch_window()
+    else:
+        window = SplitDataForFrontend.read_source_window(args.data_dir)
     with run.stage("houses"):  # local and cheap; lets a fresh clone rebuild every payload
         BuildHouses.build_houses()
     with run.stage("split"):
         previous = SplitDataForFrontend.published_names()
-        names = SplitDataForFrontend.split() + SplitDataForFrontend.split_houses()
+        names = SplitDataForFrontend.split(source_window=window) + SplitDataForFrontend.split_houses()
         run.counters["payloads_written"] = len(names)
         run.counters["stale_payloads_removed"] = len(SplitDataForFrontend.prune(previous, names))
 
@@ -374,7 +381,13 @@ def main(argv=None):
     args.out_dir = os.path.abspath(args.out_dir)
     if args.command in ("check", "diff"):
         import validate
-        return validate.main(["--public", args.out_dir, args.command, *extra])
+        code = validate.main(["--public", args.out_dir, args.command, *extra]) or 0
+        # --offline keeps check on the payloads. Otherwise compare the pinned
+        # people with live Wikidata and print drift; drift does not fail.
+        if args.command == "check" and not args.offline:
+            from royaltree.spot_check import run_spot_check
+            code = code or run_spot_check(args.out_dir)
+        return code
     if extra:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")
     if args.command == "lists" and bool(args.check) == bool(args.apply):

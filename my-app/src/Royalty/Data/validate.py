@@ -165,6 +165,23 @@ HOUSE_SCHEMA = {
 }
 
 INDEX_SCHEMA = {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+_STAMP = {"type": "string", "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"}
+# generatedAt is the end of sourceWindow when the store has fetch times.
+INDEX_OBJECT_SCHEMA = {
+    "type": "object",
+    "required": ["generatedAt", "monarchies"],
+    "properties": {
+        "generatedAt": _STAMP,
+        "sourceWindow": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {"from": _STAMP, "to": _STAMP},
+            "additionalProperties": False,
+        },
+        "monarchies": INDEX_SCHEMA,
+    },
+    "additionalProperties": False,
+}
 
 HOUSES_INDEX_SCHEMA = {
     "type": "array",
@@ -273,6 +290,15 @@ def load_git(ref, path=PUBLIC_DIR):
         pos = header_end + 1 + size + 1
         out[os.path.basename(p)] = _decode(p, blob)
     return out
+
+
+def monarchy_names(index):
+    """Monarchy names from a legacy list or a provenance object."""
+    if isinstance(index, dict):
+        index = index.get("monarchies")
+    if not isinstance(index, list):
+        return []
+    return [item for item in index if isinstance(item, str)]
 
 
 def payload_kind(name, obj):
@@ -455,15 +481,21 @@ def check_files(files):
     houses = files.get(HOUSES_INDEX)
     if index is None:
         rep.add("index-missing", INDEX, INDEX)
-    else:
+    elif isinstance(index, list):
         for path, msg in _schema_errors(index, INDEX_SCHEMA):
             rep.add("schema-index", f"{INDEX}:{path}", INDEX, msg)
+    elif isinstance(index, dict):
+        for path, msg in _schema_errors(index, INDEX_OBJECT_SCHEMA):
+            rep.add("schema-index", f"{INDEX}:{path}", INDEX, msg)
+    else:
+        rep.add("schema-index", f"{INDEX}:$", INDEX, "not a list or an object")
     if houses is not None:
         for path, msg in _schema_errors(houses, HOUSES_INDEX_SCHEMA):
             rep.add("schema-index", f"{HOUSES_INDEX}:{path}", HOUSES_INDEX, msg)
 
+    names = monarchy_names(index)
     listed = {}
-    for m in index if isinstance(index, list) else []:
+    for m in names:
         listed[f"{m}.json.gz"] = "monarchy"
     for h in houses if isinstance(houses, list) else []:
         if isinstance(h, dict) and "id" in h:
@@ -471,7 +503,7 @@ def check_files(files):
     for fname, kind in listed.items():
         if fname not in files:
             rep.add("index-dangling", fname, INDEX if kind == "monarchy" else HOUSES_INDEX)
-    for lst, label in ((index, INDEX), ([h.get("id") for h in houses or []
+    for lst, label in ((names, INDEX), ([h.get("id") for h in houses or []
                                          if isinstance(h, dict)], HOUSES_INDEX)):
         for item, count in Counter(lst or []).items():
             if count > 1:
@@ -527,18 +559,26 @@ def run_check(public_dir, verbose=False, as_json=False, update_allowlist=False):
         check_allowlist.write_bulk(bulk)
         print(f"Rewrote {os.path.basename(check_allowlist._BULK_PATH)}: "
               + ", ".join(f"{r} {len(v)}" for r, v in sorted(bulk.items())))
-    failures, allowed, stale = apply_allowlist(rep)
+    failures, allowed, stale = apply_allowlist(rep, ALLOWLIST)
     elapsed = time.monotonic() - start
+    flags = [{"rule": rule, "subject": subject, "detail": rep.detail[(rule, subject)],
+              "files": sorted(rep.found[(rule, subject)])}
+             for rule, subject in sorted(set(failures) | set(allowed))
+             if rule == "father-is-mother"]
     if as_json:
         json.dump({"files": len(files),
                    "failures": [{"rule": r, "subject": s, "detail": rep.detail[(r, s)],
                                  "files": sorted(f)} for (r, s), f in sorted(failures.items())],
+                   "flags": flags,
                    "allowed": len(allowed), "stale": stale}, sys.stdout, indent=1)
         print()
     else:
         trees = sum(1 for n, p in files.items() if payload_kind(n, p) == "monarchy")
         houses = sum(1 for n, p in files.items() if payload_kind(n, p) == "house")
         print(f"Checked {len(files)} files ({trees} trees, {houses} houses) in {elapsed:.1f}s.")
+        for flag in flags:
+            where = ", ".join(flag["files"][:3])
+            print(f"  flag {flag['rule']} {flag['subject']}: {flag['detail']} [{where}]")
         by_rule = Counter(r for r, _ in allowed)
         if by_rule:
             print("Allowed known issues: " + ", ".join(f"{r} {c}" for r, c in sorted(by_rule.items())))
@@ -665,7 +705,12 @@ def diff_files(base, current):
             out[name] = {"file": "removed"}
         elif base[name] == current[name]:
             continue
-        elif payload_kind(name, current[name]) in ("index", "houses-index"):
+        elif name == INDEX:
+            # generatedAt and sourceWindow are provenance, not tree data.
+            change = _list_change(monarchy_names(base[name]), monarchy_names(current[name]))
+            if change:
+                out[name] = {"entries": change}
+        elif payload_kind(name, current[name]) == "houses-index":
             out[name] = {"entries": _list_change(base[name], current[name])}
         elif isinstance(base[name], dict) and isinstance(current[name], dict):
             out[name] = diff_payload(base[name], current[name])

@@ -4,15 +4,35 @@ import NodeToolTip from "./NodeToolTip";
 import {
     convertToChart,
     createLabel,
+    dataAsOfText,
     mergeMonarchies,
     monarchImageUrl,
     monarchyColors,
+    readRoyaltyIndex,
     searchDates,
 } from "./RoyalTreeUtils";
 
 function person(id, label, extra = {}) {
     return { id, label, "sex or gender": "male", ...extra };
 }
+
+describe("royalty index provenance", () => {
+    it("reads a name list and a stamped index", () => {
+        expect(readRoyaltyIndex(["England", "France"]).monarchies).toEqual(["England", "France"]);
+        expect(dataAsOfText(readRoyaltyIndex(["England"]))).toBe("");
+        const index = readRoyaltyIndex({
+            generatedAt: "2026-11-19T03:04:05Z",
+            sourceWindow: { from: "2026-11-01T00:00:00Z", to: "2026-11-19T03:04:05Z" },
+            monarchies: ["England"],
+        });
+        expect(index.monarchies).toEqual(["England"]);
+        expect(dataAsOfText(index)).toBe("Data as of 2026-11-19 (Wikidata 2026-11-01 – 2026-11-19)");
+        expect(dataAsOfText({
+            generatedAt: "2026-11-19T03:04:05Z",
+            sourceWindow: { from: "2026-11-19T03:04:05Z", to: "2026-11-19T03:04:05Z" },
+        })).toBe("Data as of 2026-11-19");
+    });
+});
 
 describe("RoyalTree labels, search dates, and BCE tooltips", () => {
     const caesar = {

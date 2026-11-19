@@ -639,3 +639,37 @@ export function mergeMonarchies(
     sharedList: personListFrom(Array.from(sharedNodes).map(qid => [qid, data[qid]]), new Set(highlightedNodes)),
   };
 }
+
+// index.json is either a list of monarchy names or {generatedAt, sourceWindow, monarchies}.
+export function readRoyaltyIndex(payload) {
+  if (Array.isArray(payload)) {
+    return {
+      monarchies: payload.filter((name) => typeof name === 'string'),
+      generatedAt: null,
+      sourceWindow: null,
+    };
+  }
+  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.monarchies)) {
+    return { monarchies: [], generatedAt: null, sourceWindow: null };
+  }
+  const window = payload.sourceWindow;
+  const sourceWindow = window && typeof window.from === 'string' && typeof window.to === 'string'
+    ? { from: window.from, to: window.to }
+    : null;
+  return {
+    monarchies: payload.monarchies.filter((name) => typeof name === 'string'),
+    generatedAt: typeof payload.generatedAt === 'string' ? payload.generatedAt : null,
+    sourceWindow,
+  };
+}
+
+// Footer text. A one-day window is just the date; a range names both ends.
+export function dataAsOfText(index) {
+  if (!index || typeof index.generatedAt !== 'string' || !index.generatedAt) return '';
+  const day = index.generatedAt.slice(0, 10);
+  const source = index.sourceWindow;
+  if (source && source.from.slice(0, 10) !== source.to.slice(0, 10)) {
+    return `Data as of ${day} (Wikidata ${source.from.slice(0, 10)} – ${source.to.slice(0, 10)})`;
+  }
+  return `Data as of ${day}`;
+}

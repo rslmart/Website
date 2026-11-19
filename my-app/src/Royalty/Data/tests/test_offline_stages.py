@@ -15,6 +15,7 @@ import pytest
 import BuildHouses
 import Ranks
 import SplitDataForFrontend
+from royaltree.store import LEGACY_TIME, Store
 
 
 @pytest.fixture(autouse=True)
@@ -295,7 +296,10 @@ def test_split_writes_succession_parents_and_sorted_index(offline_dirs):
     written = SplitDataForFrontend.split()
 
     assert written == ["Alpha", "Mid", "Zeta"]
-    assert json.loads((public / "index.json").read_text(encoding="utf-8")) == written
+    index = json.loads((public / "index.json").read_text(encoding="utf-8"))
+    assert index["monarchies"] == written
+    assert index["generatedAt"].endswith("Z")
+    assert "sourceWindow" not in index
     assert sorted(p.name for p in public.iterdir()) == [
         "Alpha.json.gz", "Mid.json.gz", "Zeta.json.gz", "index.json"]
 
@@ -394,6 +398,11 @@ def test_listed_names_keeps_only_plain_file_stems(offline_dirs):
 
     index.write_text(json.dumps({"nope": True}), encoding="utf-8")
     assert SplitDataForFrontend.listed_names(index) == set()
+    index.write_text(json.dumps({
+        "generatedAt": "2026-11-20T00:00:00Z",
+        "monarchies": ["Alpha", "Beta"],
+    }), encoding="utf-8")
+    assert SplitDataForFrontend.listed_names(index) == {"Alpha", "Beta"}
 
     houses = data / "houses.json"
     houses.write_text(json.dumps([
@@ -433,7 +442,8 @@ def test_prune_deletes_only_stale_indexed_payloads(offline_dirs, tmp_path):
     assert not (public / "OldHouse.json.gz").exists()
     assert (public / "stray.json.gz").read_bytes() == b"keep-me"
     assert outside.read_bytes() == b"outside"
-    assert json.loads((public / "index.json").read_text(encoding="utf-8")) == ["Alpha", "Mid", "Zeta"]
+    assert json.loads((public / "index.json").read_text(encoding="utf-8"))["monarchies"] == [
+        "Alpha", "Mid", "Zeta"]
     assert json.loads((public / "houses.json").read_text(encoding="utf-8")) == [
         {"id": "Aye", "name": "Aye House"}]
     assert not any(path.name.startswith(".tmp-") for path in public.iterdir())
@@ -458,3 +468,25 @@ def test_build_then_split_houses_round_trip(offline_dirs):
         assert payload["nodes"] == houses[slug]["nodes"]
         for qid, tier in payload["members"].items():
             assert tier == Ranks.rank_tier(payload["nodes"][qid])
+
+
+def test_split_stamps_the_fetch_window_and_ignores_legacy_time(offline_dirs):
+    data, public = offline_dirs
+    people, trees, lists, ancestors = split_people()
+    write_cache(data, people, lists, trees=trees, ancestors=ancestors)
+    with Store(str(data)) as store:
+        store.put_many("person", {"Q1": {"id": "Q1"}}, "test",
+                       fetched_at="2026-11-01T00:00:00Z")
+        store.put_many("wdqs", {"Q2": {"id": "Q2"}}, "wdqs",
+                       fetched_at="2026-11-18T03:04:05Z")
+        store.put_many("person", {"Q9": {"id": "Q9"}}, "legacy", fetched_at=LEGACY_TIME)
+        store.put_many("label", {"Q1": "Anne"}, "test", fetched_at="2020-01-01T00:00:00Z")
+
+    SplitDataForFrontend.split()
+    first = (public / "index.json").read_bytes()
+    SplitDataForFrontend.split()
+    assert (public / "index.json").read_bytes() == first
+    index = json.loads(first)
+    assert index["generatedAt"] == "2026-11-18T03:04:05Z"
+    assert index["sourceWindow"] == {"from": "2026-11-01T00:00:00Z", "to": "2026-11-18T03:04:05Z"}
+    assert index["monarchies"] == ["Alpha", "Mid", "Zeta"]

@@ -125,7 +125,12 @@ commands are read-only and take a few seconds.
 
 ```bash
 # Schema + invariants for every payload. Exit 1 on any issue not in the allow-list.
-python -m royaltree check           # or: python validate.py check; add -v to list every failure, --json for tooling
+# Without --offline, check then spot-checks nine pinned people against live
+# Wikidata (best-rank parents, dates with precision, open reigns) and prints
+# drift. Drift does not change the exit code. A missing person does.
+python -m royaltree check
+python -m royaltree check --offline   # payloads only, no network
+# or: python validate.py check; add -v to list every failure, --json for tooling
 
 # Data-level diff against a git ref (default HEAD) or a directory
 python validate.py diff
@@ -146,7 +151,16 @@ invariants:
 - house members are in `nodes`, their ranks equal `Ranks.rank_tier`, and house
   monarchs are members;
 - `index.json` and `houses.json` match the files on disk, and a person's record
-  is identical in every file.
+  is identical in every file. A same-parent pair is printed with both QIDs
+  even when the allow-list accepts it (Q3495067's father and mother are both
+  Q103560123).
+
+`index.json` is `{generatedAt, sourceWindow, monarchies}`. `generatedAt` is the
+end of `sourceWindow`, the earliest and latest fetch time of `person` and
+`wdqs` rows in the store (legacy import times are not a bound). A list of
+names still checks. `diff` compares the monarchy names only, so a new stamp
+on the same trees is not a data change. The page footer shows `generatedAt`
+as "Data as of".
 
 Known current issues are allowed in [`check_allowlist.py`](check_allowlist.py),
 with a reason and the step expected to fix each. Small rules list their subjects
