@@ -121,6 +121,41 @@ def test_check_runs_the_spot_check(tmp_path, monkeypatch):
     assert seen["path"] == str(public.resolve())
 
 
+def test_failing_payload_check_still_runs_the_spot_check(tmp_path, monkeypatch):
+    """Payload failure still spot-checks. The command fails if either part fails."""
+    public = _public(tmp_path)
+    raw = gzip.decompress((public / "T.json.gz").read_bytes())
+    payload = json.loads(raw)
+    payload["nodes"]["Q1"]["father"] = "Q103560123"
+    payload["nodes"]["Q1"]["mother"] = "Q103560123"
+    SplitDataForFrontend._write_gz(str(public / "T.json.gz"), payload)
+    calls = []
+    state = {"code": 0}
+
+    def fake(path):
+        calls.append(path)
+        return state["code"]
+
+    monkeypatch.setattr(spot_check, "run_spot_check", fake)
+    resolved = str(public.resolve())
+
+    # Same parent is not allow-listed, so the payload check fails. Spot-check passes.
+    assert cli.main(["check", "--out-dir", str(public)]) == 1
+    assert calls == [resolved]
+
+    # Both parts fail.
+    state["code"] = 1
+    assert cli.main(["check", "--out-dir", str(public)]) == 1
+    assert calls == [resolved, resolved]
+
+    # Payload passes and the spot-check fails (a missing person).
+    payload["nodes"]["Q1"].pop("father")
+    payload["nodes"]["Q1"].pop("mother")
+    SplitDataForFrontend._write_gz(str(public / "T.json.gz"), payload)
+    assert cli.main(["check", "--out-dir", str(public)]) == 1
+    assert calls == [resolved, resolved, resolved]
+
+
 def test_unchanged_directory_diff_reports_zero(tmp_path):
     public = _public(tmp_path)
     other = tmp_path / "copy"

@@ -383,10 +383,13 @@ def main(argv=None):
         import validate
         code = validate.main(["--public", args.out_dir, args.command, *extra]) or 0
         # --offline keeps check on the payloads. Otherwise compare the pinned
-        # people with live Wikidata and print drift; drift does not fail.
+        # people with live Wikidata even when the payload check already failed.
+        # Drift does not fail by itself. A missing person does. Either part
+        # failing exits non-zero.
         if args.command == "check" and not args.offline:
             from royaltree.spot_check import run_spot_check
-            code = code or run_spot_check(args.out_dir)
+            spot = run_spot_check(args.out_dir) or 0
+            code = code or spot
         return code
     if extra:
         parser.error(f"unrecognized arguments: {' '.join(extra)}")
