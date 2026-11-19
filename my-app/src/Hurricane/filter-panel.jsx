@@ -211,7 +211,7 @@ function FilterPanel(props) {
                                 <input
                                     type="checkbox"
                                     name="showMaxWindPoly"
-                                    value={showMaxWindPoly}
+                                    checked={!!showMaxWindPoly}
                                     onChange={evt => onChange(evt)}
                                 />
                             </div>
@@ -221,7 +221,7 @@ function FilterPanel(props) {
                                 <input
                                     type="checkbox"
                                     name="showWindPoly"
-                                    value={showWindPoly}
+                                    checked={!!showWindPoly}
                                     onChange={evt => onChange(evt)}
                                 />
                             </div>
@@ -233,7 +233,7 @@ function FilterPanel(props) {
                             <input
                                 type="checkbox"
                                 name="only6Hour"
-                                value={only6Hour}
+                                checked={!!only6Hour}
                                 onChange={evt => onChange(evt)}
                             />
                         </div>

@@ -276,12 +276,12 @@ const getLineDataFromStormTrackPoints = (storms) => {
 const getStormLineLayer = (storms, settings) => new LineLayer({
     id: 'line-layer',
     data: getLineDataFromStormTrackPoints(Object.values(storms)),
-    pickable: false,
     getSourcePosition: d => d.from,
     getTargetPosition: d => d.to,
     getColor: d => d.color,
     wrapLongitude: true,
-    ...settings
+    ...settings,
+    pickable: true,
 });
 
 const getMaxWindAreaLayer = (track_points) => new PolygonLayer({
@@ -663,6 +663,24 @@ class Hurricane extends Component {
     onChange = (evt) => {
         this.setState(prev => {
             const partial = this.patchFromEvent(prev, evt);
+            const name = evt && evt.target && evt.target.name;
+            // The filter patch opens the storm but leaves the selected index at
+            // whatever it already was, so a click always landed on the first fix.
+            if (name === "selectStorm" && evt.target.value) {
+                const clicked = evt.target.value;
+                const storm = prev.storms && prev.storms[clicked.id];
+                const index = storm
+                    ? storm.track_points.findIndex(point =>
+                        point.date_time === clicked.date_time
+                        && point.longitude === clicked.longitude
+                        && point.latitude === clicked.latitude)
+                    : -1;
+                partial.selectedPoint = index >= 0 ? index : 0;
+            }
+            // Hover is written by the layer and otherwise stays put.
+            if (name === "exitStorm" || name === "plotType") {
+                partial.hoverInfo = {};
+            }
             return { ...partial, ...this.layersFor({ ...prev, ...partial }) };
         });
     };
@@ -684,26 +702,25 @@ class Hurricane extends Component {
         if (this.divElement) {
             const height = this.divElement.clientHeight;
             const width = this.divElement.clientWidth;
-            // Keep viewState a plain object. Storing a WebMercatorViewport
-            // instance here makes deck.gl throw on the resize re-render
-            // ("Cannot assign to read only property 'padding'"); DeckGL sizes
-            // itself from its container, so width/height aren't needed here.
-            // With a storm open on a phone, refit into the area above the sheet
-            // instead of jumping back to the Atlantic overview.
+            // DeckGL sizes itself from its container. A resize keeps the
+            // current view. With a storm open on a phone, refit into the
+            // area above the sheet. Keep viewState a plain object: storing a
+            // WebMercatorViewport makes deck.gl throw on the next render.
             const keepStorm = this.state.stormInfo && this.props.viewport && this.props.viewport.isMobile;
             this.setState({
-                height, width,
-                viewState: keepStorm
-                    ? this.viewStateForStorm(this.state.stormInfo, this.state.stormSheetCollapsed, width, height)
-                    : {
-                        longitude: -64,
-                        latitude: 26,
-                        zoom: 3,
-                        pitch: 0,
-                        bearing: 0
-                    },
+                height,
+                width,
+                ...(keepStorm ? {
+                    viewState: this.viewStateForStorm(this.state.stormInfo, this.state.stormSheetCollapsed, width, height),
+                } : {}),
             });
         }
+    };
+
+    clearHover = () => {
+        this.setState(prev => (
+            prev.hoverInfo && prev.hoverInfo.object ? { hoverInfo: {} } : null
+        ));
     };
 
     handleResize = () => {
@@ -818,7 +835,7 @@ class Hurricane extends Component {
         const isMobile = this.props.viewport && this.props.viewport.isMobile;
         const isShort = this.props.viewport && this.props.viewport.isShort;
         return (
-            <div className="mobile-dvh hurricane-page" style={{width: "100vw", height: "100vh"}} ref={ (divElement) => { this.divElement = divElement } }>
+            <div className="mobile-dvh hurricane-page" style={{width: "100vw", height: "100vh"}} ref={ (divElement) => { this.divElement = divElement } } onTouchStart={this.clearHover}>
                 <style>{`
                     .hurricane-page .mobile-sheet button,
                     .hurricane-page .mobile-drawer-body button,

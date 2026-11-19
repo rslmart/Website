@@ -173,12 +173,12 @@ describe("filter checkbox binding", () => {
         expect(checkbox("showSpurs")).toBeChecked();
     });
 
-    it.fails("website-prop-hurricane-state-bugs: Show Max Wind Radii is checked when showMaxWindPoly is on", () => {
+    it("website-prop-hurricane-state-bugs: Show Max Wind Radii is checked when showMaxWindPoly is on", () => {
         renderFilters({ plotType: "Storm", showMaxWindPoly: true });
         expect(checkbox("showMaxWindPoly")).toBeChecked();
     });
 
-    it.fails("website-prop-hurricane-state-bugs: Show 34/50/64 Wind Radii is checked when showWindPoly is on", () => {
+    it("website-prop-hurricane-state-bugs: Show 34/50/64 Wind Radii is checked when showWindPoly is on", () => {
         renderFilters({ plotType: "Storm", showWindPoly: true });
         expect(checkbox("showWindPoly")).toBeChecked();
     });
@@ -188,7 +188,7 @@ describe("filter checkbox binding", () => {
         expect(checkbox("only6Hour")).toBeInstanceOf(HTMLInputElement);
     });
 
-    it.fails("website-prop-hurricane-state-bugs: Only 6 Hour Points is checked when only6Hour is on", () => {
+    it("website-prop-hurricane-state-bugs: Only 6 Hour Points is checked when only6Hour is on", () => {
         renderFilters({ plotType: "Scatter Plot", only6Hour: true });
         expect(checkbox("only6Hour")).toBeChecked();
     });
@@ -232,7 +232,7 @@ describe("hurricane resize, hover, and track pick", () => {
         await waitFor(() => expect(lastDeckProps.current.viewState.longitude).toBe(movedView.longitude));
     });
 
-    it.fails("website-prop-hurricane-state-bugs: a resize keeps the current view", async () => {
+    it("website-prop-hurricane-state-bugs: a resize keeps the current view", async () => {
         await renderMap();
         act(() => {
             lastDeckProps.current.onViewStateChange({ viewState: movedView });
@@ -250,7 +250,7 @@ describe("hurricane resize, hover, and track pick", () => {
         expect(lastDeckProps.current.viewState).toMatchObject(movedView);
     });
 
-    it.fails("website-prop-hurricane-state-bugs: closing a storm clears the hover tooltip", async () => {
+    it("website-prop-hurricane-state-bugs: closing a storm clears the hover tooltip", async () => {
         await renderMap();
         hoverFirstPoint();
         clickSecondPoint();
@@ -258,7 +258,7 @@ describe("hurricane resize, hover, and track pick", () => {
         expect(screen.queryByText("Name: KATRINA")).not.toBeInTheDocument();
     });
 
-    it.fails("website-prop-hurricane-state-bugs: changing the plot mode clears the hover tooltip", async () => {
+    it("website-prop-hurricane-state-bugs: changing the plot mode clears the hover tooltip", async () => {
         await renderMap();
         hoverFirstPoint();
         fireEvent.change(document.querySelector('select[name="plotType"]'), {
@@ -267,20 +267,20 @@ describe("hurricane resize, hover, and track pick", () => {
         expect(screen.queryByText("Name: KATRINA")).not.toBeInTheDocument();
     });
 
-    it.fails("website-prop-hurricane-state-bugs: a touch clears the hover tooltip", async () => {
+    it("website-prop-hurricane-state-bugs: a touch clears the hover tooltip", async () => {
         await renderMap();
         hoverFirstPoint();
         fireEvent.touchStart(document.querySelector(".hurricane-page"));
         expect(screen.queryByText("Name: KATRINA")).not.toBeInTheDocument();
     });
 
-    it.fails("website-prop-hurricane-state-bugs: clicking a track point selects that point", async () => {
+    it("website-prop-hurricane-state-bugs: clicking a track point selects that point", async () => {
         await renderMap();
         clickSecondPoint();
         expect(screen.getByText(/Date\/Time:/)).toHaveTextContent(secondPoint.date_time);
     });
 
-    it.fails("website-prop-hurricane-state-bugs: the storm track line is pickable", async () => {
+    it("website-prop-hurricane-state-bugs: the storm track line is pickable", async () => {
         await renderMap();
         const line = deckLayers().find((layer) => layer.id === "line-layer");
         expect(line.props.pickable).toBe(true);
@@ -306,7 +306,7 @@ describe("storm pressure series", () => {
         expect(series[1].pressure).toBe(965);
     });
 
-    it.fails("website-prop-hurricane-state-bugs: a missing pressure is absent from the chart series", () => {
+    it("website-prop-hurricane-state-bugs: a missing pressure is absent from the chart series", () => {
         const series = renderSeries();
         expect(series[0].pressure ?? null).toBeNull();
     });

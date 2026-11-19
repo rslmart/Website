@@ -179,7 +179,7 @@ function StormInfo(props) {
     const chartData = stormInfo.track_points.map((point, i) => ({
         x: new Date(point.date_time).getTime(),
         y: point.wind,
-        pressure: point.pressure || 1000,
+        pressure: point.pressure == null || point.pressure === "" ? null : point.pressure,
         fill: getColorToHex(point.wind),
         opacity: i === selectedPoint ? 1 : 0.75,
         stroke: i === selectedPoint ? "#000000" : "#FFFFFF"
