@@ -43,7 +43,9 @@ HOUSES_INDEX = "houses.json"
 # --------------------------------------------------------------------------
 
 QID = {"type": "string", "pattern": r"^Q[1-9][0-9]*$"}
-DATE = {"type": "string", "pattern": r"^[+-][0-9]{1,}-[0-9]{2}-[0-9]{2}T00:00:00Z$"}
+# A positive year is stored with no sign (`1270-09-01T00:00:00Z`). A leading
+# `+` or `-` is still a year; a missing sign is positive.
+DATE = {"type": "string", "pattern": r"^[+-]?[0-9]{1,}-[0-9]{2}-[0-9]{2}T00:00:00Z$"}
 # Birth and death may be the legacy time string or {"time", "precision"}.
 # A string still has to match DATE. An object is checked only when the value
 # is an object: this schema subset applies pattern to strings and properties
@@ -84,8 +86,9 @@ QUALIFIED_LIST = {
         "properties": {
             "id": QID,
             "label": STR_OR_NULL,
-            "start time": DATE,
-            "end time": DATE,
+            # Office bounds use the same shapes as birth and death.
+            "start time": DATE_VALUE,
+            "end time": DATE_VALUE,
             # Qualifiers kept by royaltree/wikidata.py parse_person (see P155/P1365 there): predecessors (P1365,
             # P155) as "from" and successors (P1366, P156) as "to" stay Q-IDs;
             # P642/P1001 "of" and P1534 "end cause" are labelled.
@@ -322,13 +325,14 @@ def pool(payload):
 # check
 # --------------------------------------------------------------------------
 
-_DATE_RE = re.compile(r"^([+-])([0-9]+)-([0-9]{2})-([0-9]{2})")
+_DATE_RE = re.compile(r"^([+-]?)([0-9]+)-([0-9]{2})-([0-9]{2})")
 
 
 def parse_date(value):
     """(year, month, day) from a Wikidata time or ``{"time", "precision"}``.
 
     Month or day 0 means unknown. A tie has no single calendar day.
+    A missing sign is a positive year. A leading ``-`` stays negative.
     """
     if isinstance(value, dict):
         if value.get("tie"):
@@ -420,6 +424,17 @@ def check_person(rep, name, qid, person, people):
     for date_field in ("date of birth", "date of death"):
         if date_field in person and not date_value_ok(person[date_field]):
             rep.add("schema-person", f"{qid}:{date_field}", name, "date is not a time, a precision, or a tie")
+    for key in ("position held", "noble title"):
+        entries = person.get(key) or []
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            for date_field in ("start time", "end time"):
+                if date_field in item and not date_value_ok(item[date_field]):
+                    rep.add("schema-person", f"{qid}:{key}", name,
+                            "date is not a time, a precision, or a tie")
     birth = parsed_for_compare(person.get("date of birth"))
     death = parsed_for_compare(person.get("date of death"))
     if birth and death and date_cmp(birth, death) > 0:

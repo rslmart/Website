@@ -123,6 +123,57 @@ def test_date_precision():
     assert "schema-person" in rules(files(T=t))
 
 
+def test_unsigned_time_is_a_positive_year():
+    """The pipeline stores a positive year with no sign. ``+`` and ``-`` still parse."""
+    unsigned = "1270-09-01T00:00:00Z"
+    assert validate.parse_date(unsigned) == (1270, 9, 1)
+    assert validate.parse_date("+1270-09-01T00:00:00Z") == (1270, 9, 1)
+    assert validate.parse_date("0990-01-01T00:00:00Z") == (990, 1, 1)
+    assert validate.parse_date("-0050-03-15T00:00:00Z") == (-50, 3, 15)
+    assert validate.date_value_ok(unsigned)
+    assert validate.date_value_ok("+1000-05-01T00:00:00Z")
+    assert validate.date_value_ok("-0241-00-00T00:00:00Z")
+    for bad in ("not-a-date", "1270-09-01", "1270-09-01T12:00:00Z", "1270-9-01T00:00:00Z"):
+        assert validate.date_value_ok(bad) is False
+
+    tie = {"tie": True, "values": [
+        {"time": unsigned, "precision": 11},
+        {"time": "-1322-01-01T00:00:00Z", "precision": 9},
+    ]}
+    assert validate.date_value_ok(tie)
+    office = {"time": "1421-01-01T00:00:00Z", "precision": 9}
+    assert validate.date_value_ok(office)
+
+    t = tree()
+    t["nodes"]["Q1"]["date of birth"] = {"time": "1000-05-01T00:00:00Z", "precision": 11}
+    t["nodes"]["Q1"]["date of death"] = unsigned
+    t["nodes"]["Q3"]["date of birth"] = "1030-02-03T00:00:00Z"
+    held = t["nodes"]["Q3"]["position held"][0]
+    held["start time"] = "1050-00-00T00:00:00Z"
+    held["end time"] = office
+    t["nodes"]["Q3"]["noble title"] = [{"id": "Q8", "label": "duke", "start time": tie,
+                                        "end time": "+1100-01-01T00:00:00Z"}]
+    assert "schema-person" not in rules(files(T=t))
+
+    # A missing sign is still a year, so an earlier unsigned death is comparable.
+    t["nodes"]["Q1"]["date of death"] = "0990-01-01T00:00:00Z"
+    assert "born-after-death" in rules(files(T=t))
+
+    earlier = tree()
+    earlier["nodes"]["Q1"]["date of birth"] = "-0050-01-01T00:00:00Z"
+    earlier["nodes"]["Q1"]["date of death"] = "0001-01-01T00:00:00Z"
+    assert "born-after-death" not in rules(files(T=earlier))
+    assert "schema-person" not in rules(files(T=earlier))
+
+    bad = tree()
+    bad["nodes"]["Q3"]["position held"][0]["start time"] = "not-a-date"
+    assert "schema-person" in rules(files(T=bad))
+    mixed = tree()
+    mixed["nodes"]["Q3"]["position held"][0]["end time"] = {
+        "tie": True, "time": unsigned, "precision": 11}
+    assert "schema-person" in rules(files(T=mixed))
+
+
 def test_parent_order_uses_extended_nodes():
     t = tree()
     t["extendedNodes"] = {"Q5": person("Q5", date_of_birth="+1040-00-00T00:00:00Z")}
