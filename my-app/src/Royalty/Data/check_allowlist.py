@@ -28,7 +28,8 @@ ALLOWLIST = {
             "Q1044463",    # typed refresh 2026-11-19: one best-rank parent on both
             "Q24883338",   # both Q24239614
             "Q3495067",    # both Q103560123 (seen again in the 2026-11-17 rebuild)
-            # Q1230482 and Q96238919 no longer have the same item on both sides
+            "Q1230482",    # both Q1528 (still one QID on both sides, 2026-11-20)
+            "Q96238919",   # both Q96238920 (still one QID on both sides, 2026-11-20)
         },
     },
     # --- Pipeline bugs (fixed later in the chain) ----------------------------
