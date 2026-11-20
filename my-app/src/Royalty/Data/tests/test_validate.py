@@ -123,6 +123,48 @@ def test_date_precision():
     assert "schema-person" in rules(files(T=t))
 
 
+def test_coarse_dates_conflict_only_when_ranges_are_disjoint():
+    """A century, decade, or millennium is the block that contains the year.
+
+    Precision 7 on 1200 is 1200–1299, not 1 January 1200. That overlaps a
+    death in 1205 and a parent born in the same century. It does not overlap
+    a death in 1169, or a parent born in the next century.
+    """
+    bounds = validate.date_bounds
+    assert bounds({"time": "+1200-01-01T00:00:00Z", "precision": 7}) == ((1200, 0, 0), (1299, 0, 0))
+    assert bounds({"time": "+1280-01-01T00:00:00Z", "precision": 7}) == ((1200, 0, 0), (1299, 0, 0))
+    assert bounds({"time": "+1205-06-01T00:00:00Z", "precision": 8}) == ((1200, 0, 0), (1209, 0, 0))
+    assert bounds({"time": "+1200-01-01T00:00:00Z", "precision": 6}) == ((1000, 0, 0), (1999, 0, 0))
+    assert bounds({"time": "-0100-01-01T00:00:00Z", "precision": 7}) == ((-199, 0, 0), (-100, 0, 0))
+    # Year precision stays that year, so a same-year parent still conflicts.
+    assert bounds({"time": "+1200-01-01T00:00:00Z", "precision": 9}) == ((1200, 0, 0), (1200, 0, 0))
+
+    overlap = tree()
+    overlap["nodes"]["Q1"]["date of birth"] = {"time": "+1200-01-01T00:00:00Z", "precision": 7}
+    overlap["nodes"]["Q1"]["date of death"] = {"time": "+1205-06-01T00:00:00Z", "precision": 11}
+    assert "born-after-death" not in rules(files(T=overlap))
+    # A day inside the century of death is not a later birth.
+    inside = tree()
+    inside["nodes"]["Q1"]["date of birth"] = {"time": "+1205-06-01T00:00:00Z", "precision": 11}
+    inside["nodes"]["Q1"]["date of death"] = {"time": "+1200-01-01T00:00:00Z", "precision": 7}
+    assert "born-after-death" not in rules(files(T=inside))
+
+    disjoint = tree()
+    disjoint["nodes"]["Q1"]["date of birth"] = {"time": "+1200-01-01T00:00:00Z", "precision": 7}
+    disjoint["nodes"]["Q1"]["date of death"] = {"time": "+1169-03-01T00:00:00Z", "precision": 11}
+    assert "born-after-death" in rules(files(T=disjoint))
+
+    same_century = tree()
+    same_century["nodes"]["Q1"]["date of birth"] = {"time": "+1200-01-01T00:00:00Z", "precision": 7}
+    same_century["nodes"]["Q3"]["date of birth"] = {"time": "+1288-01-01T00:00:00Z", "precision": 7}
+    assert "parent-not-older" not in rules(files(T=same_century))
+
+    later_century = tree()
+    later_century["nodes"]["Q1"]["date of birth"] = {"time": "+1300-01-01T00:00:00Z", "precision": 7}
+    later_century["nodes"]["Q3"]["date of birth"] = {"time": "+1200-01-01T00:00:00Z", "precision": 7}
+    assert "parent-not-older" in rules(files(T=later_century))
+
+
 def test_unsigned_time_is_a_positive_year():
     """The pipeline stores a positive year with no sign. ``+`` and ``-`` still parse."""
     unsigned = "1270-09-01T00:00:00Z"

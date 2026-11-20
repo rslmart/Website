@@ -46,8 +46,8 @@ ALLOWLIST = {
     "schema-person": {
         "reason": "null inside a labelled list: the referenced item had no "
                   "English label (or, for 'unmarried partner', the known "
-                  "label-before-combine bug, now in royaltree/build.py combine). Fix in "
-                  "-wdqs-fetch.",
+                  "label-before-combine bug, now in royaltree/build.py combine). "
+                  "Q10897871 itself has no English label. Fix in -wdqs-fetch.",
         "subjects": {
             "Q10290543:occupation",
             "Q1613177:educated at",
@@ -62,6 +62,7 @@ ALLOWLIST = {
             "Q379792:languages spoken, written or signed",
             "Q72686:occupation",
             "Q827937:occupation",
+            "Q10897871:label",  # no English label on the person
         },
     },
     # --- Bulk rules (subjects in check_allowlist.json) -----------------------
@@ -80,17 +81,18 @@ ALLOWLIST = {
     },
     "born-after-death": {
         "bulk": True,
-        "reason": "Birth is after death at the stored precision. The 2026-11-19 "
-                  "typed refresh stores {time, precision} and compares at that "
-                  "precision, which dropped the century and decade false "
-                  "positives. What remains conflicts in Wikidata.",
+        "reason": "Birth is after death. A millennium, century, or decade is the "
+                  "block that contains the stored year, and it conflicts only "
+                  "when that block cannot overlap the other date. What remains "
+                  "conflicts in Wikidata.",
     },
     "parent-not-older": {
         "bulk": True,
-        "reason": "The parent's birth is not before the child's at the stored "
-                  "precision. Re-baselined on 2026-11-19 with the typed dates. "
-                  "What remains conflicts in Wikidata, including a parent and "
-                  "child born in the same year.",
+        "reason": "The parent's birth is not before the child's. A millennium, "
+                  "century, or decade conflicts only when its block cannot "
+                  "overlap the other birth, so the same century does not "
+                  "conflict. What remains conflicts in Wikidata, including a "
+                  "parent and child born in the same year.",
     },
 }
 

@@ -378,6 +378,9 @@ def parsed_for_compare(value):
     Year precision and coarser become a year (``timeValue`` uses 1 January for
     those). Month precision drops the day. A string keeps month or day 0 as
     the unknown part. A tie is not one date.
+
+    Birth-before-death and parent-before-child do not use this point for a
+    millennium, century, or decade. Those go through ``date_bounds``.
     """
     parts = parse_date(value)
     if parts is None:
@@ -399,6 +402,83 @@ def date_cmp(a, b):
     elif a[2] == 0 or b[2] == 0:
         a, b = a[:2], b[:2]
     return (a > b) - (a < b)
+
+
+# Wikidata: 6 millennium, 7 century, 8 decade. Each is the block that contains
+# the stored year, not 1 January of that year.
+_COARSE_SPAN = {6: 1000, 7: 100, 8: 10}
+
+
+def _coarse_year_bounds(year, precision):
+    """Inclusive astronomical years of one millennium, century, or decade.
+
+    Year 1200 at century precision is 1200–1299. Year 0 stays in the positive
+    block (0–99, the 1st century). A negative year is the BCE block that
+    contains it: astronomical −100 is the 2nd century BCE, −199–−100.
+    """
+    span = _COARSE_SPAN[precision]
+    if year >= 0:
+        start = (year // span) * span
+        return start, start + span - 1
+    # Historical year 1 is astronomical 0, which belongs to the positive block.
+    historical = 1 - year
+    if precision == 8:
+        base = (historical // span) * span
+        low, high = max(base, 2), base + span - 1
+    else:
+        block = (historical - 1) // span
+        low, high = block * span + 1, (block + 1) * span
+        if low < 2:
+            low = 2
+    return 1 - high, 1 - low
+
+
+def date_bounds(value):
+    """Inclusive ``(start, end)`` for one birth or death, or None.
+
+    Precision 8, 7, and 6 expand to the decade, century, or millennium that
+    contains the stored year. A year or finer stays the point
+    ``parsed_for_compare`` returns, so a parent and child born in the same
+    year still meet.
+    """
+    point = parsed_for_compare(value)
+    if point is None:
+        return None
+    precision = _precision(value)
+    if precision not in _COARSE_SPAN:
+        return point, point
+    start, end = _coarse_year_bounds(point[0], precision)
+    return (start, 0, 0), (end, 0, 0)
+
+
+def _entirely_after(later, earlier):
+    """True when every date in ``later`` is after every date in ``earlier``."""
+    return date_cmp(later[0], earlier[1]) > 0
+
+
+def birth_after_death(birth, death):
+    """True when the birth range is entirely after the death range."""
+    born, died = date_bounds(birth), date_bounds(death)
+    if born is None or died is None:
+        return False
+    return _entirely_after(born, died)
+
+
+def parent_not_before_child(parent_birth, child_birth):
+    """True when the parent cannot have been born before the child.
+
+    A millennium, century, or decade conflicts only when its range cannot
+    overlap the other birth. A year or a day still uses the point comparison,
+    so the same year is not "before".
+    """
+    parent, child = date_bounds(parent_birth), date_bounds(child_birth)
+    if parent is None or child is None:
+        return False
+    coarse = (_precision(parent_birth) in _COARSE_SPAN
+              or _precision(child_birth) in _COARSE_SPAN)
+    if coarse:
+        return _entirely_after(parent, child)
+    return date_cmp(parent[0], child[0]) >= 0
 
 
 class Report:
@@ -440,19 +520,17 @@ def check_person(rep, name, qid, person, people):
                 if date_field in item and not date_value_ok(item[date_field]):
                     rep.add("schema-person", f"{qid}:{key}", name,
                             "date is not a time, a precision, or a tie")
-    birth = parsed_for_compare(person.get("date of birth"))
-    death = parsed_for_compare(person.get("date of death"))
-    if birth and death and date_cmp(birth, death) > 0:
-        rep.add("born-after-death", qid, name,
-                f"{person['date of birth']} > {person['date of death']}")
-    if birth:
+    birth = person.get("date of birth")
+    death = person.get("date of death")
+    if birth_after_death(birth, death):
+        rep.add("born-after-death", qid, name, f"{birth} > {death}")
+    if date_bounds(birth):
         for role, parent_id in (("father", father), ("mother", mother)):
             parent = people.get(parent_id) if parent_id and parent_id != qid else None
-            pbirth = parsed_for_compare(parent.get("date of birth")) if parent else None
-            if pbirth and date_cmp(pbirth, birth) >= 0:
+            pbirth = parent.get("date of birth") if parent else None
+            if parent_not_before_child(pbirth, birth):
                 rep.add("parent-not-older", f"{qid}<{role}:{parent_id}", name,
-                        f"{role} born {parent['date of birth']}, "
-                        f"child born {person['date of birth']}")
+                        f"{role} born {pbirth}, child born {birth}")
 
 
 def check_payload(rep, name, payload, kind):
