@@ -174,6 +174,39 @@ def test_unsigned_time_is_a_positive_year():
     assert "schema-person" in rules(files(T=mixed))
 
 
+def test_office_of_is_a_label_or_a_list_and_description_may_be_absent():
+    """The pipeline stores several realm labels on ``of`` and omits a missing description."""
+    t = tree()
+    held = t["nodes"]["Q3"]["position held"][0]
+    held["of"] = ["Kingdom of France", "Kingdom of Great Britain"]
+    t["nodes"]["Q3"]["noble title"] = [{"id": "Q8", "label": "duke", "of": "France"}]
+    t["nodes"]["Q1"]["position held"] = [{"id": "Q7", "of": None}]
+    t["nodes"]["Q2"].pop("description")
+    assert "schema-person" not in rules(files(T=t))
+
+    held["of"] = ["Kingdom of France", None]
+    assert "schema-person" in rules(files(T=t))
+    held["of"] = [1]
+    assert ("schema-person", "Q3:position held") in validate.check_files(files(T=t)).found
+
+    held["of"] = ["Kingdom of France"]
+    t["nodes"]["Q1"].pop("label")
+    found = validate.check_files(files(T=t)).found
+    assert ("schema-person", "Q1:label") in found
+    assert ("schema-person", "Q2:description") not in found
+
+
+def test_null_unmarried_partner_uses_the_allowlist_subject():
+    t = tree()
+    t["nodes"]["Q3"]["unmarried partner"] = [None]
+    found = validate.check_files(files(T=t)).found
+    assert ("schema-person", "Q3:unmarried partner") in found
+    subjects = validate.ALLOWLIST["schema-person"]["subjects"]
+    assert "Q89422:unmarried partner" in subjects
+    assert "Q12860:unmarried partner" in subjects
+    assert "Q361000:unmarried partner" in subjects
+
+
 def test_parent_order_uses_extended_nodes():
     t = tree()
     t["extendedNodes"] = {"Q5": person("Q5", date_of_birth="+1040-00-00T00:00:00Z")}

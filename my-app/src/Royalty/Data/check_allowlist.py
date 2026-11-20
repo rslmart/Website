@@ -58,6 +58,7 @@ ALLOWLIST = {
             "Q3108524:occupation",
             "Q12860:unmarried partner",  # null in the list; same label bug as Q361000
             "Q361000:unmarried partner",
+            "Q89422:unmarried partner",  # null in the list; same label bug as Q12860
             "Q379792:languages spoken, written or signed",
             "Q72686:occupation",
             "Q827937:occupation",

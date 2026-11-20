@@ -74,6 +74,9 @@ DATE_VALUE = {
     "additionalProperties": False,
 }
 STR_OR_NULL = {"type": ["string", "null"]}
+# A title or office "of" is one label, null, or the list of labels stored
+# when the office applies to more than one realm. A non-string list item fails.
+OF_LABEL = {"type": ["string", "null", "array"], "items": {"type": "string"}}
 QID_LIST = {"type": "array", "items": QID}
 STR_LIST = {"type": "array", "items": {"type": "string"}}
 # Wikidata items labelled to strings by royaltree.wikidata.label_record.
@@ -91,10 +94,11 @@ QUALIFIED_LIST = {
             "end time": DATE_VALUE,
             # Qualifiers kept by royaltree/wikidata.py parse_person (see P155/P1365 there): predecessors (P1365,
             # P155) as "from" and successors (P1366, P156) as "to" stay Q-IDs;
-            # P642/P1001 "of" and P1534 "end cause" are labelled.
+            # P642/P1001 "of" is one label or a list of labels. P1534 "end cause"
+            # is one label.
             "from": QID_LIST,
             "to": QID_LIST,
-            "of": STR_OR_NULL,
+            "of": OF_LABEL,
             "end cause": STR_OR_NULL,
         },
         "additionalProperties": False,
@@ -103,7 +107,8 @@ QUALIFIED_LIST = {
 
 PERSON_SCHEMA = {
     "type": "object",
-    "required": ["id", "label", "description"],
+    # description may be absent when there is no English description. label stays required.
+    "required": ["id", "label"],
     "properties": {
         "id": QID,
         "label": STR_OR_NULL,
