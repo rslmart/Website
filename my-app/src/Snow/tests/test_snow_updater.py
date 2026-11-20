@@ -21,7 +21,7 @@ import pytest
 import Snow.pipeline.snow as snow
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-CHECKED_IN = Path(__file__).resolve().parents[1] / "Data" / "pass_snowfall_data.json"
+PUBLISHED = Path(__file__).resolve().parents[3] / "public" / "snow" / "pass_snowfall_data.json"
 SEASONS = json.loads((FIXTURES / "wsdot_seasons.json").read_text())
 EMPTY = json.loads((FIXTURES / "wsdot_empty.json").read_text())
 BUCKET = "snow-pipeline-test"
@@ -103,6 +103,18 @@ def _stub(monkeypatch, responses=None, *, fail=None, default=None):
 def _write(path, document):
     path.write_text(json.dumps(document), encoding="utf-8")
     return path.read_bytes()
+
+
+def _assert_snowfall_status(path, status):
+    """Snowfall result, then the climate notes main() appends after it."""
+    lines = Path(path).read_text().splitlines()
+    assert status in lines
+    trailing = lines[lines.index(status) + 1 :]
+    assert all(
+        line.startswith(("enso ", "oni ", "enso not updated", "oni not updated"))
+        for line in trailing
+    )
+    return lines
 
 
 def _local_argv(tmp, source, *extra, today=TODAY):
@@ -219,9 +231,8 @@ def test_current_requests_five_passes(tmp_path, monkeypatch, flag):
     assert set(calls) == CURRENT_IDS
     assert len(calls) == 5
     _dataset_untouched(tmp_path, source, before)
-    lines = (tmp_path / "snow-update.log").read_text().splitlines()
+    lines = _assert_snowfall_status(tmp_path / "snow-update.log", "unchanged")
     assert lines[0] == "current season 2026: 5 requests"
-    assert lines[-1] == "unchanged"
 
 
 def test_september_requests_the_previous_season(tmp_path, monkeypatch):
@@ -291,7 +302,7 @@ def test_merge_keeps_seasons_and_records_metadata(tmp_path, monkeypatch):
         json.dumps(passes, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     assert meta["version"] == f"sha256:{digest}"
-    assert (tmp_path / "snow-update.log").read_text().splitlines()[-1] == "changed"
+    _assert_snowfall_status(tmp_path / "snow-update.log", "changed")
 
 
 def test_empty_response_does_not_delete_or_shrink(tmp_path, monkeypatch):
@@ -310,7 +321,7 @@ def test_empty_response_does_not_delete_or_shrink(tmp_path, monkeypatch):
     code = snow.main(_local_argv(tmp_path, source))
     assert code == 0
     _dataset_untouched(tmp_path, source, before)
-    assert (tmp_path / "snow-update.log").read_text().splitlines()[-1] == "unchanged"
+    _assert_snowfall_status(tmp_path / "snow-update.log", "unchanged")
 
 
 def test_longer_response_replaces_the_current_season(tmp_path, monkeypatch):
@@ -334,28 +345,43 @@ def test_longer_response_replaces_the_current_season(tmp_path, monkeypatch):
     assert stored["lastDate"]["Stevens_Pass_US-2"] == "2026-11-04"
 
 
-def test_checked_in_history_stays_record_equal(tmp_path, monkeypatch):
+def test_published_history_stays_record_equal(tmp_path, monkeypatch):
     _freeze(monkeypatch)
     _forbid_aws(monkeypatch)
-    original_bytes = CHECKED_IN.read_bytes()
-    original = json.loads(original_bytes)
-    assert sum(len(seasons) for seasons in original.values()) == 112
+    original_bytes = PUBLISHED.read_bytes()
+    published = json.loads(original_bytes)
+    passes = {
+        key: value
+        for key, value in published.items()
+        if key not in snow.METADATA_KEYS
+    }
+    history = sum(
+        1 for seasons in passes.values() for year in seasons if year != "2026"
+    )
+    assert history == 112
     current = _current_body()
     calls = _stub(
         monkeypatch,
         {(pass_id, 2026): current for _name, pass_id, _year in snow.PASSES},
     )
-    code = snow.main(_local_argv(tmp_path, CHECKED_IN))
+    code = snow.main(_local_argv(tmp_path, PUBLISHED))
     assert code == 0
     assert set(calls) == CURRENT_IDS
-    assert CHECKED_IN.read_bytes() == original_bytes
+    assert PUBLISHED.read_bytes() == original_bytes
     stored = json.loads((tmp_path / "out.json").read_text())
-    for name, seasons in original.items():
+    for name, seasons in passes.items():
         for year, records in seasons.items():
-            assert stored[name][year] == records
-        assert stored[name]["2026"] == current
+            if year != "2026":
+                assert stored[name][year] == records
+        published_2026 = seasons.get("2026")
+        if published_2026 is None or snow.daily_count(current) >= snow.daily_count(
+            published_2026
+        ):
+            assert stored[name]["2026"] == current
+        else:
+            assert stored[name]["2026"] == published_2026
     assert stored["generatedAt"] == STAMP
-    assert set(stored["lastDate"]) == set(original)
+    assert set(stored["lastDate"]) == set(passes)
     meta = json.loads((tmp_path / "meta.json").read_text())
     assert meta["dataThrough"] == max(stored["lastDate"].values())
     assert meta["source"] == snow.SOURCE_URL
@@ -723,7 +749,7 @@ def test_next_run_writes_meta_when_snowfall_was_replaced(tmp_path, monkeypatch, 
     assert snow.main(argv) == 0
     assert path.read_bytes() == written
     _assert_meta(json.loads((tmp_path / "meta.json").read_text()), stored, "2026-11-18T09:00:00Z")
-    assert (tmp_path / "snow-update.log").read_text().splitlines()[-1] == "unchanged"
+    _assert_snowfall_status(tmp_path / "snow-update.log", "unchanged")
 
 
 def test_next_upload_writes_meta_when_snowfall_was_replaced(tmp_path, monkeypatch, moto_s3, capsys):

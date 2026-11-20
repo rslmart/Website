@@ -209,7 +209,6 @@ classes of data, both served from the same `makoa.link` bucket via CloudFront:
    never touches:
    - `s3://makoa.link/hurricane-ir/…` — satellite IR frames (see Hurricane README)
    - `s3://makoa.link/monarchy/…` — monarch portraits (see Royalty README)
-   - `s3://makoa.link/snow/pass_snowfall_data.json` — refreshed daily by a Lambda
 
    These are produced by the Python pipelines in each `*/Data/` folder and pushed
    straight to S3, independent of the site build.

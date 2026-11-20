@@ -31,13 +31,11 @@ Add forecast?
 Done:
 - Average season line (per-calendar-day mean across all seasons)
 - La Nina / El Nino average lines (ONI-classified, per-calendar-day mean)
-- Daily in-season update: see src/Snow/lambda (Lambda + EventBridge -> S3 +
-  CloudFront invalidation). The page fetches its data at runtime from
-  public/snow/pass_snowfall_data.json.
+- Runtime data lives in public/snow/ and is refreshed locally with
+  `npm run snow:refresh` (my-app).
  */
 
-// Runtime data location (deployed under public/, overwritten daily by the
-// Lambda in src/Snow/lambda). Mirrors the Royalty page's fetch pattern.
+// Fetched at runtime from public/snow/. Refresh with `npm run snow:refresh`.
 const SNOW_DATA_URL = process.env.PUBLIC_URL + '/snow/pass_snowfall_data.json';
 const ENSO_URL = process.env.PUBLIC_URL + '/snow/enso.json';
 const ONI_URL = process.env.PUBLIC_URL + '/snow/oni.json';
