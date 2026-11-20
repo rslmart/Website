@@ -28,7 +28,7 @@ describe("help text", () => {
     it("describes clicks, scatter points, and where Settings lives", () => {
         render(<HelpPanel open onOpen={() => {}} onClose={() => {}} />);
         expect(screen.getByText(/Click a point to open that storm/)).toBeInTheDocument();
-        expect(screen.getByText(/The line itself is not clickable/)).toBeInTheDocument();
+        expect(screen.getByText(/Click the line to open the storm at the source fix of that segment/)).toBeInTheDocument();
         expect(screen.getByText(/including fixes between the 6-hour times/)).toBeInTheDocument();
         expect(screen.getByText(/Scatter dots do not open the storm panel/)).toBeInTheDocument();
         expect(screen.getByText(/Settings \+/)).toBeInTheDocument();

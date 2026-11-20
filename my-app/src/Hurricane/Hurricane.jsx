@@ -265,7 +265,9 @@ const getLineDataFromStormTrackPoints = (storms) => {
                 color: [...getColorFromWindSpeed(trackpoints[i].wind), 200],
                 id: trackpoints[i]["id"],
                 from: [trackpoints[i]["longitude"], trackpoints[i]["latitude"]],
-                to: [trackpoints[i + 1]["longitude"], trackpoints[i + 1]["latitude"]]
+                to: [trackpoints[i + 1]["longitude"], trackpoints[i + 1]["latitude"]],
+                // The segment is not a track point. Clicks select this source fix.
+                source: trackpoints[i],
             }
             line_list.push(line);
         }
@@ -273,7 +275,7 @@ const getLineDataFromStormTrackPoints = (storms) => {
     return line_list
 };
 
-const getStormLineLayer = (storms, settings) => new LineLayer({
+const getStormLineLayer = (storms, settings, onChange) => new LineLayer({
     id: 'line-layer',
     data: getLineDataFromStormTrackPoints(Object.values(storms)),
     getSourcePosition: d => d.from,
@@ -282,6 +284,7 @@ const getStormLineLayer = (storms, settings) => new LineLayer({
     wrapLongitude: true,
     ...settings,
     pickable: true,
+    onClick: info => onChange({ target: { name: "selectStorm", value: info.object.source }}),
 });
 
 const getMaxWindAreaLayer = (track_points) => new PolygonLayer({
@@ -444,9 +447,11 @@ const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWin
     const layers = [];
     const gridsat = getGridsatLayer(stormInfo, gridsatFrames, selectedPointActual, catalog, gridsatOpacity);
     if (gridsat) layers.push(gridsat);
+    // The line sits under the points. deck.gl picks the topmost pickable
+    // layer, so a click on a fix still hits the point.
     layers.push(
-        getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual, scatterplotSettings),
-        getStormLineLayer(storms, lineSettings)
+        getStormLineLayer(storms, lineSettings, onChange),
+        getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual, scatterplotSettings)
     );
     if (showMaxWindPoly) {
         layers.push(

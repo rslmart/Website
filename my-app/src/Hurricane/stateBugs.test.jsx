@@ -276,7 +276,41 @@ describe("hurricane resize, hover, and track pick", () => {
 
     it("website-prop-hurricane-state-bugs: clicking a track point selects that point", async () => {
         await renderMap();
+        const layers = deckLayers();
+        const lineIndex = layers.findIndex((layer) => layer.id === "line-layer");
+        const pointIndex = layers.findIndex((layer) => layer.id === "scatterplot-layer");
+        expect(pointIndex).toBeGreaterThan(lineIndex);
         clickSecondPoint();
+        expect(screen.getByText(/Date\/Time:/)).toHaveTextContent(secondPoint.date_time);
+    });
+
+    it("website-prop-hurricane-state-bugs: clicking the track line selects the source fix", async () => {
+        const thirdPoint = {
+            ...secondPoint,
+            date_time: "1900-09-08 12:00:00",
+            longitude: -90.1,
+            latitude: 28.4,
+            wind: 100,
+            pressure: 950,
+            hours: 12,
+        };
+        server.use(
+            http.get("*/hurricane/storms.json.gz", () => HttpResponse.json({
+                [SID]: { ...storms[SID], track_points: [firstPoint, secondPoint, thirdPoint] },
+            })),
+        );
+        await renderMap();
+        const line = deckLayers().find((layer) => layer.id === "line-layer");
+        const segment = line.props.data[1];
+        expect(segment.source).toMatchObject({
+            id: secondPoint.id,
+            date_time: secondPoint.date_time,
+            longitude: secondPoint.longitude,
+            latitude: secondPoint.latitude,
+        });
+        act(() => {
+            line.props.onClick({ object: segment });
+        });
         expect(screen.getByText(/Date\/Time:/)).toHaveTextContent(secondPoint.date_time);
     });
 
@@ -284,6 +318,7 @@ describe("hurricane resize, hover, and track pick", () => {
         await renderMap();
         const line = deckLayers().find((layer) => layer.id === "line-layer");
         expect(line.props.pickable).toBe(true);
+        expect(typeof line.props.onClick).toBe("function");
     });
 });
 

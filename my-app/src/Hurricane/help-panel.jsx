@@ -38,7 +38,7 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { top: 20, left: 70 } 
                 On a phone it is in the Controls drawer (bottom-right).
             </p>
             <ul style={list}>
-                <li style={li}><strong>Storm</strong> — draws each track as a line with a point at every fix. Click a point to open that storm. The line itself is not clickable.</li>
+                <li style={li}><strong>Storm</strong> — draws each track as a line with a point at every fix. Click a point to open that storm. Click the line to open the storm at the source fix of that segment.</li>
                 <li style={li}><strong>Scatter Plot</strong> — one dot per track point, including fixes between the 6-hour times. Hover a dot for its values. Scatter dots do not open the storm panel.</li>
                 <li style={li}><strong>Heatmap</strong> — density of the 6-hour track points.</li>
                 <li style={li}><strong>Grid</strong> — 3D bars counting 6-hour track points per cell. Hover a bar for the count.</li>
