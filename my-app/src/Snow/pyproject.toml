@@ -1,0 +1,9 @@
+[project]
+name = "snow-pipeline"
+version = "0.1.0"
+description = "Stdlib pipeline for the makoa.link Snow page (WSDOT and CPC -> public/snow/)."
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false

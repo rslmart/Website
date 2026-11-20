@@ -41,7 +41,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:pipelines": "bash test-pipelines.sh && uv run --directory src/Royalty/Data --frozen pytest"
+    "test:pipelines": "bash test-pipelines.sh && uv run --directory src/Royalty/Data --frozen pytest",
+    "snow:refresh": "PYTHONPATH=\"$PWD/src\" uv run --project \"$PWD/src/Snow\" --frozen python -m Snow.pipeline.snow --input \"$PWD/public/snow/pass_snowfall_data.json\" --output \"$PWD/public/snow/pass_snowfall_data.json\" && PYTHONPATH=\"$PWD/src\" uv run --project \"$PWD/src/Snow\" --frozen python -m Snow.pipeline.oni --output \"$PWD/public/snow/oni.json\""
   },
   "browserslist": {
     "production": [

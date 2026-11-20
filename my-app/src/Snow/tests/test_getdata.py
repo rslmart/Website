@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import Snow.Data.getData as getData
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-CHECKED_IN = Path(__file__).resolve().parents[1] / "Data" / "pass_snowfall_data.json"
+CHECKED_IN = Path(__file__).resolve().parents[3] / "public" / "snow" / "pass_snowfall_data.json"
 SEASONS = json.loads((FIXTURES / "wsdot_seasons.json").read_text())
 EMPTY = json.loads((FIXTURES / "wsdot_empty.json").read_text())
 
