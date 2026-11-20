@@ -37,6 +37,7 @@ Done:
 
 // Fetched at runtime from public/snow/. Refresh with `npm run snow:refresh`.
 const SNOW_DATA_URL = process.env.PUBLIC_URL + '/snow/pass_snowfall_data.json';
+const SNOW_META_URL = process.env.PUBLIC_URL + '/snow/meta.json';
 const ENSO_URL = process.env.PUBLIC_URL + '/snow/enso.json';
 const ONI_URL = process.env.PUBLIC_URL + '/snow/oni.json';
 
@@ -202,6 +203,7 @@ class Snow extends Component {
 
         this.state = {
             snowFallData: null,
+            dataThrough: '',
             loadError: null,
             currentEnso: null,
             oni: null,
@@ -286,6 +288,13 @@ class Snow extends Component {
                         this.changePass(this.state.passName, this.state.currentSeason || null);
                     }
                 });
+            })
+            .catch(() => {});
+        fetch(SNOW_META_URL)
+            .then(res => (res.ok ? res.json() : null))
+            .then(meta => {
+                const through = meta && formatWeek(meta.dataThrough);
+                if (this.mounted && through) this.setState({ dataThrough: meta.dataThrough });
             })
             .catch(() => {});
         fetch(SNOW_DATA_URL)
@@ -682,6 +691,11 @@ class Snow extends Component {
                         September and June readings are charted. Shading marks days averaged from only 3–6 seasons; on those days each average stays within {MAX_LOW_SAMPLE_STEP_INCHES} inches of the previous day.
                     </p>
                     {this.renderBarChart(barSpecs)}
+                    {formatWeek(this.state.dataThrough) ? (
+                        <p className="snow-source" data-testid="data-through">
+                            Data through {formatWeek(this.state.dataThrough)}
+                        </p>
+                    ) : null}
                     <div className="snow-source">
                         Data Source: {' '}
                         <a

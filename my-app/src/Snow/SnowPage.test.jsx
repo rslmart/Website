@@ -26,10 +26,11 @@ const snowfall = {
     },
 };
 
-function mockSnow(body, { enso = { anomaly: null }, oni = null } = {}) {
+function mockSnow(body, { enso = { anomaly: null }, oni = null, meta = {} } = {}) {
     server.use(
         http.get("*/snow/enso.json", () => HttpResponse.json(enso)),
         http.get("*/snow/oni.json", () => HttpResponse.json(oni)),
+        http.get("*/snow/meta.json", () => HttpResponse.json(meta)),
         http.get("*/snow/pass_snowfall_data.json", () => (
             body instanceof Response ? body : HttpResponse.json(body)
         )),
@@ -46,6 +47,7 @@ describe("Snow page", () => {
         server.use(
             http.get("*/snow/enso.json", () => HttpResponse.json(null)),
             http.get("*/snow/oni.json", () => HttpResponse.json(null)),
+            http.get("*/snow/meta.json", () => HttpResponse.json({})),
             http.get("*/snow/pass_snowfall_data.json", () => (
                 failed
                     ? new HttpResponse(null, { status: 500 })
@@ -130,5 +132,32 @@ describe("Snow page", () => {
         await userEvent.selectOptions(season, "2009");
         expect(screen.getByText("2009–10 season: El Nino, moderate (ONI +1.47)")).toBeInTheDocument();
         expect(screen.getByText("El Niño Advisory (ONI +2.46, ASO 2026, as of 20 Nov 2026)")).toBeInTheDocument();
+    });
+
+    it("shows the data-through date from updater metadata", async () => {
+        mockSnow(snowfall, {
+            meta: {
+                source: "https://wsdot.com/Travel/Real-time/Service/api/MountainPass/SnowFallData",
+                dataThrough: "2026-11-19",
+            },
+        });
+        render(
+            <MemoryRouter>
+                <Snow />
+            </MemoryRouter>
+        );
+        expect(await screen.findByTestId("data-through")).toHaveTextContent("Data through 19 Nov 2026");
+        expect(screen.queryByText("2026-11-19")).not.toBeInTheDocument();
+    });
+
+    it("omits the data-through label when metadata has no date", async () => {
+        mockSnow(snowfall, { meta: { generatedAt: "2026-11-20T00:00:00Z" } });
+        render(
+            <MemoryRouter>
+                <Snow />
+            </MemoryRouter>
+        );
+        expect(await screen.findByRole("heading", { name: "Stevens Pass US-2" })).toBeInTheDocument();
+        expect(screen.queryByTestId("data-through")).not.toBeInTheDocument();
     });
 });

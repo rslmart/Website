@@ -1,6 +1,6 @@
 {
     "source": "https://wsdot.com/Travel/Real-time/Service/api/MountainPass/SnowFallData",
-    "version": "sha256:a479a3c790fad5b0b58ce00b999c3830a32d5efcd685a34761366b5ee4795dd1",
-    "generatedAt": "2026-11-18T00:51:09Z",
-    "dataThrough": "2026-11-17"
+    "version": "sha256:3b300929ce1cb5504a5292e26f455e52d3b1b3235049b7406741d68ee77c2008",
+    "generatedAt": "2026-11-20T00:42:33Z",
+    "dataThrough": "2026-11-19"
 }
