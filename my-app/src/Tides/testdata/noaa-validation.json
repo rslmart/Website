@@ -1,0 +1,315 @@
+{
+  "fetched": "2026-11-25T06:56:41.514Z",
+  "validationDate": "20261125",
+  "tolerances": {
+    "speedTolKn": 0.1,
+    "speedTolFrac": 0.15,
+    "directionTolDeg": 10
+  },
+  "dataFetched": "2026-11-25T06:30:34.757Z",
+  "stations": [
+    {
+      "id": "n03020",
+      "name": "The Narrows",
+      "regime": "semidiurnal",
+      "bin": 9,
+      "predictionBin": 9,
+      "meanFloodDir": 328,
+      "meanEbbDir": 144,
+      "cases": [
+        {
+          "label": "max flood",
+          "time": "2026-11-25 11:30Z",
+          "predicted": {
+            "speedKn": 1.64,
+            "direction": 328,
+            "velocityMajor": 1.64
+          },
+          "computed": {
+            "speedKn": 1.595821738572295,
+            "majorSpeedKn": 1.59579588470303,
+            "velocityMajorKn": 1.59579588470303,
+            "direction": 323.77385644378717
+          },
+          "speedError": -0.04420411529696988,
+          "directionError": -4.226143556212833,
+          "directionAssertable": true
+        },
+        {
+          "label": "max ebb",
+          "time": "2026-11-25 16:42Z",
+          "predicted": {
+            "speedKn": 2.01,
+            "direction": 144,
+            "velocityMajor": -2.01
+          },
+          "computed": {
+            "speedKn": 1.9746904759763315,
+            "majorSpeedKn": 1.970081665711212,
+            "velocityMajorKn": -1.970081665711212,
+            "direction": 148.01531793263496
+          },
+          "speedError": -0.03991833428878788,
+          "directionError": 4.015317932634957,
+          "directionAssertable": true
+        },
+        {
+          "label": "slack 1",
+          "time": "2026-11-25 22:42Z",
+          "predicted": {
+            "speedKn": 0.01,
+            "direction": 144,
+            "velocityMajor": -0.01
+          },
+          "computed": {
+            "speedKn": 0.10131856977470516,
+            "majorSpeedKn": 0.052931631562047166,
+            "velocityMajorKn": -0.052931631562047166,
+            "direction": 85.59524092567148
+          },
+          "speedError": 0.042931631562047164,
+          "directionError": -58.404759074328524,
+          "directionAssertable": false
+        },
+        {
+          "label": "slack 2",
+          "time": "2026-11-25 23:24Z",
+          "predicted": {
+            "speedKn": 0.42,
+            "direction": 328,
+            "velocityMajor": 0.42
+          },
+          "computed": {
+            "speedKn": 0.37931862645673914,
+            "majorSpeedKn": 0.37461951096986995,
+            "velocityMajorKn": 0.37461951096986995,
+            "direction": 333.1280296016824
+          },
+          "speedError": -0.04538048903013003,
+          "directionError": 5.128029601682329,
+          "directionAssertable": true
+        },
+        {
+          "label": "mid-day",
+          "time": "2026-11-25 12:00Z",
+          "predicted": {
+            "speedKn": 1.61,
+            "direction": 328,
+            "velocityMajor": 1.61
+          },
+          "computed": {
+            "speedKn": 1.5725999488030455,
+            "majorSpeedKn": 1.5725627300654712,
+            "velocityMajorKn": 1.5725627300654712,
+            "direction": 324.494194152167
+          },
+          "speedError": -0.037437269934528894,
+          "directionError": -3.5058058478330167,
+          "directionAssertable": true
+        }
+      ]
+    },
+    {
+      "id": "SFB1201",
+      "name": "San Francisco Bay Entrance (Outside)",
+      "regime": "mixed semidiurnal",
+      "bin": 26,
+      "predictionBin": 26,
+      "meanFloodDir": 61,
+      "meanEbbDir": 239,
+      "cases": [
+        {
+          "label": "max flood",
+          "time": "2026-11-25 06:12Z",
+          "predicted": {
+            "speedKn": 3.03,
+            "direction": 61,
+            "velocityMajor": 3.03
+          },
+          "computed": {
+            "speedKn": 2.999267904895086,
+            "majorSpeedKn": 2.998920387721665,
+            "velocityMajorKn": 2.998920387721665,
+            "direction": 58.427787454197414
+          },
+          "speedError": -0.03107961227833478,
+          "directionError": -2.5722125458025857,
+          "directionAssertable": true
+        },
+        {
+          "label": "max ebb",
+          "time": "2026-11-25 23:24Z",
+          "predicted": {
+            "speedKn": 4.78,
+            "direction": 239,
+            "velocityMajor": -4.78
+          },
+          "computed": {
+            "speedKn": 4.752330763589536,
+            "majorSpeedKn": 4.749530184929414,
+            "velocityMajorKn": -4.749530184929414,
+            "direction": 241.2671139482373
+          },
+          "speedError": -0.030469815070586215,
+          "directionError": 2.267113948237238,
+          "directionAssertable": true
+        },
+        {
+          "label": "slack 1",
+          "time": "2026-11-25 03:18Z",
+          "predicted": {
+            "speedKn": 0.01,
+            "direction": 239,
+            "velocityMajor": -0.01
+          },
+          "computed": {
+            "speedKn": 0.19927960826833419,
+            "majorSpeedKn": 0.04084404073506035,
+            "velocityMajorKn": -0.04084404073506035,
+            "direction": 161.1270670880774
+          },
+          "speedError": 0.03084404073506035,
+          "directionError": -77.87293291192259,
+          "directionAssertable": false
+        },
+        {
+          "label": "slack 2",
+          "time": "2026-11-25 10:06Z",
+          "predicted": {
+            "speedKn": 0.68,
+            "direction": 239,
+            "velocityMajor": -0.68
+          },
+          "computed": {
+            "speedKn": 0.6525491962091218,
+            "majorSpeedKn": 0.6524076279513031,
+            "velocityMajorKn": -0.6524076279513031,
+            "direction": 238.10650172305935
+          },
+          "speedError": -0.02759237204869691,
+          "directionError": -0.8934982769405906,
+          "directionAssertable": true
+        },
+        {
+          "label": "mid-day",
+          "time": "2026-11-25 12:00Z",
+          "predicted": {
+            "speedKn": 1.93,
+            "direction": 239,
+            "velocityMajor": -1.93
+          },
+          "computed": {
+            "speedKn": 1.9306203520514738,
+            "majorSpeedKn": 1.9303053574177294,
+            "velocityMajorKn": -1.9303053574177294,
+            "direction": 240.33501506902107
+          },
+          "speedError": 0.0003053574177294127,
+          "directionError": 1.3350150690210967,
+          "directionAssertable": true
+        }
+      ]
+    },
+    {
+      "id": "g09010",
+      "name": "Galveston Channel, west end",
+      "regime": "diurnal",
+      "bin": 30,
+      "predictionBin": 30,
+      "meanFloodDir": 289,
+      "meanEbbDir": 112,
+      "cases": [
+        {
+          "label": "max flood",
+          "time": "2026-11-25 23:06Z",
+          "predicted": {
+            "speedKn": 1.68,
+            "direction": 289,
+            "velocityMajor": 1.68
+          },
+          "computed": {
+            "speedKn": 1.660450342371066,
+            "majorSpeedKn": 1.6574372216456204,
+            "velocityMajorKn": 1.6574372216456204,
+            "direction": 287.14777855164095
+          },
+          "speedError": -0.022562778354379587,
+          "directionError": -1.852221448359046,
+          "directionAssertable": true
+        },
+        {
+          "label": "max ebb",
+          "time": "2026-11-25 14:12Z",
+          "predicted": {
+            "speedKn": 1.69,
+            "direction": 112,
+            "velocityMajor": -1.69
+          },
+          "computed": {
+            "speedKn": 1.6800850007406654,
+            "majorSpeedKn": 1.6800571949920093,
+            "velocityMajorKn": -1.6800571949920093,
+            "direction": 110.27036000545007
+          },
+          "speedError": -0.009942805007990607,
+          "directionError": -1.7296399945498706,
+          "directionAssertable": true
+        },
+        {
+          "label": "slack 1",
+          "time": "2026-11-25 08:00Z",
+          "predicted": {
+            "speedKn": 0,
+            "direction": 289,
+            "velocityMajor": 0
+          },
+          "computed": {
+            "speedKn": 0.031324607509326884,
+            "majorSpeedKn": 0.007379462429840956,
+            "velocityMajorKn": 0.007379462429840956,
+            "direction": 214.22583568700261
+          },
+          "speedError": 0.007379462429840956,
+          "directionError": -74.77416431299741,
+          "directionAssertable": false
+        },
+        {
+          "label": "slack 2",
+          "time": "2026-11-25 05:12Z",
+          "predicted": {
+            "speedKn": 0.13,
+            "direction": 289,
+            "velocityMajor": 0.13
+          },
+          "computed": {
+            "speedKn": 0.14727241737827407,
+            "majorSpeedKn": 0.1463073810925843,
+            "velocityMajorKn": 0.1463073810925843,
+            "direction": 297.1627548364411
+          },
+          "speedError": 0.016307381092584283,
+          "directionError": 8.162754836441081,
+          "directionAssertable": false
+        },
+        {
+          "label": "mid-day",
+          "time": "2026-11-25 12:00Z",
+          "predicted": {
+            "speedKn": 1.16,
+            "direction": 112,
+            "velocityMajor": -1.16
+          },
+          "computed": {
+            "speedKn": 1.1651132533070192,
+            "majorSpeedKn": 1.1651045090768564,
+            "velocityMajorKn": -1.1651045090768564,
+            "direction": 110.82198039551395
+          },
+          "speedError": 0.005104509076856445,
+          "directionError": -1.1780196044860531,
+          "directionAssertable": true
+        }
+      ]
+    }
+  ]
+}

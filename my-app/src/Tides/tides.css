@@ -1,0 +1,154 @@
+/* /Tides - full-screen map with a floating control panel. The panel docks to
+   the bottom on narrow screens (390px) so the map keeps the upper viewport. */
+
+.tides-page {
+    position: relative;
+    min-height: 100vh;
+    background: var(--color-bg);
+    color: var(--color-text);
+}
+
+.tides-map {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    background: #12181c;
+}
+
+.tides-map .mapboxgl-ctrl-bottom-left,
+.tides-map .mapboxgl-ctrl-bottom-right {
+    z-index: 1;
+}
+
+.tides-panel {
+    position: absolute;
+    z-index: 2;
+    top: 1rem;
+    left: 1rem;
+    width: min(21rem, calc(100% - 2rem));
+    max-height: calc(100% - 2rem);
+    overflow-y: auto;
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--radius);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-panel);
+    font-size: 0.875rem;
+}
+
+.tides-panel h1 {
+    margin: 0 0 0.35rem;
+    font-size: 1.05rem;
+}
+
+.tides-panel p,
+.tides-panel fieldset {
+    margin: 0.4rem 0 0;
+}
+
+.tides-phase {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.tides-note {
+    font-weight: 400;
+    opacity: 0.75;
+}
+
+.tides-time {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.tides-time button,
+.tides-play > button {
+    flex: 1 0 auto;
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--color-border, currentColor);
+    border-radius: var(--radius, 4px);
+    background: var(--color-bg);
+    color: inherit;
+    cursor: pointer;
+}
+
+.tides-input {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.tides-input input {
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--color-border, currentColor);
+    border-radius: var(--radius, 4px);
+    background: var(--color-bg);
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.tides-play {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.tides-speed {
+    display: flex;
+    gap: 0.45rem;
+    align-items: center;
+    border: 0;
+    padding: 0;
+    margin-inline: 0;
+}
+
+.tides-speed legend {
+    font-size: 0.75rem;
+    opacity: 0.8;
+}
+
+.tides-speed label {
+    display: inline-flex;
+    gap: 0.2rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.tides-legend {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    font-size: 0.75rem;
+}
+
+.tides-ramp {
+    flex: 1;
+    height: 0.55rem;
+    border-radius: 2px;
+}
+
+.tides-hover {
+    min-height: 1.2em;
+    font-variant-numeric: tabular-nums;
+}
+
+.tides-count {
+    opacity: 0.8;
+    font-size: 0.8rem;
+}
+
+.tides-attribution {
+    font-size: 0.75rem;
+    opacity: 0.85;
+}
+
+@media (max-width: 768px) {
+    .tides-panel {
+        top: auto;
+        bottom: 0.5rem;
+        left: 0.5rem;
+        width: calc(100% - 1rem);
+        max-height: 46dvh;
+    }
+}

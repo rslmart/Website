@@ -1,0 +1,20 @@
+{
+  "fetched": "2026-11-25T06:30:34.757Z",
+  "source": {
+    "stations": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=currentpredictions",
+    "harcon": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/{id}/harcon.json",
+    "speeds": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/9414290/harcon.json",
+    "predictionBin": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions (bin probe 20261125)",
+    "predictions": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=currents_predictions"
+  },
+  "attribution": "NOAA/NOS Center for Operational Oceanographic Products and Services (CO-OPS)",
+  "binProbeDate": "20261125",
+  "listingCount": 2758,
+  "harmonicCount": 836,
+  "units": {
+    "amplitude": "cm/s",
+    "phase": "degrees GMT",
+    "speed": "degrees/hour",
+    "azi": "degrees toward"
+  }
+}

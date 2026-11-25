@@ -1,0 +1,92 @@
+import React from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import { lastDeckProps } from "../test/mocks/deckglReact";
+import { server } from "../test/networkGuard";
+import Tides from "./Tides";
+
+/* The payload served in tests is plain JSON at the .gz URL; the loader
+ * checks the gzip magic bytes and falls back to plain text, which also
+ * covers a server that decompresses on the fly. */
+const station = (id, name, lat, lng, azi) => ({
+    id, name, lat, lng, bin: 1, binDepth: 10, azi,
+    meanMaj: 0, meanMin: 0,
+    cons: [["M2", 28.984104, 100, 160, 0, 0], ["K1", 15.041069, 30, 150, 0, 0]],
+});
+const payload = {
+    meta: { fetched: "2026-11-25T00:00:00.000Z" },
+    stations: [
+        station("TEST1", "Test Narrows", 40.6, -74.0, 317),
+        station("TEST2", "Test Gate", 37.8, -122.5, 59),
+    ],
+};
+
+const layers = () => (lastDeckProps.current?.layers ?? []).flat(Infinity).filter(Boolean);
+const byId = (id) => layers().find((l) => l.id === id);
+
+describe("Tides page", () => {
+    it("renders CO-OPS arrows under the UTC control with attribution", async () => {
+        server.use(http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)));
+        render(
+            <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <Tides />
+            </MemoryRouter>,
+        );
+
+        await screen.findByText("2 CO-OPS current stations");
+        expect(screen.getByText(/Harmonic constituents and current predictions/i)).toBeVisible();
+        expect(screen.getByRole("link", { name: /NOAA NOS CO-OPS Metadata API/i })).toHaveAttribute(
+            "href",
+            "https://api.tidesandcurrents.noaa.gov/mdapi/prod/",
+        );
+
+        const shafts = byId("tide-arrows");
+        const heads = byId("tide-arrow-heads");
+        expect(shafts).toBeTruthy();
+        expect(heads).toBeTruthy();
+        expect(shafts.props.data.length).toBe(2);
+
+        // The time input is the single absolute UTC driver.
+        const input = screen.getByLabelText(/Time \(UTC\)/);
+        expect(input).toBeInTheDocument();
+        const before = shafts.props.getTargetPosition(shafts.props.data[0]);
+
+        fireEvent.change(input, { target: { value: "2026-06-15T06:00" } });
+        const afterShafts = byId("tide-arrows");
+        const after = afterShafts.props.getTargetPosition(afterShafts.props.data[0]);
+        expect(after).not.toEqual(before);
+
+        // Steppers move one hour and recompute the layer.
+        fireEvent.click(screen.getByRole("button", { name: "+1 h" }));
+        expect(byId("tide-arrows").props.data.length).toBe(2);
+
+        // Hover surfaces the predicted current for the hovered station.
+        act(() => {
+            lastDeckProps.current.onHover({ object: byId("tide-arrows").props.data[1] });
+        });
+        expect(screen.getByText(/Test Gate: \d+\.\d+ kn toward \d+°/)).toBeVisible();
+
+        // Playback toggles.
+        const play = screen.getByRole("button", { name: "Play" });
+        fireEvent.click(play);
+        expect(screen.getByRole("button", { name: "Pause" })).toHaveAttribute("aria-pressed", "true");
+        fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+        expect(screen.getByRole("button", { name: "Play" })).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("shows an error panel when the data fails to load", async () => {
+        server.use(
+            http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)),
+        );
+        // override with a failure for a distinct render
+        server.use(http.get("*/tides/stations.json.gz", () => new HttpResponse(null, { status: 500 })));
+        render(
+            <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <Tides />
+            </MemoryRouter>,
+        );
+        await screen.findByText("Could not load current-station data.");
+    });
+});
