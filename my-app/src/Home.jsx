@@ -33,6 +33,11 @@ const PROJECTS = [
         title: "Tectonic Plates",
         desc: "Global plate boundaries, orogens, and plate velocities rendered on a 3D map.",
     },
+    {
+        to: "/Tides",
+        title: "Tidal Currents",
+        desc: "US tidal current stations animated through the tide cycle, computed from NOAA harmonic constituents.",
+    },
 ];
 
 function Home() {

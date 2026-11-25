@@ -17,7 +17,7 @@ function metaBlock(html) {
 }
 
 describe("route metadata", () => {
-    it("covers the seven public routes and no others", () => {
+    it("covers the eight public routes and no others", () => {
         expect(ROUTES.map((route) => route.path)).toEqual([
             "/",
             "/Bio",
@@ -26,6 +26,7 @@ describe("route metadata", () => {
             "/RoyalTree",
             "/Snow",
             "/Tectonics",
+            "/Tides",
         ]);
     });
 

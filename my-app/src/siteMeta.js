@@ -41,6 +41,11 @@ export const ROUTES = [
         title: "Tectonic plates · Makoa Martin",
         description: "Global plate boundaries, orogens, and plate velocities rendered on a 3D map.",
     },
+    {
+        path: "/Tides",
+        title: "Tidal currents · Makoa Martin",
+        description: "US tidal current stations animated through the tide cycle, computed client-side from NOAA CO-OPS harmonic constituents.",
+    },
 ];
 
 export function canonicalUrl(path) {

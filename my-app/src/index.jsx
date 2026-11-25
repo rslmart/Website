@@ -31,6 +31,7 @@ const PAGES = [
     { path: "/RoyalTree", name: "Royal family tree", lazy: lazyPage(() => import("./Royalty/RoyalTreePage")) },
     { path: "/Snow", name: "Washington snowfall", lazy: lazyPage(() => import("./Snow/SnowPage")) },
     { path: "/Tectonics", name: "Tectonic plates", lazy: lazyPage(() => import("./Tectonics/Tectonics")) },
+    { path: "/Tides", name: "Tidal currents", lazy: lazyPage(() => import("./Tides/Tides")) },
 ];
 
 function pageName(pathname) {
