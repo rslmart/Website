@@ -27,6 +27,7 @@ const lazyPage = (load) => () => load().then((module) => ({ Component: module.de
 const PAGES = [
     { path: "/Bio", name: "Resume", lazy: lazyPage(() => import("./Bio/Bio")) },
     { path: "/Hurricane", name: "Hurricane explorer", lazy: lazyPage(() => import("./Hurricane/Hurricane")) },
+    { path: "/Density", name: "Density", aliases: ["/population"], lazy: lazyPage(() => import("./Population/Population")) },
     { path: "/RoyalTree", name: "Royal family tree", lazy: lazyPage(() => import("./Royalty/RoyalTreePage")) },
     { path: "/Snow", name: "Washington snowfall", lazy: lazyPage(() => import("./Snow/SnowPage")) },
     { path: "/Tectonics", name: "Tectonic plates", lazy: lazyPage(() => import("./Tectonics/Tectonics")) },
@@ -43,7 +44,9 @@ function pageName(pathname) {
 function CanonicalPath({ children }) {
     const location = useLocation();
     const normalized = location.pathname.replace(/\/+$/, "").toLowerCase();
-    const canonical = PAGES.find((page) => page.path.toLowerCase() === normalized);
+    const canonical = PAGES.find((page) =>
+        page.path.toLowerCase() === normalized || page.aliases?.includes(normalized)
+    );
     if (canonical && canonical.path !== location.pathname) {
         return (
             <Navigate

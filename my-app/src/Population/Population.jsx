@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import DeckGL from "@deck.gl/react";
 import { SolidPolygonLayer } from "@deck.gl/layers";
 import { AttributionControl, Map } from "react-map-gl";
@@ -62,12 +62,13 @@ function DensityLegend() {
 export default function Population() {
     const [sizeIndex, setSizeIndex] = useState(GRID_SIZES.indexOf(5));
     const [extruded, setExtruded] = useState(false);
-    const [opacity, setOpacity] = useState(78);
+    const [opacity, setOpacity] = useState(48);
     const [height, setHeight] = useState(100);
     const [viewState, setViewState] = useState(INITIAL_VIEW);
     const [hovered, setHovered] = useState(null);
     const [selected, setSelected] = useState(null);
     const [result, setResult] = useState(null);
+    const deck = useRef(null);
     const size = GRID_SIZES[sizeIndex];
     const current = result?.size === size ? result : null;
     const cells = current?.cells ?? EMPTY_CELLS;
@@ -113,17 +114,27 @@ export default function Population() {
         setViewState(previous => ({ ...previous, pitch: use3D ? 38 : 0, maxPitch: use3D ? 60 : 0 }));
     }
 
+    function pickTouchCell({ nativeEvent, target }) {
+        const map = deck.current;
+        if (nativeEvent.pointerType !== "touch" || target !== map?.deck?.getCanvas()) return;
+        const { offsetX: x, offsetY: y } = nativeEvent;
+        setSelected(map.pickObject({ x, y })?.object?.id ?? null);
+    }
+
     return (
         <main className="population-page">
             <HomeButton />
-            <section className="population-map" aria-label="Seattle and Puget Sound population map">
+            <section className="population-map" aria-label="Seattle and Puget Sound population map" onClick={pickTouchCell}>
                 <DeckGL
+                    ref={deck}
                     viewState={viewState}
                     onViewStateChange={event => setViewState(event.viewState)}
                     controller={{ dragRotate: extruded, touchRotate: extruded }}
                     layers={layers}
                     onHover={({ object }) => setHovered(object?.id ?? null)}
-                    onClick={({ object }) => setSelected(object?.id ?? null)}
+                    onClick={({ object }, event) => {
+                        if (event?.pointerType !== "touch") setSelected(object?.id ?? null);
+                    }}
                 >
                     {MAPBOX_TOKEN && (
                         <Map
@@ -146,8 +157,8 @@ export default function Population() {
             </section>
             <aside className="population-controls" aria-label="Population map settings and legend">
                 <header>
-                    <h1>Population density</h1>
-                    <p>Seattle and Puget Sound · {YEAR}</p>
+                    <h1>Density</h1>
+                    <p>Population density · Seattle and Puget Sound · {YEAR}</p>
                 </header>
                 <div className="population-settings">
                     <label className="population-range">
@@ -187,7 +198,7 @@ export default function Population() {
                 </div>
                 <DensityLegend />
                 <p className="population-method">
-                    Density uses the full square area, including coastal water. The map projection changes how the squares look.
+                    The equal-area source grid appears slanted on this web map. Density uses the full cell area, including coastal water.
                 </p>
                 <p className="population-credit">
                     <a href="https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe">GHS-POP R2023A</a> ·

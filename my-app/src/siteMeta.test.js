@@ -17,11 +17,12 @@ function metaBlock(html) {
 }
 
 describe("route metadata", () => {
-    it("covers the six public routes and no others", () => {
+    it("covers the seven public routes and no others", () => {
         expect(ROUTES.map((route) => route.path)).toEqual([
             "/",
             "/Bio",
             "/Hurricane",
+            "/Density",
             "/RoyalTree",
             "/Snow",
             "/Tectonics",

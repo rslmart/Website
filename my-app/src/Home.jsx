@@ -14,6 +14,11 @@ const PROJECTS = [
         desc: "Every tropical cyclone on record (1842–present) on an interactive map, with tracks and satellite imagery.",
     },
     {
+        to: "/Density",
+        title: "Density",
+        desc: "Explore density maps in flat and 3D, starting with population in Seattle and Puget Sound.",
+    },
+    {
         to: "/RoyalTree",
         title: "RoyalTree",
         desc: "Interactive royal genealogies reconstructed from Wikidata — see how dynasties connect.",

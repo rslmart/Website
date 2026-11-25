@@ -1,7 +1,7 @@
 import { expect, test, unexpectedConsoleErrors } from "./fixtures";
 
 /* Site shell smoke (website-testing-shell-e2e). Runs in the desktop project
-   (1440px) and the phone project (390px). Home and Bio have an h1 and a
+   (1440px) and the phone project (390px). Home, Bio and Density have an h1 and a
    main. Hurricane, RoyalTree, Snow and Tectonics have neither; the shell
    names those with a visually hidden label only after client navigation, so
    the check there is the rendered page (map, graph or chart) plus a quiet
@@ -36,6 +36,17 @@ const ROUTES = [
             await expect(page.locator("#deckgl-overlay")).toBeVisible();
             await expect(page.getByText(/Loading global storm data/)).toHaveCount(0, { timeout: 60_000 });
             await expect(page.getByText(/Could not load storm data/)).toHaveCount(0);
+        },
+    },
+    {
+        path: "/Density",
+        heading: "Density",
+        ready: async (page) => {
+            await expect(page.getByRole("main")).toBeVisible();
+            await expect(page.locator("#deckgl-overlay")).toBeVisible();
+            await expect(page.getByText(/Loading population grid/)).toHaveCount(0);
+            await expect(page.getByText(/Population grid could not be loaded/)).toHaveCount(0);
+            await expect(page).toHaveTitle("Density · Makoa Martin");
         },
     },
     {
@@ -108,6 +119,18 @@ test("/bio/ redirects to /Bio", async ({ page, consoleErrors }) => {
     await page.goto("/bio/");
     await expect(page).toHaveURL(/\/Bio$/);
     await expect(page.getByRole("heading", { level: 1, name: "Russell Makoa Martin" })).toBeVisible();
+    expectQuiet(consoleErrors);
+});
+
+test("Density opens from Home and the former Population URL", async ({ page, consoleErrors }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: /^Density / }).click();
+    await expect(page).toHaveURL(/\/Density$/);
+    await expect(page.getByRole("heading", { name: "Density", exact: true })).toBeVisible();
+
+    await page.goto("/Population?view=example#map");
+    await expect(page).toHaveURL(/\/Density\?view=example#map$/);
+    await expect(page.getByRole("heading", { name: "Density", exact: true })).toBeVisible();
     expectQuiet(consoleErrors);
 });
 

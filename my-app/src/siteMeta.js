@@ -22,6 +22,11 @@ export const ROUTES = [
         description: "Every tropical cyclone on record (1842–present) on an interactive map, with tracks and satellite imagery.",
     },
     {
+        path: "/Density",
+        title: "Density · Makoa Martin",
+        description: "Explore density maps in flat and 3D, starting with Seattle and Puget Sound population at grid widths from 1 to 100 km.",
+    },
+    {
         path: "/RoyalTree",
         title: "Royal family tree · Makoa Martin",
         description: "Interactive royal genealogies reconstructed from Wikidata — see how dynasties connect.",
