@@ -56,7 +56,8 @@ requested instant — no epoch constant, no linear drift:
     knots and direction-toward for display.
 
 V0, u and f are the standard Schureman development (Special Publication 98)
-ported from pytides (MIT, github.com/sam-cox/pytides: astro.py,
+ported from pytides (MIT, Copyright (c) 2017 Sam Cox,
+github.com/sam-cox/pytides: astro.py,
 constituent.py, nodal_corrections.py), which matches NOAA water-level
 predictions from published GMT phases to millimetres. Four of pytides'
 Doodson coefficient rows decode non-obviously (N2 `[2,-1,0,1,…]`, MN4,
@@ -75,8 +76,10 @@ own current predictions (`datagetter product=currents_predictions`) at three
 named regime stations — The Narrows `n03020` (semidiurnal), San Francisco
 Bay Entrance `SFB1201` (mixed semidiurnal), Galveston Channel west end
 `g09010` (diurnal) — at five times each including max flood and max ebb.
-Measured error on 2026-11-25: worst case 0.08 kn speed, <3° direction
-(full table in `testdata/noaa-validation.json` and `report.md`). The vitest
+Measured error on 2026-11-25: worst case 0.08 kn speed and <3°
+direction over the 32-day hourly diagnostic series (the committed
+five-times-per-station fixture's worst is 0.05 kn / 5.1°; full table in
+`testdata/noaa-validation.json` and `report.md`). The vitest
 suite re-asserts the tolerances offline from the committed fixture
 (`../noaaValidation.test.mjs`).
 

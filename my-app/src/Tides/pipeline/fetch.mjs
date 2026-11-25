@@ -9,7 +9,7 @@
  *   2. Per-station harmonic constituents (.../stations/{id}/harcon.json):
  *      a rotary ellipse per constituent (major/minor amplitude cm/s, GMT
  *      phases deg, axis azimuth) for one depth bin - the station's currbin,
- *      falling back to the lowest published bin.
+ *      falling back to the highest published bin.
  *   3. Constituent speeds (deg/hr) from a water-level station's harcon
  *      (9414290), the MDAPI resource that publishes them. Coverage of every
  *      current constituent name is asserted; a missing name fails the run.

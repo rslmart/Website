@@ -39,13 +39,10 @@ if (!data.meta.attribution?.includes("CO-OPS")) fail("attribution missing from d
 if (data.stations.length < 500) fail(`only ${data.stations.length} stations derived`);
 
 const sampleA = astro(Date.now());
-let sorted = true;
 const seenIds = new Set();
 for (const s of data.stations) {
     if (seenIds.has(s.id)) fail(`duplicate station ${s.id}`);
     seenIds.add(s.id);
-    const prev = s;
-    void prev;
     if (typeof s.lat !== "number" || typeof s.lng !== "number") fail(`${s.id}: bad coordinates`);
     if (typeof s.azi !== "number") fail(`${s.id}: no azimuth`);
     if (typeof s.meanMaj !== "number" || typeof s.meanMin !== "number") fail(`${s.id}: no bin mean`);
@@ -66,12 +63,10 @@ for (const s of data.stations) {
 }
 for (let i = 1; i < data.stations.length; i += 1) {
     if (data.stations[i - 1].id > data.stations[i].id) {
-        sorted = false;
         fail(`stations not id-sorted at index ${i}`);
         break;
     }
 }
-void sorted;
 for (const id of VALIDATION_STATIONS) {
     if (!seenIds.has(id)) fail(`validation station ${id} missing`);
 }

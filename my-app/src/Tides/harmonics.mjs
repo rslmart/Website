@@ -22,7 +22,8 @@
  *
  * The astronomical-argument and nodal-correction formulas are the standard
  * Schureman development (Special Publication 98) as ported from pytides
- * (MIT license, github.com/sam-cox/pytides, files astro.py and
+ * (MIT License, Copyright (c) 2017 Sam Cox, github.com/sam-cox/pytides,
+ * files astro.py and
  * nodal_corrections.py); see the Tides README for provenance.
  */
 
