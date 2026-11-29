@@ -16,7 +16,7 @@ const PROJECTS = [
     {
         to: "/Density",
         title: "Density",
-        desc: "Explore density maps in flat and 3D, starting with population in Seattle and Puget Sound.",
+        desc: "Explore modeled global population density in flat and 3D views, from a 200 km world overview down to 1 km on demand.",
     },
     {
         to: "/RoyalTree",

@@ -24,7 +24,7 @@ export const ROUTES = [
     {
         path: "/Density",
         title: "Density · Makoa Martin",
-        description: "Explore density maps in flat and 3D, starting with Seattle and Puget Sound population at grid widths from 1 to 100 km.",
+        description: "Modeled global population density in flat and 3D views, from a 200 km world overview down to 1 km on demand.",
     },
     {
         path: "/RoyalTree",
