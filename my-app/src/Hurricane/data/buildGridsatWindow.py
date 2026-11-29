@@ -975,8 +975,9 @@ def parse_args(argv=None):
     parser.add_argument("--rebuild-manifest", action="store_true",
                         help="Rebuild manifest records from published S3 objects and exit. "
                              "Hours already recorded are kept. Rebuilt 'uploaded' hours list "
-                             "their expected frames; every other hour is left unrecorded so "
-                             "the catalog processes it again.")
+                             "their expected frames; all-beyond-70-degree hours are recorded "
+                             "'empty'; every other hour is left unrecorded so the catalog "
+                             "processes it again.")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--claim", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
