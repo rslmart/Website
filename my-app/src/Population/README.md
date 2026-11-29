@@ -1,64 +1,100 @@
-# Seattle and Puget Sound population density
+# Global population density
 
-The regional prototype uses modeled residential population estimates for 2020. The page starts at 5 km and offers 1, 2, 5, 10, 20, 50 and 100 km widths on the equal-area source grid. Flat and 3D use the same density color bands and pick the same cell data. The default extrusion is 0.35 m per person/km², with a separate height multiplier.
+`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and explicitly labels the requested and displayed sizes. One-kilometer cells are on-demand detail, never a world download.
 
-## Source and coverage
+## Source and method
 
-Source data are GHS-POP R2023A, epoch 2020, V1.0, tile R4_C9, by Schiavina, Freire, Carioli and MacManus, European Commission, Joint Research Centre. The tile download notice attributes © European Union, 1995–2026 and licenses the data under CC BY 4.0, with credit and a description of changes required. The assets crop the tile to the pilot region, aggregate the counts and project the display corners to WGS84. Terms checked 2026-11-23. [JRC dataset and citation](https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe) · [Tile reuse notice](https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E2020_GLOBE_R2023A_54009_1000/V1-0/tiles/copyright.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+Source data are **GHS-POP R2023A, epoch 2020, V1.0**, by Schiavina, Freire, Carioli and MacManus, European Commission, Joint Research Centre. The source index contains 375 published land tiles. The tile notice attributes © European Union, 1995–2026 and licenses the data under CC BY 4.0. Terms checked 2026-11-23; the index and notice were rechecked 2026-11-29. [JRC dataset and citation](https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe) · [Tile reuse notice](https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E2020_GLOBE_R2023A_54009_1000/V1-0/tiles/copyright.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
-The source is a Float64 World Mollweide (ESRI:54009) raster with 1,000 m pixels and upper-left origin (−10,041,000 m, 6,000,000 m) for this tile. The 300 × 200 pixel window starts at source row 300 and column 300, both zero-indexed. The projected extent is x [−9,741,000, −9,441,000] m, y [5,500,000, 5,700,000] m. All seven grids share the same lattice and include six complete geometric 100 km squares.
+The Float64 rasters use World Mollweide (`ESRI:54009`), 1,000 m pixels and a −200 NoData sentinel. The 18 × 36 tile frame starts at x = −18,041,000 m, y = 9,000,000 m. Most tiles have 1,000 columns; five published eastern-edge `C36` tiles have 1,082, making the assembled frame 36,082 pixels wide and symmetric at ±18,041,000 m. Counts are summed without rounding before any display projection. A cell ID is `{width}km_{cx}_{cy}`, where `cx = floor(x / width_m)` and `cy = floor(y / width_m)`; IDs never wrap at the antimeridian.
 
-The tile uses a GDAL NoData-derived mask and a sentinel of −200. The crop contains 2,963 masked pixels and 36,700 valid zero pixels. Some open water has NoData and some internal water has valid zero, including Elliott Bay and parts of Puget Sound. Each output cell with any masked source pixel is incomplete and presents neither an estimated count nor a density. For complete cells, density is the unrounded count divided by the full projected square area, including water. Geometry is projected after aggregation. The map displays straight segments between projected corners.
+- A complete cell stores its unrounded summed count. Density is count / full projected square area, including coastal water.
+- Any masked or unavailable source pixel makes the cell incomplete and stores `null`, not zero. A valid zero remains `0`.
+- Cells with no valid pixels are omitted. JRC does not publish tiles for open-ocean portions of the tile frame, so absence is not represented as modeled zero population.
+- The builder reads one 1,000 km source row at a time, bounding memory while allowing cells to span source-tile seams. Display corners are transformed after aggregation. The browser uses the same WGS84 semi-major radius as PROJ's `ESRI:54009`, and splits a polygon at the antimeridian without changing its source ID.
 
-Each level stores counts in row-major order with `null` for incomplete coverage. Its geometry stores west and east longitudes plus the common latitude at each vertex row. Within a row, inverse Mollweide longitude is linear in source x, so interpolation reconstructs the projected corners to the stored precision. The browser loads one gzip payload per grid-width request. Panning and zooming use the loaded array.
+Changes for publication: global aggregation to eight widths, omission of all-NoData cells, addition of overlapping chunk halos, gzip JSON overview and binary detail encoding, and WGS84 corner reprojection for display. No residential counts are rounded.
 
-## Rebuild and verify
+## Static asset layout
 
-From `my-app/`, download the single source tile to scratch, then run the locked offline build and verifier.
+`public/population/overview-200km.json.gz` is the only world-sized payload. Other assets are `public/population/{width}km/{chunkX}_{chunkY}.bin.gz`; a missing chunk returns 404 and represents no modeled source cells. Detail chunks use two coordinate bitsets (presence and incomplete coverage) followed by exact little-endian Float64 counts for complete cells. This measured encoding was 48.6% of JSON gzip on the 30 largest real 1 km trial chunks. The browser validates the header and payload length, then reconstructs `[cx, cy, count]` records. Each chunk includes a one-cell halo from its neighbors. The loader merges chunks by source ID, rejects conflicting counts, and counts a shared footprint once. It keeps only a 16-chunk decoded LRU and renders the current viewport's chunks, not accumulated pan history.
+
+| Width | Primary chunk | Minimum native-display zoom |
+|---:|---:|---:|
+| 1 km | 100 km | 10.5 |
+| 2 km | 200 km | 9 |
+| 5 km | 500 km | 7 |
+| 10 km | 1,000 km | 5.5 |
+| 20 km | 1,000 km | 4.5 |
+| 50 km | 1,000 km | 4 |
+| 100 km | 1,000 km | 4 |
+| 200 km | single world overview | initial |
+
+The loader also computes actual viewport request counts and falls back to a coarser width above eight requests, including unusual aspect ratios and high latitudes. `meta.json` records the format, source, levels and license. Raw rasters, ZIPs, primary no-halo chunks, logs and verification reports stay outside Git.
+
+## Rebuild offline after acquisition
+
+Run from `my-app/`. Choose a scratch directory with several GiB free. The downloader uses at most four workers by default, resumes `.part` files, validates every ZIP and extracts only the named TIFF. Existing valid TIFFs are reused.
 
 ```sh
-scratch="$(mktemp -d)"
-tile=GHS_POP_E2020_GLOBE_R2023A_54009_1000_V1_0_R4_C9
+scratch=/path/to/population-scratch
 base=https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E2020_GLOBE_R2023A_54009_1000/V1-0/tiles
-curl -fSL "$base/$tile.zip" -o "$scratch/$tile.zip"
-unzip -o "$scratch/$tile.zip" "$tile.tif" -d "$scratch"
-uv run --project src/Population/data --frozen python src/Population/data/build.py \
-    "$scratch/$tile.tif" public/population --log "$scratch/build.log"
-uv run --project src/Population/data --frozen python src/Population/data/verify.py \
-    "$scratch/$tile.tif" public/population
-npm test -- src/Population/Population.test.jsx
-npm run build
+curl -fSL "$base/" -o "$scratch/tile-index.html"
+python3 - "$scratch" <<'PY'
+from pathlib import Path
+import re, sys
+root = Path(sys.argv[1])
+text = (root / "tile-index.html").read_text()
+names = sorted(set(re.findall(r"GHS_POP_E2020_GLOBE_R2023A_54009_1000_V1_0_R\d+_C\d+\.zip", text)))
+assert len(names) == 375
+(root / "tile-list.txt").write_text("\n".join(names) + "\n")
+PY
+python3 src/Population/data/download_global.py \
+  --tiles-dir "$scratch/tiles" --tile-list "$scratch/tile-list.txt" \
+  --workers 4 --log "$scratch/download-report.json"
+uv run --project src/Population/data --frozen python src/Population/data/build_global.py \
+  --tiles-dir "$scratch/tiles" --output public/population \
+  --scratch "$scratch/primary" --report "$scratch/build-report.json"
+uv run --project src/Population/data --frozen python src/Population/data/verify_global.py \
+  --tiles-dir "$scratch/tiles" --output public/population \
+  --report "$scratch/verification.json"
+uv run --project src/Population/data --frozen python -m unittest discover \
+  -s src/Population/data -p 'test_global.py'
+npm test -- src/Population/Population.test.jsx src/Population/grid.test.js
+env -u VITE_MAPBOX_TOKEN npm run build
 ```
 
-The source TIFF is pinned by SHA-256. With the locked Python 3.11 environment already installed on an Apple M4 Pro, the regional window build took 0.63 s wall time. An independent rebuild matched all seven gzip payloads byte for byte. Only `meta.json` has a fresh generation timestamp.
+For measured browser checks, build and start a local production preview without copying any `.env*` file into the worktree (`env -u VITE_MAPBOX_TOKEN npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`), then run:
 
-| Width | Cells | Incomplete | Gzip bytes |
-|---:|---:|---:|---:|
-| 1 km | 60,000 | 2,963 | 200,758 |
-| 2 km | 15,000 | 803 | 68,194 |
-| 5 km | 2,400 | 161 | 16,652 |
-| 10 km | 600 | 53 | 5,303 |
-| 20 km | 150 | 21 | 1,560 |
-| 50 km | 24 | 7 | 341 |
-| 100 km | 6 | 3 | 172 |
+```sh
+node src/Population/measure_browser.mjs \
+  --base-url http://127.0.0.1:4173 --repeats 3 --out "$scratch/browser"
+```
 
-The seven payloads total 292,980 bytes (286.1 KiB). The independent verifier compares each cell with a direct source-window sum and checks representative corner coordinates against direct projection. All seven resolutions match 2,091,200.730999031 estimated residents on the same three fully covered southern 100 km squares within an absolute tolerance of 10⁻⁸ people. Counting valid source pixels hidden in incomplete bins recovers the full valid source total of 5,209,837.589031594 at every width.
+The harness uses fresh Chromium contexts at 1440 × 900 and 390 × 844, captures overview/detail screenshots, measures navigation-to-overview, zoom-to-pick and real pan-to-pick, checks every detailed width against 1 MiB and eight settled-viewport requests, and fails on browser errors. It needs no Mapbox token: the population layer runs over the local dark background. Integration still requires the Conductor's main-checkout Mapbox check and separate publication approval. Shared `Home.jsx` and `siteMeta.js` descriptions still mention Seattle; their global-wording update is deliberately left to the Conductor's shared-file integration.
 
-- Seattle waterfront, 2 km, source rows 378–379 and columns 450–451. The four source estimates are 0, 14,352.589384555817, 121.30077095143497 and 7,499.178897857666. Their sum is 21,973.069053364918 estimated residents, or 5,493.267263341229 people/km² over all 4 km².
-- Puget Sound near Point Jefferson, 1 km, source row 365 and column 456. The valid pixel is zero for both count and density.
-- Pacific coast off the Olympic Peninsula, 20 km, source rows 300–319 and columns 320–339. The mask marks 315 of the 400 pixels as NoData. The known values sum to 2.288525467738509 people. The cell presents incomplete coverage.
+## Measured production evidence (2026-11-29)
 
-## Standalone browser check
+Build hardware was an Apple M4 Pro with 24 GiB RAM. Acquisition downloaded 360 tiles and reused 15 (773,793,531 bytes, 22 min 53 s); all 375 passed ZIP/source validation, including the refetched `R3_C6.zip`. The v3 production build took **1,387.815 s (23 min 8 s)**, below the 45-minute ceiling. It produced **297,112,809 bytes** of gzip assets (283.4 MiB, below 1 GiB) in 24,185 detail chunks plus one overview and metadata. The 200 km overview has 4,881 cells and is **39,353 bytes**, below 500 KiB. Raw rasters and intermediate chunks remain in scratch.
 
-A local production build loaded the component through a temporary test entry. Chromium 159 headless used SwiftShader on an Apple M4 Pro with 24 GiB RAM and macOS 26.6.2. Three fresh browser contexts at each size timed navigation through the first successful pick and the start of a pan through the next successful pick. The first desktop sample was the first use of the newly launched browser’s rendering stack.
+`verification.json` reports PASS for every binary chunk and nine independent direct-source checks. All seven widths conserve 1,583,987.2044166347 residents on the same complete Puget Sound 100 km square within 10⁻⁶ person. Checks include a valid zero, a partial coastal NoData cell, the R4_C18/C19 seam, Tokyo, Lisbon, Svalbard at 80°N, Fiji on both dateline sides, and NZ on both dateline sides. Overlap examples preserve ID, count and density, with union population counted once. NZ west has 149 unique cells and four shared cells; Fiji west has 24 shared cells, including `5km_-3400_-334` at 65.83928871154785 people and 2.633571548461914 people/km² from either side.
 
-| Viewport | Navigation to first pick | Pan to next pick | 1 km switch to pick (one sample) |
-|---|---:|---:|---:|
-| 1440 × 900 | 388–1,378 ms | 145–146 ms | 1,139 ms |
-| 390 × 844, touch emulation | 347–353 ms | 122–135 ms | 580 ms |
+Offline trial-window budgets are Tokyo 34,255 bytes/one request at 5 km, Lisbon 37,883/one at 5 km, and NZ 12,264/eight at 10 km when 5 km is too broad. The page labels that requested/displayed difference.
 
-Each fresh context made one 16,652-byte population request. Desktop wheel zoom and emulated pinch zoom, plus panning at both widths, made zero extra population requests. Picks, view switching, opacity, extrusion scale, keyboard width changes at all seven stops, the legend and the source credit passed without horizontal overflow. The standalone build measured about 251 kB gzip for the harness JS including React and deck.gl, 8 kB for CSS including shared styles, and 258 kB for the separate Mapbox bundle. The browser measurements used the grid over the local dark background without a live Mapbox basemap.
+Chromium 159.0.8154.6 measured three fresh production-preview contexts per size over the local dark background:
 
-## Integration
+| Measurement | 1440 × 900 | 390 × 844, touch |
+|---|---:|---:|
+| Cold navigation to overview | 1,592–3,025 ms | 1,744–2,056 ms |
+| Zoom gesture to detail pick | 4,127–4,187 ms | 3,541–3,546 ms |
+| Pan to picked cell | **192–200 ms** | **218–237 ms** |
+| Settled 5 km zoom payload | 94,266 bytes / 4 requests | 58,248 bytes / 2 requests |
+| Unique fine detail across the entire run | 373,766 bytes / 23 requests | 227,750 bytes / 16 requests |
 
-The Home card opens `/Density`, which loads `src/Population/Population.jsx` for the Seattle and Puget Sound population layer. The previous `/Population` route redirects to `/Density`. For a later global decision, the pilot supplies a starting limit of 60,000 active cells, a level that took 0.58–1.14 s to switch to and pick in this run. Provisional trial budgets are ≤500 KiB of population data for initial overview, ≤1 MiB and eight population requests for a settled detailed viewport, and ≤250 ms pan-to-pick once its data is loaded. The pilot used about 4.9 MB gzip per million 1 km input pixels across all seven widths. At that pilot rate, an illustrative 150 million processed source pixels would take roughly 730 MB gzip and 26 minutes at the measured serial build rate. Provisional ceilings for evaluating a global format are 1 GiB compressed and 45 minutes of offline processing on comparable hardware. The calculation excludes download time and holds the pilot’s coverage and packaging mix fixed. Measure actual tile coverage, compression and I/O on representative windows before committing to those ceilings.
+Every run checked all seven detailed widths at native display. Each took one request in the measured Seattle viewport; maximum payloads were 34,603 (1 km), 34,759 (2 km), 17,300 (5 km), 42,598 (10 km), 13,951 (20 km), 2,884 (50 km), and 886 bytes (100 km), all below 1 MiB/eight requests. There was no full-world fine-grid request and no browser error. Screenshots and `browser-metrics.json` are in scratch under `browser/`.
+
+Focused checks pass: seven frontend tests, three pipeline unit tests, full offline verification, and `npm run build`. A full frontend run also has 247 passes and seven failures in unchanged Home/Royalty tests; none is in Population.
+
+## Regional pilot and global trial
+
+`data/build.py` and `data/verify.py` reproduce the original Puget Sound regional format; direct their output to scratch, not over the production global assets. `trial/trial_global.py` and `trial/verify_trial.py` preserve the feasibility harness. Trial evidence and the production scratch reports are in `/Users/russellmartin/scratchpad/population-global-trial/` on the build machine. The trial's truncated `R3_C6.zip` is refetched and integrity-checked by the production downloader. The production verifier covers the NZ antimeridian viewport and a Fiji antimeridian-crossing case with published tiles on both hemispheres; the NZ west open-ocean range has no published land tile and is reported explicitly rather than filled with zeros.

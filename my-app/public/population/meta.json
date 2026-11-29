@@ -1,11 +1,48 @@
 {
+  "format": 2,
+  "year": 2020,
   "source": "https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe",
-  "version": "GHS_POP_E2020_GLOBE_R2023A_54009_1000_V1_0_R4_C9",
-  "sourceSha256": "8682a8c25cd34b9b4029a7baf7c00700719521e2af87648929ffb4b629e568f8",
-  "generatedAt": "2026-11-23T04:42:15+00:00",
-  "dataThrough": "2020",
+  "product": "GHS-POP R2023A E2020 V1.0",
   "copyright": "\u00a9 European Union, 1995\u20132026",
   "license": "https://creativecommons.org/licenses/by/4.0/",
   "reuseNotice": "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E2020_GLOBE_R2023A_54009_1000/V1-0/tiles/copyright.txt",
-  "changes": "Cropped to Puget Sound, aggregated to seven equal-area grid widths, and transformed cell corners to WGS84 for display."
+  "changes": "Aggregated unrounded counts on the native equal-area lattice; projected corners for display; omitted all-NoData cells; added one-cell chunk halos.",
+  "grid": "ESRI:54009 World Mollweide; 1 km source pixels; global cell IDs floor(x/width), floor(y/width)",
+  "generatedAt": "2026-11-29T11:15:26+00:00",
+  "tileCount": 375,
+  "overviewSize": 200,
+  "levels": {
+    "1": {
+      "chunkKm": 100,
+      "minZoom": 10.5
+    },
+    "2": {
+      "chunkKm": 200,
+      "minZoom": 9
+    },
+    "5": {
+      "chunkKm": 500,
+      "minZoom": 7
+    },
+    "10": {
+      "chunkKm": 1000,
+      "minZoom": 5.5
+    },
+    "20": {
+      "chunkKm": 1000,
+      "minZoom": 4.5
+    },
+    "50": {
+      "chunkKm": 1000,
+      "minZoom": 4
+    },
+    "100": {
+      "chunkKm": 1000,
+      "minZoom": 4
+    },
+    "200": {
+      "chunkKm": 200000,
+      "minZoom": 0
+    }
+  }
 }

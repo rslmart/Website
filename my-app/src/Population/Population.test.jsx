@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
@@ -9,58 +9,70 @@ import { server } from "../test/networkGuard";
 import Population from "./Population";
 import { colorForCell } from "./grid";
 
-const fixture = {
-    rows: [[-123, -122, 48], [-122.9, -121.9, 47]],
-    columns: 3,
-    counts: [125.25, 0, null],
-};
+const cells = [[0, 0, 125.25], [1, 0, 0], [2, 0, null]];
 const layer = () => lastDeckProps.current.layers[0].props;
 
-it("inspects the same modeled cells in flat and 3D, and reloads for a new width", async () => {
+it("loads the world overview, inspects cells, and fetches bounded detail on zoom", async () => {
     const requested = [];
-    server.use(http.get("*/population/:file", ({ params }) => {
-        requested.push(params.file);
-        return HttpResponse.json(fixture);
+    server.use(http.get(/\/population\/.*/, ({ request }) => {
+        const pathname = new URL(request.url).pathname;
+        if (pathname.endsWith("overview-200km.json.gz")) {
+            requested.push("overview-200km.json.gz");
+            return HttpResponse.json({ size: 200, cells });
+        }
+        const match = pathname.match(/\/population\/(\d+)km\/([^/]+)$/);
+        expect(match).not.toBeNull();
+        requested.push(`${match[1]}km/${match[2]}`);
+        return HttpResponse.json({ size: Number(match[1]), cells });
     }));
     const user = userEvent.setup();
     render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
 
     await screen.findByText("Select a cell to inspect it.");
-    const readout = screen.getByRole("region", { name: /population map/ });
-    const initialCells = layer().data;
-    const populated = initialCells[0];
-    expect(populated.density).toBe(5.01);
-    expect(populated.polygon[2]).toBe(initialCells[1].polygon[1]);
-    expect(requested).toEqual(["5km.json.gz"]);
+    expect(screen.getByText("Requested 5 km · displaying 200 km at this zoom.")).toBeVisible();
+    const readout = screen.getByRole("region", { name: /population.*map/ });
+    const populated = layer().data[0].cell;
+    expect(populated.density).toBe(125.25 / 200 ** 2);
+    expect(requested).toEqual(["overview-200km.json.gz"]);
 
-    act(() => lastDeckProps.current.onHover({ object: populated }));
+    act(() => lastDeckProps.current.onHover({ object: layer().data[0] }));
     expect(within(readout).getByText("125.25")).toBeVisible();
-    expect(within(readout).getByText("5.01")).toBeVisible();
+    expect(within(readout).getByText("<0.01")).toBeVisible();
     act(() => {
-        lastDeckProps.current.onClick({ object: populated });
+        lastDeckProps.current.onClick({ object: layer().data[0] });
         lastDeckProps.current.onHover({ object: null });
     });
     await user.click(screen.getByRole("radio", { name: "3D" }));
-    expect(within(readout).getByText("5 km cell · 2020")).toBeVisible();
-    expect(layer()).toMatchObject({ data: initialCells, extruded: true, highlightedObjectIndex: 0 });
-    expect(layer().getFillColor(populated)).toEqual(colorForCell(populated));
-    expect(layer().getElevation(populated)).toBeCloseTo(5.01 * 0.35);
+    expect(await within(readout).findByText("200 km cell · 2020")).toBeVisible();
+    expect(layer()).toMatchObject({ extruded: true, highlightedObjectIndex: 0 });
+    expect(layer().getFillColor(layer().data[0])).toEqual(colorForCell(populated));
+    expect(layer().getElevation(layer().data[0])).toBeCloseTo(populated.density * 0.35);
 
     fireEvent.change(screen.getByRole("slider", { name: "3D height scale" }), { target: { value: "125" } });
     expect(layer().elevationScale).toBe(1.25);
     fireEvent.change(screen.getByRole("slider", { name: "Opacity" }), { target: { value: "77" } });
     expect(layer().opacity).toBe(0.77);
 
-    act(() => lastDeckProps.current.onClick({ object: initialCells[1] }));
+    act(() => lastDeckProps.current.onClick({ object: layer().data[1] }));
     expect(within(readout).getAllByText("0")).toHaveLength(2);
-    act(() => lastDeckProps.current.onClick({ object: initialCells[2] }));
+    act(() => lastDeckProps.current.onClick({ object: layer().data[2] }));
     expect(within(readout).getByText("Incomplete source coverage")).toBeVisible();
     expect(within(readout).queryByText("Estimated residents")).toBeNull();
 
+    act(() => lastDeckProps.current.onViewStateChange({ viewState: {
+        longitude: 0, latitude: 0, zoom: 11, minZoom: 1, maxZoom: 14,
+        pitch: 0, bearing: 0, maxPitch: 0,
+    } }));
+    await waitFor(() => {
+        expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "5");
+        expect(Number(document.querySelector(".population-readout").dataset.cellCount)).toBeGreaterThan(0);
+    });
+    expect(Number(document.querySelector(".population-readout").dataset.requestCount)).toBeLessThanOrEqual(8);
+    expect(requested).toEqual(expect.arrayContaining([expect.stringMatching(/^5/)]));
+
     const size = screen.getByRole("slider", { name: "Equal-area grid width" });
     fireEvent.change(size, { target: { value: "1" } });
-    expect(size).toHaveAttribute("aria-valuetext", "2 km");
-    await screen.findByText("Select a cell to inspect it.");
-    expect(layer().data[0].density).toBe(125.25 / 4);
-    expect(requested).toEqual(["5km.json.gz", "2km.json.gz"]);
+    expect(size).toHaveAttribute("aria-valuetext", "2 km requested");
+    await waitFor(() => expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "2"));
+    expect(requested.some(name => name.startsWith("2km/"))).toBe(true);
 });
