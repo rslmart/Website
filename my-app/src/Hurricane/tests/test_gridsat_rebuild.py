@@ -237,30 +237,40 @@ def test_rebuild_arithmetic(tmp_path, gridsat, monkeypatch, capsys):
     sid1 = "1992269S05087"
     sid2 = "1992268N11193"
     sid3 = "1992267N00000"
+    sid4 = "1992266N11211"
     payload = {}
     payload.update(_one_storm(sid1, "1992-09-25 00:00:00", -5.0, 88.0))
     payload.update(_one_storm(sid2, "1992-09-25 03:00:00", 80.0, 88.0))
     payload.update(_one_storm(sid3, "1992-09-25 06:00:00", float("nan"), 88.0))
+    payload.update(_one_storm(sid4, "1992-09-25 09:00:00", -5.0, 88.0))
     storms = tmp_path / "storms.json.gz"
     _write_storms(storms, payload)
-    # existing record for a selected hour and for a fourth, out-of-selection hour
+    # existing records for one selected hour and one out-of-selection hour
     h1 = "GRIDSAT-B1.1992.09.25.00.v02r01.nc"
-    h4 = "GRIDSAT-B1.1992.09.25.09.v02r01.nc"
+    h4 = "GRIDSAT-B1.1992.09.26.09.v02r01.nc"
     (out / "manifest.json").write_text(json.dumps({"hours": {
         h1: {"status": "uploaded", "frames": []},
         h4: {"status": "uploaded", "frames": []},
     }}) + "\n")
-    # publish sid1 frame only
+    # publish sid1 and sid4 frames; sid1 is kept, sid4 is rebuilt uploaded
     rel1 = f"{sid1}/199209250000.jpg"
-    pages = [{"Contents": [{"Key": _published_key(rel1)}]}]
+    rel4 = f"{sid4}/199209250900.jpg"
+    pages = [{"Contents": [{"Key": _published_key(rel1)}, {"Key": _published_key(rel4)}]}]
     monkeypatch.setattr(gridsat, "make_s3_client", lambda: FakeClient(pages))
     args = _make_args(gridsat, tmp_path, storms)
     gridsat.rebuild_manifest(args)
     captured = capsys.readouterr().out
-    assert "rebuilt uploaded=1 empty=1 unrecorded=1 kept=2" in captured
+    assert "rebuilt uploaded=1 empty=1 unrecorded=1 kept=1" in captured
     body = json.loads((out / "manifest.json").read_text())
-    assert body["hours"]["GRIDSAT-B1.1992.09.25.00.v02r01.nc"]["status"] == "uploaded"
+    # kept hours keep their existing record untouched
+    assert body["hours"][h1]["status"] == "uploaded"
+    assert body["hours"][h1]["frames"] == []
+    assert body["hours"]["GRIDSAT-B1.1992.09.25.09.v02r01.nc"]["status"] == "uploaded"
+    assert body["hours"]["GRIDSAT-B1.1992.09.25.09.v02r01.nc"]["frames"] == [rel4]
     assert body["hours"]["GRIDSAT-B1.1992.09.25.03.v02r01.nc"]["status"] == "empty"
+    assert "GRIDSAT-B1.1992.09.25.06.v02r01.nc" not in body["hours"]
+    # the out-of-selection record is preserved untouched
+    assert body["hours"][h4]["status"] == "uploaded"
 
 
 def test_rebuild_concurrent_worker_write(tmp_path, gridsat, monkeypatch):
