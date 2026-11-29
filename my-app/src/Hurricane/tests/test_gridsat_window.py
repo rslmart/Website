@@ -20,6 +20,7 @@ import subprocess
 import sys
 import textwrap
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -294,6 +295,55 @@ def _exact_points(storms, day):
 def _write_storms(path: Path, payload):
     with gzip.open(path, "wb") as handle:
         handle.write(json.dumps(payload).encode("utf-8"))
+
+
+def test_track_index_keeps_first_exact_fix_and_sorts_storms(tmp_path, gridsat):
+    def point(when, lat, lon):
+        return {"date_time": when, "latitude": lat, "longitude": lon}
+
+    early = "1992-09-24 00:00:00"
+    late = "1992-09-26 21:00:00"
+    storms = {
+        "Z": {
+            # Force a storm to span multiple input chunks, with JSON syntax in a string.
+            "name": ('é"}:{\\' * 20_000),
+            "track_points": [
+                point("1992-09-23 00:00:00", 0, 0),
+                point("1992-09-24 00:00:01", 0, 0),
+                point("1992-09-24 00:01:00", 0, 0),
+                point("1992-09-24 01:00:00", 0, 0),
+                point(early, "12.5", "186.0"),
+                point(early, 99, 99),
+                point("1992-09-25 03:00:00", 0, 0),
+                point(late, -5, 88),
+                point("1992-09-27 00:00:00", 0, 0),
+            ],
+        },
+        "A": {"track_points": [point(early, 21.7, 87.7)]},
+    }
+    path = tmp_path / "storms.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as fp:
+        # The later A replaces this earlier object member, as in json.load.
+        first = {"A": {"track_points": [point(late, 2, 3), {}]}}
+        fp.write(json.dumps(first)[:-1] + ",\n" + json.dumps(storms, ensure_ascii=False)[1:])
+
+    names = gridsat.build_track_index(
+        tmp_path, path, {"1992-09-23", "1992-09-24", "1992-09-26", "1992-09-27"},
+        "1992-09-24", "1992-09-26",
+    )
+    first_name = "GRIDSAT-B1.1992.09.24.00.v02r01.nc"
+    last_name = "GRIDSAT-B1.1992.09.26.21.v02r01.nc"
+    assert names == [first_name, last_name]
+    path.unlink()
+    with closing(gridsat.open_track_index(tmp_path)) as db:
+        assert gridsat.read_hour_fixes(db, first_name) == [
+            dict(sid="A", track_time=early, lat=21.7, lon=87.7, name=first_name, year=1992),
+            dict(sid="Z", track_time=early, lat=12.5, lon=186.0, name=first_name, year=1992),
+        ]
+        assert gridsat.read_hour_fixes(db, last_name) == [
+            dict(sid="Z", track_time=late, lat=-5.0, lon=88.0, name=last_name, year=1992),
+        ]
+        assert gridsat.read_hour_fixes(db, "not-selected") == []
 
 
 def _jpeg(path: Path):
@@ -583,22 +633,78 @@ def test_put_jpeg_uses_the_published_key(tmp_path, gridsat):
     }]
 
 
-def test_worker_count_is_one_through_eight(gridsat):
+def test_put_jpeg_retries_a_skewed_clock(tmp_path, gridsat, monkeypatch):
+    rel = "1992269S05087/199209250000.jpg"
+    path = tmp_path / rel
+    _jpeg(path)
+    monkeypatch.setattr(gridsat.time, "sleep", lambda _seconds: None)
+    calls = []
+
+    class Skewed(Exception):
+        response = {"Error": {"Code": "RequestTimeTooSkewed"}}
+
+    class Client:
+        def put_object(self, **kwargs):
+            calls.append(kwargs["Key"])
+            if len(calls) == 1:
+                raise Skewed("skew")
+
+    gridsat.put_jpeg(Client(), str(path), rel)
+    assert calls == ["hurricane-gridsat/1992269S05087/199209250000.jpg"] * 2
+
+
+def test_curl_retries_a_dropped_transfer(gridsat):
+    cmd = gridsat._curl_cmd("https://example.invalid/hour.nc", "/tmp/hour.nc")
+    assert "--retry-all-errors" in cmd
+    assert "aws" not in cmd
+
+
+def test_worker_count_is_one_through_thirty_two(gridsat):
     assert gridsat.parse_args(["--dates", "1992-09-25"]).workers == 1
-    assert gridsat.parse_args(["--dates", "1992-09-25", "--workers", "8"]).workers == 8
+    assert gridsat.parse_args(["--dates", "1992-09-25", "--workers", "12"]).workers == 12
+    assert gridsat.parse_args(["--dates", "1992-09-25", "--workers", "32"]).workers == 32
     with pytest.raises(SystemExit):
         gridsat.parse_args(["--dates", "1992-09-25", "--workers", "0"])
     with pytest.raises(SystemExit):
-        gridsat.parse_args(["--dates", "1992-09-25", "--workers", "9"])
+        gridsat.parse_args(["--dates", "1992-09-25", "--workers", "33"])
+
+
+def test_worker_target_requires_fresh_conclusive_recommendation(tmp_path, gridsat, monkeypatch):
+    path = tmp_path / "target.json"
+    now = 1_800_000_000
+    monkeypatch.setattr(gridsat.time, "time", lambda: now)
+    assert gridsat.read_worker_target(path) is None
+
+    for workers, measured_at in ((1, now), (32, now - 7200), (12, now - 0.5)):
+        path.write_text(json.dumps({"workers": workers, "measured_at": measured_at}))
+        assert gridsat.read_worker_target(path) == workers
+
+    invalid = [
+        {"workers": workers, "measured_at": now} for workers in (0, 33, True, 2.0, "2")
+    ] + [
+        {"workers": 2, "measured_at": measured_at}
+        for measured_at in (now - 7201, now + 1, str(now), True, float("nan"), float("inf"))
+    ] + [
+        [], {"workers": 2},
+        {"workers": 2, "measured_at": now, "status": "tentative"},
+        {"workers": 2, "measured_at": now, "status": "inconclusive"},
+    ]
+    for data in invalid:
+        path.write_text(json.dumps(data))
+        assert gridsat.read_worker_target(path) is None, data
+    path.write_text('{"workers":')
+    assert gridsat.read_worker_target(path) is None
 
 
 def test_claim_hour_hands_each_name_once(tmp_path, gridsat):
     directory = tmp_path / "claims"
     names = ["hour-a.nc", "hour-b.nc"]
     gridsat.prepare_claims(str(directory), names)
+    assert gridsat.unclaimed_hours(str(directory), len(names)) == 2
     assert gridsat.claim_hour(str(directory), names) == "hour-a.nc"
     assert gridsat.claim_hour(str(directory), names) == "hour-b.nc"
     assert gridsat.claim_hour(str(directory), names) is None
+    assert gridsat.unclaimed_hours(str(directory), len(names)) == 0
 
 
 _CLAIM_CHILD = textwrap.dedent(
@@ -754,8 +860,46 @@ def _forbid_popen(gridsat, monkeypatch):
     monkeypatch.setattr(gridsat.subprocess, "Popen", fail)
 
 
+def test_bad_tracks_discard_index_before_starting_workers(tmp_path, gridsat, monkeypatch):
+    storms_path, out, source, _manifest_hours = _two_complete_hours(tmp_path)
+    with gzip.open(storms_path, "at") as fp:
+        fp.write("extra data")
+    monkeypatch.setattr(gridsat.tempfile, "tempdir", str(tmp_path))
+    _forbid_popen(gridsat, monkeypatch)
+
+    with pytest.raises(ValueError, match="extra data after storm track JSON"):
+        gridsat.main([
+            "--dates", "1992-09-25", "--out", str(out), "--storms", str(storms_path),
+            "--source-dir", str(source), "--workers", "2",
+        ])
+
+    assert not list(tmp_path.glob("gridsat-claim-*"))
+
+
+def test_large_malformed_track_member_stops_at_decode_limit(gridsat):
+    from io import StringIO
+
+    text = StringIO('{"A": {!' + ' ' * (gridsat.MAX_STORM_JSON_CHARS + 1024))
+    with pytest.raises(ValueError, match="exceeds the decode limit"):
+        list(gridsat._iter_storms(text))
+    assert text.tell() < len(text.getvalue())
+
+
+def test_invalid_year_is_rejected_before_processing(tmp_path, gridsat, monkeypatch):
+    storms = tmp_path / "storms.json.gz"
+    _write_storms(storms, {"A": {"track_points": [
+        {"date_time": "1992-09-25 00:00:00", "latitude": 1, "longitude": 2},
+        {"date_time": "xxxx-09-25 03:00:00", "latitude": 1, "longitude": 2},
+    ]}})
+    monkeypatch.setattr(gridsat, "process_hour", lambda *_: pytest.fail("processed an hour"))
+    with pytest.raises(ValueError, match="xxxx"):
+        gridsat.main(["--from-date", "1992-09-25", "--out", str(tmp_path / "out"),
+                      "--storms", str(storms), "--workers", "1"])
+
+
 def test_one_worker_does_not_start_a_process(tmp_path, gridsat, monkeypatch):
     storms_path, out, source, manifest_hours = _two_complete_hours(tmp_path)
+    monkeypatch.setattr(gridsat.tempfile, "tempdir", str(tmp_path))
     _forbid_popen(gridsat, monkeypatch)
     uploaded = []
 
@@ -778,6 +922,7 @@ def test_one_worker_does_not_start_a_process(tmp_path, gridsat, monkeypatch):
         assert body["hours"][name]["status"] == "uploaded"
         assert body["hours"][name]["frames"] == record["frames"]
         assert not (out / record["frames"][0]).exists()
+    assert not list(tmp_path.glob("gridsat-claim-*"))
 
 
 def test_one_hour_stays_in_this_process(tmp_path, gridsat, monkeypatch):
@@ -830,6 +975,7 @@ def test_two_workers_keep_both_hour_records(tmp_path):
         capture_output=True,
         text=True,
         timeout=60,
+        env={**os.environ, "TMPDIR": str(tmp_path)},
     )
     log = tmp_path / "workers.log"
     log.write_text(proc.stdout + "\n" + proc.stderr)
@@ -842,11 +988,181 @@ def test_two_workers_keep_both_hour_records(tmp_path):
     assert sorted(claimed) == sorted(manifest_hours)
     assert len(claimed) == len(set(claimed))
     assert "open " not in proc.stdout
+    assert not list(tmp_path.glob("gridsat-claim-*"))
     body = json.loads((out / "manifest.json").read_text())
     assert set(body["hours"]) == set(manifest_hours)
     for name, record in manifest_hours.items():
         assert body["hours"][name] == record
         assert (out / record["frames"][0]).is_file()
+
+
+@pytest.fixture
+def supervised_catalog(tmp_path):
+    """Run the real supervisor and claim loop with controllable local hours."""
+    driver = tmp_path / "driver.py"
+    driver.write_text(textwrap.dedent(f"""
+        import os, sys, time
+        from pathlib import Path
+        sys.path.insert(0, {str(SCRIPT.parent)!r})
+        import buildGridsatWindow as mod
+
+        work = Path(__file__).parent
+        pid = os.getpid()
+
+        def process_hour(name, fixes, _out, _source_dir, manifest_path, _recheck_absent):
+            hour = name.split(".")[4]
+            assert fixes == [{{
+                "sid": "1992269S05087", "track_time": f"1992-09-25 {{hour}}:00:00",
+                "lat": -5.0, "lon": 88.0, "name": name, "year": 1992,
+            }}]
+            (work / f"started-{{pid}}-{{name}}").touch()
+            deadline = time.monotonic() + 20
+            while not (work / "release-all").exists() and not (work / f"release-{{pid}}").exists():
+                if (work / f"fail-{{pid}}").exists():
+                    raise SystemExit(23)
+                if time.monotonic() >= deadline:
+                    raise SystemExit("test hour timed out")
+                time.sleep(0.01)
+            mod.write_hour_record(manifest_path, name, {{"status": "empty"}})
+            (work / f"done-{{pid}}-{{name}}").touch()
+
+        def worker_argv(args, claim_dir):
+            argv = original_argv(args, claim_dir)
+            argv[1] = __file__
+            argv[argv.index("--storms") + 1] = str(work / "missing-worker-input.json.gz")
+            return argv
+
+        mod.process_hour = process_hour
+        mod.WORKER_POLL_INTERVAL = 0.02
+        original_argv = mod._worker_argv
+        mod._worker_argv = worker_argv
+        mod.main()
+    """))
+    storms_path = tmp_path / "storms.json.gz"
+    hours = range(0, 24, 3)
+    _write_storms(storms_path, {"1992269S05087": {"track_points": [
+        {"date_time": f"1992-09-25 {hour:02d}:00:00", "latitude": -5, "longitude": 88}
+        for hour in hours
+    ]}})
+    names = [f"GRIDSAT-B1.1992.09.25.{hour:02d}.v02r01.nc" for hour in hours]
+    target = tmp_path / "target.json"
+    proc = subprocess.Popen(
+        [sys.executable, str(driver), "--dates", "1992-09-25", "--workers", "1",
+         "--worker-target-file", str(target), "--storms", str(storms_path),
+         "--out", str(tmp_path / "out"), "--source-dir", str(tmp_path / "no-downloads")],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, "TMPDIR": str(tmp_path)},
+    )
+    try:
+        yield proc, target, names
+    finally:
+        if proc.poll() is None:
+            (tmp_path / "release-all").touch()
+            try:
+                proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate(timeout=5)
+
+
+def _wait_for_paths(proc, directory, pattern, count):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        paths = list(directory.glob(pattern))
+        if len(paths) == count:
+            return paths
+        assert proc.poll() is None, f"catalog exited waiting for {pattern}"
+        time.sleep(0.01)
+    pytest.fail(f"expected {count} paths matching {pattern}, saw {paths}")
+
+
+def _publish_worker_target(path, workers):
+    tmp = path.with_suffix(".part")
+    tmp.write_text(json.dumps({"workers": workers, "measured_at": time.time()}))
+    tmp.replace(path)
+
+
+def test_adaptive_workers_grow_and_drain_without_losing_hours(tmp_path, supervised_catalog):
+    proc, target, names = supervised_catalog
+    first, = _wait_for_paths(proc, tmp_path, "started-*", 1)
+    first_pid = first.name.split("-", 2)[1]
+    _publish_worker_target(target, 3)
+    started = _wait_for_paths(proc, tmp_path, "started-*", 3)
+    pids = {path.name.split("-", 2)[1] for path in started}
+    assert len(pids) == 3
+
+    _publish_worker_target(target, 1)
+    retired = _wait_for_paths(proc, tmp_path, "gridsat-claim-*/retire-*", 2)
+    assert {path.name.split("-")[1] for path in retired} == pids - {first_pid}
+    for pid in pids - {first_pid}:
+        (tmp_path / f"release-{pid}").touch()
+    _wait_for_paths(proc, tmp_path, "done-*", 2)
+    _wait_for_paths(proc, tmp_path, "gridsat-claim-*/retire-*", 0)
+    assert set(tmp_path.glob("started-*")) == set(started)
+
+    (tmp_path / "release-all").touch()
+    stdout, stderr = proc.communicate(timeout=10)
+    assert proc.returncode == 0, stderr
+    assert [line for line in stdout.splitlines() if line.startswith("worker target ")] == [
+        "worker target 1 -> 3", "worker target 3 -> 1",
+    ]
+    claimed = [line.split()[-1] for line in stdout.splitlines() if line.startswith("claim ")]
+    assert sorted(claimed) == names
+    done = list(tmp_path.glob("done-*"))
+    assert sorted(path.name.split("-", 2)[-1] for path in done) == names
+    assert len(list(tmp_path.glob(f"done-{first_pid}-*"))) == len(names) - 2
+    assert not list(tmp_path.glob("gridsat-claim-*"))
+
+
+def test_supervisor_replaces_later_failed_worker_while_first_is_busy(tmp_path, supervised_catalog):
+    proc, target, names = supervised_catalog
+    first, = _wait_for_paths(proc, tmp_path, "started-*", 1)
+    _publish_worker_target(target, 2)
+    second, = set(_wait_for_paths(proc, tmp_path, "started-*", 2)) - {first}
+    failed_pid, failed_name = second.name.split("-", 2)[1:]
+    (tmp_path / f"fail-{failed_pid}").touch()
+    _wait_for_paths(proc, tmp_path, "started-*", 3)
+    assert not list(tmp_path.glob("done-*"))
+
+    (tmp_path / "release-all").touch()
+    stdout, stderr = proc.communicate(timeout=10)
+    assert proc.returncode == 1, stderr
+    assert "catalog incomplete: 1 selected hours unfinished" in stderr
+    assert "replace worker exit 23 (1)" in stdout
+    claimed = [line.split()[-1] for line in stdout.splitlines() if line.startswith("claim ")]
+    assert sorted(claimed) == names
+    done = list(tmp_path.glob("done-*"))
+    assert {path.name.split("-", 2)[-1] for path in done} == set(names) - {failed_name}
+
+
+def test_worker_cleanup_shares_one_timeout(gridsat, monkeypatch, capsys):
+    waits = []
+
+    class StuckWorker:
+        def __init__(self, pid):
+            self.pid = pid
+            self.killed = False
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, timeout):
+            assert all(proc.killed for proc in procs)
+            waits.append(timeout)
+            raise subprocess.TimeoutExpired("worker", timeout)
+
+    limit = gridsat.WORKER_CLEANUP_TIMEOUT
+    clock = iter((0, 0, limit))
+    procs = [StuckWorker(1), StuckWorker(2)]
+    monkeypatch.setattr(gridsat.time, "monotonic", lambda: next(clock))
+    gridsat._stop_workers(procs)
+    assert waits == [limit, 0]
+    assert capsys.readouterr().err.splitlines() == [
+        "worker 1 did not exit after kill", "worker 2 did not exit after kill",
+    ]
 
 
 def test_date_line_join_and_fill(tmp_path):

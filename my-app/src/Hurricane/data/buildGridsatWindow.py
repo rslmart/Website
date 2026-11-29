@@ -19,12 +19,30 @@ That prefix is not hurricane-ir/ and not public/hurricane/gridsat/. The
 default --out is public/hurricane/gridsat/; do not use it for this catalog.
 Sandy, Matthew, Hugo, and Melissa keep the frames already committed there.
 
---workers is 1 through 8 and defaults to 1. Later slices use 4 to 8
-processes. Each process claims a different hour. One process does the hour
-itself when --workers is 1 or only one hour remains. Do not download
-2023-10-20 or 1992-09-25 again. Those 16 hours are complete in
-/tmp/makoa-gridsat-slice1 (crops on disk, no NetCDF). A later run uploads
-them and does not download those files.
+--workers is 1 through 32 and defaults to 1. A download test on
+2016-09-01 and 2017-09-01 (2026-11-20) moved about 29 Mb/s at 8, 36 Mb/s
+at 12, and 35 Mb/s at 16, all HTTP 200. The default is 1; the production
+catalog run used 16. Each process claims a different hour. A download
+error is retried by curl (4 retries) and does not stop the other workers;
+put retries apply to clock-skew and throttling errors. The parent indexes
+track fixes once in the temporary claim directory, and each worker reads
+only the fixes for its claimed hour. In fixed mode the parent does the work
+when --workers is 1 or there is only one hour. With --worker-target-file,
+publish a recommendation only after a conclusive benchmark, by atomically
+replacing the file with {"workers": 12, "measured_at": 1795392000}. The
+timestamp is Unix UTC seconds and must be at most two hours old. --workers
+sets the initial target. Missing or invalid recommendations leave the
+current target in place.
+
+--rebuild-manifest rebuilds manifest records from published S3 objects and
+exits. Hours already recorded are kept. A rebuilt hour is 'uploaded' when
+every one of its croppable fixes (|latitude| <= 70) has a published object;
+'empty' when every fix is beyond 70 degrees. Anything else is left
+unrecorded so the catalog processes it again. Repeated storm ids follow
+the normal track-index policy (a later member replaces the earlier one), so
+a rebuilt hour expects only the later member's frames. Non-finite
+coordinates are not classified as uploaded or empty; that hour is left
+unrecorded. Duplicate frame paths are removed.
 
     uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib \
         python buildGridsatWindow.py \
@@ -39,10 +57,14 @@ import json
 import math
 import os
 import re
-import shutil
+import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import closing
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "..", "..", "..", "public", "hurricane", "gridsat")
@@ -73,6 +95,8 @@ NLON = 5143
 R_M = 6378137.0
 
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}$")
+JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
+TRACK_INDEX = "tracks.sqlite3"
 VERSION = "v02r01"
 
 S3_BUCKET = "makoa.link"
@@ -80,6 +104,10 @@ S3_PREFIX = "hurricane-gridsat"
 S3_PROFILE = "makoa"
 JPEG_CONTENT_TYPE = "image/jpeg"
 JPEG_CACHE_CONTROL = "public, max-age=31536000, immutable"
+MAX_WORKERS = 32
+WORKER_TARGET_TTL = 2 * 60 * 60
+WORKER_POLL_INTERVAL = 1.0
+WORKER_CLEANUP_TIMEOUT = 5.0
 
 
 class NotFound(Exception):
@@ -164,7 +192,7 @@ def catalog_bounds(lat, lon):
 
 def _curl_cmd(url, dest):
     return [
-        "curl", "-fsSL", "--retry", "4", "--retry-delay", "2",
+        "curl", "-fsSL", "--retry", "4", "--retry-all-errors", "--retry-delay", "2",
         "--retry-connrefused", "--max-time", "600",
         "-A", "gridsat-window/1.0",
         "-w", "%{http_code}",
@@ -232,43 +260,164 @@ def _check_day(text):
     return text
 
 
-def load_hours(storms_path, dates, start, end):
-    """Exact 3-hour fixes grouped by GridSat file name.
+MAX_STORM_JSON_CHARS = 8 * 1024 * 1024
 
-    Two fixes for one storm in one hour share a single JPEG. Longitude is
-    left as stored; the crop wraps it.
+
+def _iter_storms(fp):
+    """Decode the members of the top-level JSON object one storm at a time."""
+    decoder = json.JSONDecoder()
+    chunk_size = 64 * 1024
+    buf, pos = "", 0
+
+    def peek():
+        nonlocal buf, pos
+        while True:
+            pos = JSON_WHITESPACE.match(buf, pos).end()
+            if pos < len(buf):
+                return buf[pos]
+            buf, pos = fp.read(chunk_size), 0
+            if not buf:
+                return ""
+
+    def consume(token):
+        nonlocal pos
+        if peek() != token:
+            raise ValueError(f"expected {token!r} in storm track JSON")
+        pos += 1
+
+    def decode():
+        nonlocal buf, pos
+        read_size = chunk_size
+        while True:
+            try:
+                value, pos = decoder.raw_decode(buf, pos)
+                return value
+            except json.JSONDecodeError as error:
+                remaining = MAX_STORM_JSON_CHARS - (len(buf) - pos)
+                if remaining <= 0:
+                    raise ValueError("storm track JSON member exceeds the decode limit") from error
+                more = fp.read(min(read_size, remaining))
+                if not more:
+                    raise
+                buf, pos = buf[pos:] + more, 0
+                read_size *= 2
+
+    consume("{")
+    if peek() != "}":
+        while True:
+            if peek() != '"':
+                raise ValueError("expected a storm ID in storm track JSON")
+            sid = decode()
+            consume(":")
+            if peek() != "{":
+                raise ValueError("expected a storm object in storm track JSON")
+            yield sid, decode()
+            if peek() == "}":
+                break
+            consume(",")
+    consume("}")
+    if peek():
+        raise ValueError("extra data after storm track JSON")
+
+
+def _selected_fixes(sid, storm, dates, start, end):
+    """Keep the first exact fix per storm per hour. Leave longitude as stored."""
+    seen = set()
+    for point in storm["track_points"]:
+        when = point["date_time"]
+        if not is_gridsat_hour(when):
+            continue
+        day = when[:10]
+        if dates is not None and day not in dates:
+            continue
+        if start and day < start:
+            continue
+        if end and day > end:
+            continue
+        name = hour_name(when)
+        if name in seen:
+            continue
+        seen.add(name)
+        fix = (when, float(point["latitude"]), float(point["longitude"]), int(when[:4]))
+        yield name, sid, json.dumps(fix, separators=(",", ":"))
+
+
+def _collect_hours(storms_path, dates, start, end):
+    """Select hours with the same duplicate-SID policy as the track index.
+
+    A repeated storm id replaces the earlier member, as in json.load. Returns
+    a mapping of hour name to its selected fixes. Invalid members raise the
+    same way build_track_index does.
     """
-    with gzip.open(storms_path, "rt") as fp:
-        storms = json.load(fp)
     hours = {}
-    for sid, storm in storms.items():
-        seen = set()
-        for point in storm["track_points"]:
-            when = point["date_time"]
-            if not is_gridsat_hour(when):
-                continue
-            day = when[:10]
-            if dates is not None and day not in dates:
-                continue
-            if start and day < start:
-                continue
-            if end and day > end:
-                continue
-            name = hour_name(when)
-            if (name, sid) in seen:
-                continue
-            seen.add((name, sid))
-            hours.setdefault(name, []).append({
-                "sid": sid,
-                "track_time": when,
-                "lat": float(point["latitude"]),
-                "lon": float(point["longitude"]),
-                "name": name,
-                "year": int(when[0:4]),
-            })
-    for fixes in hours.values():
-        fixes.sort(key=lambda fix: fix["sid"])
+    seen_storms = set()
+    invalid_storms = {}
+    with gzip.open(storms_path, "rt") as fp:
+        for sid, storm in _iter_storms(fp):
+            if sid in seen_storms:
+                # As with json.load, a repeated object member replaces the earlier storm.
+                for name in list(hours):
+                    hours[name] = [fix for fix in hours[name] if fix["sid"] != sid]
+                    if not hours[name]:
+                        del hours[name]
+            seen_storms.add(sid)
+            invalid_storms.pop(sid, None)
+            try:
+                for name, _sid, fix_json in _selected_fixes(sid, storm, dates, start, end):
+                    when, lat, lon, year = json.loads(fix_json)
+                    fix = {
+                        "sid": sid, "track_time": when, "lat": lat, "lon": lon,
+                        "name": name, "year": year,
+                    }
+                    hours.setdefault(name, []).append(fix)
+            except (KeyError, TypeError, ValueError, OverflowError) as error:
+                # A later member can replace an invalid earlier one. Keep
+                # the error without retaining its traceback or storm data.
+                invalid_storms[sid] = (type(error), error.args)
+    if invalid_storms:
+        error_type, args = next(iter(invalid_storms.values()))
+        raise error_type(*args)
     return hours
+
+
+def build_track_index(directory, storms_path, dates, start, end):
+    """Populate the private launch index before any worker can open it."""
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, TRACK_INDEX)
+    hours = _collect_hours(storms_path, dates, start, end)
+    with closing(sqlite3.connect(path)) as db:
+        with db:
+            db.execute("""
+                CREATE TABLE fixes (
+                    name TEXT, sid TEXT, fix TEXT NOT NULL, PRIMARY KEY (name, sid)
+                ) WITHOUT ROWID
+            """)
+            for name in sorted(hours):
+                for fix in hours[name]:
+                    db.execute(
+                        "INSERT INTO fixes VALUES (?, ?, ?)",
+                        (name, fix["sid"], json.dumps(
+                            (fix["track_time"], fix["lat"], fix["lon"], fix["year"]),
+                            separators=(",", ":"),
+                        )),
+                    )
+        return [name for (name,) in db.execute("SELECT DISTINCT name FROM fixes ORDER BY name")]
+
+
+def open_track_index(directory):
+    path = Path(directory, TRACK_INDEX).absolute()
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+
+
+def read_hour_fixes(db, name):
+    fixes = []
+    for sid, fix in db.execute("SELECT sid, fix FROM fixes WHERE name = ? ORDER BY sid", (name,)):
+        when, lat, lon, year = json.loads(fix)
+        fixes.append({
+            "sid": sid, "track_time": when, "lat": lat, "lon": lon,
+            "name": name, "year": year,
+        })
+    return fixes
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -358,14 +507,23 @@ def read_claim_names(directory):
     return names
 
 
-def claim_hour(directory, names):
-    """Take the next hour, or None when every hour has been taken.
+def unclaimed_hours(directory, total):
+    """Read the cursor without rereading the list of hour names."""
+    with open(os.path.join(directory, "next")) as fp:
+        index = int(fp.read().strip() or "0")
+    return total - index
+
+
+def claim_hour(directory, names, retire_path=None):
+    """Take the next hour, or None when retiring or out of work.
 
     The index advances under the lock. Two processes cannot leave with the
     same hour.
     """
     next_path = os.path.join(directory, "next")
     with _Lock(os.path.join(directory, "lock")):
+        if retire_path and os.path.exists(retire_path):
+            return None
         with open(next_path) as fp:
             index = int(fp.read().strip() or "0")
         if index >= len(names):
@@ -402,17 +560,37 @@ def make_s3_client():
     return boto3.session.Session(profile_name=S3_PROFILE).client("s3")
 
 
+_PUT_RETRY = {
+    "RequestTimeTooSkewed", "RequestTimeout", "SlowDown",
+    "InternalError", "ServiceUnavailable",
+}
+
+
 def put_jpeg(client, path, rel):
-    """One object at hurricane-gridsat/{sid}/{YYYYMMDDHHMM}.jpg."""
-    with open(path, "rb") as fp:
-        body = fp.read()
-    client.put_object(
-        Bucket=S3_BUCKET,
-        Key=f"{S3_PREFIX}/{rel}",
-        Body=body,
-        ContentType=JPEG_CONTENT_TYPE,
-        CacheControl=JPEG_CACHE_CONTROL,
-    )
+    """One object at hurricane-gridsat/{sid}/{YYYYMMDDHHMM}.jpg.
+
+    A clock-skew or throttled put is tried again. AccessDenied is not.
+    """
+    delay = 2
+    for attempt in range(1, 6):
+        with open(path, "rb") as fp:
+            body = fp.read()
+        try:
+            client.put_object(
+                Bucket=S3_BUCKET,
+                Key=f"{S3_PREFIX}/{rel}",
+                Body=body,
+                ContentType=JPEG_CONTENT_TYPE,
+                CacheControl=JPEG_CACHE_CONTROL,
+            )
+            return
+        except Exception as exc:
+            code = ((getattr(exc, "response", None) or {}).get("Error") or {}).get("Code", "")
+            if code not in _PUT_RETRY or attempt == 5:
+                raise
+            print(f"put retry {rel} {code} attempt {attempt}", flush=True)
+            time.sleep(delay)
+            delay = min(delay * 2, 30)
 
 
 def upload_hour(out, frames):
@@ -751,6 +929,26 @@ def process_hour(name, fixes, out, source_dir, manifest_path, recheck_absent):
     return "empty"
 
 
+def read_worker_target(path):
+    """Read a fresh recommendation from the benchmark publisher."""
+    try:
+        with open(path, encoding="utf-8") as fp:
+            data = json.load(fp)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.keys() != {"workers", "measured_at"}:
+        return None
+    workers = data["workers"]
+    measured_at = data["measured_at"]
+    now = time.time()
+    if (
+        type(workers) is int and 1 <= workers <= MAX_WORKERS
+        and type(measured_at) in (int, float) and now - WORKER_TARGET_TTL <= measured_at <= now
+    ):
+        return workers
+    return None
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", help="Directory of NetCDF files. Skips the download.")
@@ -768,13 +966,22 @@ def parse_args(argv=None):
         "--workers",
         type=int,
         default=1,
-        help="Processes that claim hours, from 1 to 8. Default 1.",
+        help=f"Processes that claim hours, from 1 to {MAX_WORKERS}. Default 1.",
     )
+    parser.add_argument(
+        "--worker-target-file",
+        help="Opt in to worker adjustments from a fresh benchmark recommendation JSON file.",
+    )
+    parser.add_argument("--rebuild-manifest", action="store_true",
+                        help="Rebuild manifest records from published S3 objects and exit. "
+                             "Hours already recorded are kept. Rebuilt 'uploaded' hours list "
+                             "their expected frames; every other hour is left unrecorded so "
+                             "the catalog processes it again.")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--claim", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    if args.workers < 1 or args.workers > 8:
-        raise SystemExit("--workers must be from 1 to 8")
+    if not 1 <= args.workers <= MAX_WORKERS:
+        raise SystemExit(f"--workers must be from 1 to {MAX_WORKERS}")
     if args.worker and not args.claim:
         raise SystemExit("--worker requires --claim")
     dates = None
@@ -812,31 +1019,88 @@ def _worker_argv(args, claim_dir):
     return argv
 
 
-def _start_workers(args, names):
-    """Hand the hours to N processes. This process does not take an hour.
+def _retire_path(claim_dir, pid):
+    return os.path.join(claim_dir, f"retire-{pid}")
 
-    Each child downloads one hour, crops it, uploads it, and only then
-    deletes that NetCDF and those crops.
-    """
-    claim_dir = tempfile.mkdtemp(prefix="gridsat-claim-")
-    procs = []
+
+def _stop_workers(procs):
+    for proc in procs:
+        if proc.poll() is None:
+            if isinstance(proc, subprocess.Popen):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+            else:
+                proc.kill()
+    deadline = time.monotonic() + WORKER_CLEANUP_TIMEOUT
+    for proc in procs:
+        try:
+            proc.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            print(f"worker {proc.pid} did not exit after kill", file=sys.stderr, flush=True)
+
+
+def _start_workers(args, names, claim_dir):
+    """Supervise children until the claim list is drained and they exit."""
+    procs = {}  # Process -> retirement requested
     try:
         prepare_claims(claim_dir, names)
         command = _worker_argv(args, claim_dir)
-        for _ in range(min(args.workers, len(names))):
-            procs.append(subprocess.Popen(command))
+        target = args.workers
         failed = False
-        for proc in procs:
-            if proc.wait() != 0:
-                failed = True
+        replacements = 0
+        replacement_limit = 0
+        while True:
+            if args.worker_target_file:
+                new_target = read_worker_target(args.worker_target_file)
+                if new_target is not None and new_target != target:
+                    print(f"worker target {target} -> {new_target}", flush=True)
+                    target = new_target
+            limit = min(target, len(names))
+            replacement_limit = max(replacement_limit, limit * 3)
+
+            errors = []
+            for proc, retiring in list(procs.items()):
+                code = proc.poll()
+                if code is None:
+                    continue
+                del procs[proc]
+                if retiring:
+                    os.unlink(_retire_path(claim_dir, proc.pid))
+                if code != 0:
+                    errors.append(code)
+
+            pending = unclaimed_hours(claim_dir, len(names))
+            for code in errors:
+                if pending and replacements < replacement_limit:
+                    replacements += 1
+                    print(f"replace worker exit {code} ({replacements})", flush=True)
+                else:
+                    failed = True
+
+            if pending and not failed:
+                active = [proc for proc, retiring in procs.items() if not retiring]
+                if len(active) > limit:
+                    # Order retirement and the next claim under the same lock.
+                    with _Lock(os.path.join(claim_dir, "lock")):
+                        for proc in active[limit:]:
+                            open(_retire_path(claim_dir, proc.pid), "w").close()
+                            procs[proc] = True
+                # Retiring workers still occupy slots until they exit.
+                for _ in range(min(limit - len(procs), pending)):
+                    procs[subprocess.Popen(command, start_new_session=True)] = False
+
+            if not procs:
+                break
+            time.sleep(WORKER_POLL_INTERVAL)
         if failed:
             raise SystemExit("a gridsat worker failed")
     finally:
-        for proc in procs:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-        shutil.rmtree(claim_dir, ignore_errors=True)
+        _stop_workers(procs)
 
 
 def _print_summary(names, manifest_path):
@@ -858,42 +1122,128 @@ def _print_summary(names, manifest_path):
         flush=True,
     )
     print(f"wrote {manifest_path}", flush=True)
+    incomplete = len(names) - sum(counts[status] for status in ("uploaded", "empty", "absent"))
+    if incomplete:
+        raise SystemExit(f"catalog incomplete: {incomplete} selected hours unfinished")
 
 
-def _serve_claims(args, hours, manifest_path):
+def _serve_claims(args, db, manifest_path):
     """Claim hours until the list is exhausted. One NetCDF at a time."""
     names = read_claim_names(args.claim)
+    retire_path = _retire_path(args.claim, os.getpid())
     while True:
-        name = claim_hour(args.claim, names)
+        name = claim_hour(args.claim, names, retire_path)
         if name is None:
             return
-        fixes = hours.get(name)
-        if fixes is None:
+        fixes = read_hour_fixes(db, name)
+        if not fixes:
             raise SystemExit(f"claimed hour is not in this selection: {name}")
         print(f"claim {os.getpid()} {name}", flush=True)
-        process_hour(
-            name, fixes, args.out, args.source_dir, manifest_path, args.recheck_absent
-        )
+        for attempt in range(1, 4):
+            try:
+                process_hour(
+                    name, fixes, args.out, args.source_dir, manifest_path, args.recheck_absent
+                )
+                break
+            except (SystemExit, KeyboardInterrupt):
+                raise
+            except Exception as exc:
+                print(f"hour failed {name} attempt {attempt} {exc}", flush=True)
+                if attempt == 3:
+                    print(f"hour left {name}", flush=True)
+                else:
+                    time.sleep(5 * attempt)
+
+
+def rebuild_manifest(args):
+    """Rebuild manifest records from what is already published.
+
+    A reboot can wipe the scratch directory while the uploaded JPEGs stay
+    durable in the bucket. An hour is 'uploaded' again when every one of its
+    croppable fixes has a published object; 'empty' when every fix is beyond
+    70 degrees, which needs no download to know. Anything else is left
+    unrecorded so the catalog processes it again; re-processing an already
+    published hour only rewrites identical objects. Records already in the
+    manifest are kept as they are.
+
+    Repeated storm ids follow the normal track-index policy: a later member
+    replaces the earlier one, so a rebuilt hour expects only the later
+    member's frames. A non-finite coordinate is not classified as either
+    uploaded or empty; that hour is left unrecorded. Duplicate frame paths
+    are removed.
+    """
+    manifest_path = os.path.join(args.out, "manifest.json")
+    existing = load_manifest(manifest_path)
+    client = make_s3_client()
+    published = set()
+    paginator = client.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=S3_BUCKET, Prefix=f"{S3_PREFIX}/"):
+        for obj in page.get("Contents", []):
+            published.add(obj["Key"][len(S3_PREFIX) + 1:])
+    print(f"listed {len(published)} published frames", flush=True)
+    hours = _collect_hours(args.storms, args.dates, args.from_date, args.to_date)
+    counts = {"uploaded": 0, "empty": 0, "unrecorded": 0, "kept": 0}
+    for name, fixes in hours.items():
+        if name in existing:
+            counts["kept"] += 1
+            continue
+        if any(
+            not math.isfinite(fix["lat"]) or not math.isfinite(fix["lon"])
+            for fix in fixes
+        ):
+            counts["unrecorded"] += 1
+            continue
+        croppable = [fix for fix in fixes if abs(fix["lat"]) <= 70.0]
+        if not croppable:
+            write_hour_record(manifest_path, name, {"status": "empty", "frames": []})
+            counts["empty"] += 1
+            continue
+        frames = []
+        seen_frames = set()
+        for fix in croppable:
+            rel = f"{fix['sid']}/{stamp_of(fix['track_time'])}.jpg"
+            if rel not in seen_frames:
+                seen_frames.add(rel)
+                frames.append(rel)
+        if all(rel in published for rel in frames):
+            write_hour_record(
+                manifest_path, name,
+                {"status": "uploaded", "source": "rebuilt", "frames": frames},
+            )
+            counts["uploaded"] += 1
+        else:
+            counts["unrecorded"] += 1
+    print(
+        f"rebuilt uploaded={counts['uploaded']} empty={counts['empty']} "
+        f"unrecorded={counts['unrecorded']} kept={counts['kept']}",
+        flush=True,
+    )
+    print(f"wrote {manifest_path}", flush=True)
 
 
 def main(argv=None):
     args = parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
-    hours = load_hours(args.storms, args.dates, args.from_date, args.to_date)
     manifest_path = os.path.join(args.out, "manifest.json")
-    if args.worker:
-        _serve_claims(args, hours, manifest_path)
+    if args.rebuild_manifest:
+        rebuild_manifest(args)
         return
-    names = sorted(hours)
-    # One process remains the path for a single hour, and for --workers 1.
-    if args.workers == 1 or len(names) <= 1:
-        for name in names:
-            process_hour(
-                name, hours[name], args.out, args.source_dir,
-                manifest_path, args.recheck_absent,
-            )
-    else:
-        _start_workers(args, names)
+    if args.worker:
+        with closing(open_track_index(args.claim)) as db:
+            _serve_claims(args, db, manifest_path)
+        return
+
+    with tempfile.TemporaryDirectory(prefix="gridsat-claim-") as claim_dir:
+        names = build_track_index(claim_dir, args.storms, args.dates, args.from_date, args.to_date)
+        if names and (args.worker_target_file or (args.workers > 1 and len(names) > 1)):
+            _start_workers(args, names, claim_dir)
+        elif names:
+            with closing(open_track_index(claim_dir)) as db:
+                for name in names:
+                    process_hour(
+                        name, read_hour_fixes(db, name), args.out, args.source_dir,
+                        manifest_path, args.recheck_absent,
+                    )
     _print_summary(names, manifest_path)
 
 
