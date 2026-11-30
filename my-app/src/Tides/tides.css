@@ -25,10 +25,12 @@
 .tides-panel {
     position: absolute;
     z-index: 2;
-    top: 1rem;
+    /* Dock below the fixed home button and theme menu, which own the
+       top-left corner (home-fab 16px + 40px, theme menu beside it). */
+    top: 4.25rem;
     left: 1rem;
     width: min(21rem, calc(100% - 2rem));
-    max-height: calc(100% - 2rem);
+    max-height: calc(100% - 5.25rem);
     overflow-y: auto;
     padding: 0.75rem 0.9rem;
     border-radius: var(--radius);
