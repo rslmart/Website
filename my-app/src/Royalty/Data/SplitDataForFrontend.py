@@ -30,6 +30,13 @@ import sqlite3
 
 from royaltree.store import STORE_NAME, atomic_write, fetch_window_from, now_iso
 
+import Edges
+
+# Shared helper aliases (kept for callers that import from this module).
+_has_qualifying_edge = Edges.has_qualifying_edge
+qualifying_qids = Edges.qualifying_qids
+orphan_qids = Edges.orphan_qids
+
 _STAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 # Passed by derive_outputs when it already asked the open store. A direct
 # split() looks the window up itself.
@@ -45,12 +52,15 @@ def _flatten(list_of_lists):
     return [item for sub in list_of_lists for item in sub]
 
 
-def _important_nodes(succession_list, data):
+def _important_nodes(succession_list, data, monarch_list=None):
     """Node subset the chart needs for one monarchy.
 
     Replicates ``extractImportantNodes`` in RoyalTreeUtils.js: every node in the
     succession list plus the father/mother of each such node that exists in the
-    dataset.
+    dataset. True orphans (people with no qualifying edge under ``Edges``) are
+    then dropped, and their QIDs pruned from ``succession_list`` (in place) and
+    ``monarch_list`` (in place when given); succession paths that become empty
+    are removed. Connected (including monarch-family) groups are kept.
     """
     flat = _flatten(succession_list)
     important = set(flat)
@@ -62,6 +72,24 @@ def _important_nodes(succession_list, data):
             important.add(person["father"])
         if "mother" in person:
             important.add(person["mother"])
+    # Only records that actually exist in the dataset can be shipped.
+    important = {nid for nid in important if nid in data}
+    people = {nid: data[nid] for nid in important}
+
+    orphans = Edges.orphan_qids(people)
+    important -= orphans
+
+    # Prune orphan QIDs from the succession paths (in place); drop empty paths.
+    pruned_paths = []
+    for path in succession_list:
+        new_path = [qid for qid in path if qid not in orphans]
+        if new_path:
+            pruned_paths.append(new_path)
+    succession_list[:] = pruned_paths
+
+    if monarch_list is not None:
+        monarch_list[:] = [qid for qid in monarch_list if qid not in orphans]
+
     # Sorted so the payload bytes don't depend on set (hash-seed) order.
     return {node_id: data[node_id] for node_id in sorted(important) if node_id in data}
 
@@ -169,10 +197,11 @@ def split(source_window=_UNSET, generated_at=None):
     monarchies = sorted(family_trees.keys())
     for monarchy in monarchies:
         succession_list = family_trees.get(monarchy, [])
+        monarch_list = monarch_lists.get(monarchy, [])
         payload = {
             "successionList": succession_list,
-            "monarchList": monarch_lists.get(monarchy, []),
-            "nodes": _important_nodes(succession_list, data),
+            "monarchList": monarch_list,
+            "nodes": _important_nodes(succession_list, data, monarch_list),
         }
         extended_ids = extended_map.get(monarchy)
         if extended_ids:

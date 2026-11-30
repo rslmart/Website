@@ -30,6 +30,10 @@ from collections import Counter, defaultdict
 
 import Ranks
 import check_allowlist
+import Edges
+
+# Shared helper aliases.
+_has_qualifying_edge = Edges.has_qualifying_edge
 from check_allowlist import ALLOWLIST
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -559,6 +563,13 @@ def check_payload(rep, name, payload, kind):
         for qid in path:
             if qid not in nodes:
                 rep.add("succession-dangling", f"{name}:{qid}", name)
+    # Orphan invariant: every person in a monarchy's nodes must participate in
+    # at least one qualifying edge (father/mother both endpoints in nodes;
+    # spouse/sibling reciprocal). extendedNodes and house payloads are excluded.
+    if kind != "house" and isinstance(nodes, dict):
+        for qid in nodes:
+            if isinstance(nodes.get(qid), dict) and not Edges.has_qualifying_edge(qid, nodes):
+                rep.add("unconnected-node", f"{name}:{qid}", name)
     if kind == "house":
         members = payload.get("members", {})
         for qid, tier in members.items():

@@ -148,6 +148,14 @@ invariants:
   child (compared at the shared precision: `-00-00` means year only);
 - every `monarchList` and `successionList` ID is in `nodes`, and no succession
   path is empty;
+- every person in a monarchy's `nodes` (not `extendedNodes`, not house payloads)
+  participates in at least one qualifying edge under the shared helper in
+  [`Edges.py`](Edges.py): father/mother edges count only when both endpoints are
+  in `nodes`, spouse and sibling edges count only when reciprocal. True orphans
+  (none) are dropped by `_important_nodes` and their QIDs pruned from
+  `successionList` and `monarchList` (empty paths removed); connected monarch-
+  family groups, including those with no blood path to the main lineage, are kept.
+  Component analysis is audit-time only;
 - house members are in `nodes`, their ranks equal `Ranks.rank_tier`, and house
   monarchs are members;
 - `index.json` and `houses.json` match the files on disk, and a person's record
@@ -178,6 +186,15 @@ changes. Gzip headers, JSON key order and node order are ignored.
 
 Use both as evidence for a data change: run `check`, then `diff` against the
 commit before the change, and explain every change it reports.
+
+Rebuild and audit flow for the unconnected-node fix: rebuild payloads from the
+committed combined files with `python -m royaltree split` (or
+`build --all --offline`), run `python -m royaltree check`, and confirm zero
+`unconnected-node` violations and no `succession-dangling`, `monarch-missing`
+or `empty-succession-path` issues. Compare with `validate.py diff` against the
+pre-change payloads: only orphan-node removals and their derived-list/reference
+removals should appear. Published payloads are rebuilt and deployed separately
+after explicit approval; this slice does not rebuild them.
 
 Unit tests for these tools (tiny inline fixtures, no network):
 
@@ -308,6 +325,12 @@ into `my-app/public/royalty/`, plus `index.json` (monarchy names) and
 longer indexed, for example a house that fell under 20 members. The output is
 byte-deterministic (sorted nodes, gzip `mtime=0`) and every file is written
 atomically. The payload contract is described in [`../README.md`](../README.md).
+
+`_important_nodes` applies the shared edge rule from [`Edges.py`](Edges.py):
+succession members plus their father/mother, then true orphans (people with no
+qualifying edge) are dropped; their QIDs are pruned from `successionList` and
+`monarchList` and any resulting empty succession path is removed. Connected
+monarch-family groups stay intact whether or not they reach the main lineage.
 
 ## The entity store
 

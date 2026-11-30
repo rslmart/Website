@@ -317,6 +317,7 @@ def test_same_parent_prints_the_qid_and_fails(tmp_path, capsys, monkeypatch):
 def test_allowlisted_same_parent_is_still_flagged(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(validate, "ALLOWLIST", {
         "father-is-mother": {"reason": "wikidata", "subjects": {"Q3"}},
+        "unconnected-node": {"reason": "test", "subjects": {"T.json.gz:Q1", "T.json.gz:Q2", "T.json.gz:Q3"}},
     })
     public = tmp_path / "royalty"
     public.mkdir()
@@ -339,7 +340,8 @@ def test_allowlist_split():
     allow = {"self-parent": {"reason": "test", "subjects": {"Q3", "Q99"}}}
     failures, allowed, stale = validate.apply_allowlist(rep, allow)
     assert set(allowed) == {("self-parent", "Q3")}
-    assert set(failures) == {("self-parent", "Q2")}
+    assert set(failures) == {("self-parent", "Q2"),
+                            ("unconnected-node", "T.json.gz:Q1")}
     assert stale == [("self-parent", "Q99")]
 
 
