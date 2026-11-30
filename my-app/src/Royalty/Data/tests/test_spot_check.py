@@ -87,11 +87,18 @@ def _public(tmp_path):
     public = tmp_path / "royalty"
     public.mkdir()
     payload = {
-        "successionList": [["Q1"]],
-        "monarchList": ["Q1"],
-        "nodes": {"Q1": {"id": "Q1", "label": "A", "description": None,
-                         "date of birth": "+1000-01-01T00:00:00Z",
-                         "date of death": "+1050-01-01T00:00:00Z"}},
+        "successionList": [["Q1", "Q2"]],
+        "monarchList": ["Q1", "Q2"],
+        "nodes": {
+            "Q1": {"id": "Q1", "label": "A", "description": None,
+                   "date of birth": "+1000-01-01T00:00:00Z",
+                   "date of death": "+1050-01-01T00:00:00Z",
+                   "spouse": ["Q2"]},
+            "Q2": {"id": "Q2", "label": "B", "description": None,
+                   "date of birth": "+1002-01-01T00:00:00Z",
+                   "date of death": "+1052-01-01T00:00:00Z",
+                   "spouse": ["Q1"]},
+        },
     }
     SplitDataForFrontend._write_gz(str(public / "T.json.gz"), payload)
     (public / "index.json").write_text(json.dumps(["T"]))

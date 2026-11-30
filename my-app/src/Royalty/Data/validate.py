@@ -31,9 +31,6 @@ from collections import Counter, defaultdict
 import Ranks
 import check_allowlist
 import Edges
-
-# Shared helper aliases.
-_has_qualifying_edge = Edges.has_qualifying_edge
 from check_allowlist import ALLOWLIST
 
 HERE = os.path.dirname(os.path.abspath(__file__))

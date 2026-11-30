@@ -319,8 +319,8 @@ def test_split_writes_succession_parents_and_sorted_index(offline_dirs):
     assert "Q9" not in zeta["nodes"]
 
     mid = read_gz(public / "Mid.json.gz")
-    assert list(mid["nodes"]) == ["Q4"]
-    assert "extendedNodes" not in mid
+    assert list(mid["nodes"]) == []
+    assert mid["successionList"] == []
     assert not (public / "Nowhere.json.gz").exists()
 
 

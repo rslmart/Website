@@ -32,11 +32,6 @@ from royaltree.store import STORE_NAME, atomic_write, fetch_window_from, now_iso
 
 import Edges
 
-# Shared helper aliases (kept for callers that import from this module).
-_has_qualifying_edge = Edges.has_qualifying_edge
-qualifying_qids = Edges.qualifying_qids
-orphan_qids = Edges.orphan_qids
-
 _STAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 # Passed by derive_outputs when it already asked the open store. A direct
 # split() looks the window up itself.
@@ -60,7 +55,9 @@ def _important_nodes(succession_list, data, monarch_list=None):
     dataset. True orphans (people with no qualifying edge under ``Edges``) are
     then dropped, and their QIDs pruned from ``succession_list`` (in place) and
     ``monarch_list`` (in place when given); succession paths that become empty
-    are removed. Connected (including monarch-family) groups are kept.
+    by that pruning are removed, while paths that were already empty before
+    filtering are preserved. Connected (including monarch-family) groups are
+    kept.
     """
     flat = _flatten(succession_list)
     important = set(flat)
@@ -79,11 +76,13 @@ def _important_nodes(succession_list, data, monarch_list=None):
     orphans = Edges.orphan_qids(people)
     important -= orphans
 
-    # Prune orphan QIDs from the succession paths (in place); drop empty paths.
+    # Prune orphan QIDs from the succession paths (in place). Only paths that
+    # BECAME empty by orphan removal are dropped; paths that were already empty
+    # before filtering are preserved so the payload diff stays orphan-only.
     pruned_paths = []
     for path in succession_list:
         new_path = [qid for qid in path if qid not in orphans]
-        if new_path:
+        if new_path or not path:
             pruned_paths.append(new_path)
     succession_list[:] = pruned_paths
 

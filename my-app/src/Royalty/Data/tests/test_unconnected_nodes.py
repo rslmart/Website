@@ -72,12 +72,12 @@ def test_edge_helper_spouse_sibling_reciprocity():
 # -- filtering + pruning -------------------------------------------------------
 def test_orphan_filtering_drops_orphan_prunes_lists():
     data = {
-        "Qorphan": person("Qorphan"),                       # isolated succession member
-        "QLinked": person("QLinked", father="QParent"),
-        "QParent": person("QParent", child=["QLinked"]),
+        "Q100": person("Q100"),                      # isolated succession member
+        "Q200": person("Q200", father="Q300"),
+        "Q300": person("Q300", child=["Q200"]),
     }
-    succ = [["Qorphan"], ["Qorphan", "QLinked"]]
-    monarch = ["Qorphan", "QLinked", "QParent"]
+    succ = [["Q100"], ["Q100", "Q200"]]
+    monarch = ["Q100", "Q200", "Q300"]
 
     # Before filtering: validate check (nodes = all data) must flag the orphan.
     before_payload = {
@@ -90,46 +90,70 @@ def test_orphan_filtering_drops_orphan_prunes_lists():
     nodes = SplitDataForFrontend._important_nodes(succ, data, monarch)
 
     # Only the orphan is dropped.
-    assert "Qorphan" not in nodes
-    assert set(nodes) == {"QLinked", "QParent"}
-    # Pruned from succession list; empty path removed.
-    assert succ == [["QLinked"]]
+    assert "Q100" not in nodes
+    assert set(nodes) == {"Q200", "Q300"}
+    # Pruned from succession list; the path that became empty is removed.
+    assert succ == [["Q200"]]
     # Pruned from monarch list.
-    assert monarch == ["QLinked", "QParent"]
+    assert monarch == ["Q200", "Q300"]
 
-    # After filtering: validate check passes.
+    # After filtering: the complete validator rule set is empty.
     after_payload = {
         "successionList": succ,
         "monarchList": monarch,
         "nodes": nodes,
     }
-    assert "unconnected-node" not in rules({"T": after_payload})
+    assert rules(files(T=after_payload)) == set()
+
+
+def test_pre_existing_empty_succession_path_is_preserved():
+    # A succession path that was already empty before filtering is not the
+    # orphan fix's business: the payload diff must stay orphan-only.
+    data = {
+        "Q200": person("Q200", father="Q300"),
+        "Q300": person("Q300", child=["Q200"]),
+    }
+    succ = [[], ["Q200"]]
+    monarch = ["Q200", "Q300"]
+    nodes = SplitDataForFrontend._important_nodes(succ, data, monarch)
+    assert set(nodes) == {"Q200", "Q300"}
+    assert succ == [[], ["Q200"]]
 
 
 def test_keep_monarch_blob_non_singleton():
     # A disconnected two-person group connected by a reciprocal spouse link,
-    # shipped as succession members, must be retained (not dropped).
+    # shipped as succession members, must be retained (not dropped) alongside
+    # an unrelated linked main-lineage pair.
     data = {
         "QA": person("QA", spouse=["QB"]),
         "QB": person("QB", spouse=["QA"]),
+        "QM": person("QM", father="QP"),
+        "QP": person("QP", child=["QM"]),
     }
-    succ = [["QA"], ["QB"]]
-    monarch = ["QA", "QB"]
+    succ = [["QA"], ["QB"], ["QM"]]
+    monarch = ["QA", "QB", "QM", "QP"]
     nodes = SplitDataForFrontend._important_nodes(succ, data, monarch)
-    assert set(nodes) == {"QA", "QB"}
-    assert monarch == ["QA", "QB"]
+    assert set(nodes) == {"QA", "QB", "QM", "QP"}
+    assert monarch == ["QA", "QB", "QM", "QP"]
 
 
-def test_full_validator_no_dangling_or_empty():
-    # A clean payload with derived lists consistent with nodes.
+def test_full_validator_clean_after_filtering():
+    # Build a payload with one orphan and a linked family, run the filter, and
+    # assert the complete validator rule set is empty afterwards (no
+    # succession-dangling, monarch-missing, empty-succession-path, or
+    # unconnected-node violations).
+    data = {
+        "Q100": person("Q100"),
+        "Q200": person("Q200", father="Q300"),
+        "Q300": person("Q300", child=["Q200"]),
+    }
+    succ = [["Q100"], ["Q100", "Q200"]]
+    monarch = ["Q100", "Q200", "Q300"]
+    nodes = SplitDataForFrontend._important_nodes(succ, data, monarch)
     payload = {
-        "successionList": [["Q1", "Q3"]],
-        "monarchList": ["Q1", "Q3"],
-        "nodes": {
-            "Q1": person("Q1", child=["Q3"]),
-            "Q2": person("Q2", child=["Q3"]),
-            "Q3": person("Q3", father="Q1", mother="Q2"),
-        },
+        "successionList": succ,
+        "monarchList": monarch,
+        "nodes": nodes,
     }
     assert rules(files(T=payload)) == set()
 
