@@ -1,6 +1,6 @@
 # Global population density
 
-`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and explicitly labels the requested and displayed sizes. One-kilometer cells are on-demand detail, never a world download.
+`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and explicitly labels the requested and displayed sizes. A "Requested grid at any zoom" toggle (on by default) lets the requested width render below its usual minimum zoom whenever it fits within eight viewport requests; the eight-request cap still applies. One-kilometer cells are on-demand detail, never a world download.
 
 ## Source and method
 

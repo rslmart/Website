@@ -76,3 +76,38 @@ it("loads the world overview, inspects cells, and fetches bounded detail on zoom
     await waitFor(() => expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "2"));
     expect(requested.some(name => name.startsWith("2km/"))).toBe(true);
 });
+
+it("toggles requested grid at any zoom and restores minZoom gating", async () => {
+    const requested = [];
+    server.use(http.get(/\/population\/.*/, ({ request }) => {
+        const pathname = new URL(request.url).pathname;
+        if (pathname.endsWith("overview-200km.json.gz")) {
+            requested.push("overview-200km.json.gz");
+            return HttpResponse.json({ size: 200, cells });
+        }
+        const match = pathname.match(/\/population\/(\d+)km\/([^/]+)$/);
+        expect(match).not.toBeNull();
+        requested.push(`${match[1]}km/${match[2]}`);
+        return HttpResponse.json({ size: Number(match[1]), cells });
+    }));
+    const user = userEvent.setup();
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
+
+    await screen.findByText("Select a cell to inspect it.");
+
+    act(() => lastDeckProps.current.onViewStateChange({ viewState: {
+        longitude: 0, latitude: 0, zoom: 6, minZoom: 1, maxZoom: 14,
+        pitch: 0, bearing: 0, maxPitch: 0,
+    } }));
+    await waitFor(() => {
+        expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "5");
+    });
+
+    const toggle = screen.getByRole("checkbox", { name: "Requested grid at any zoom" });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => {
+        expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "10");
+    });
+    expect(screen.getByText("Requested 5 km · displaying 10 km at this zoom.")).toBeVisible();
+});

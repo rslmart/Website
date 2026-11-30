@@ -92,4 +92,26 @@ describe("global population grid", () => {
         expect(keys.some(key => key.startsWith("15_") || key.startsWith("16_") || key.startsWith("17_"))).toBe(true);
         expect(keys.some(key => key.startsWith("-19_") || key.startsWith("-18_") || key.startsWith("-17_"))).toBe(true);
     });
+
+    it("renders the requested grid below its minZoom when anyZoom is on and chunks fit", () => {
+        const lowZoom = { ...view, zoom: 9 };
+        expect(resolveGrid(1, lowZoom, 800, 600, { anyZoom: true })).toMatchObject({ size: 1 });
+        expect(resolveGrid(1, lowZoom, 800, 600, { anyZoom: true }).keys.length).toBeLessThanOrEqual(8);
+        // default (off) keeps the minZoom gate
+        expect(resolveGrid(1, lowZoom, 800, 600).size).toBeGreaterThan(1);
+        expect(resolveGrid(1, lowZoom, 800, 600, false).size).toBeGreaterThan(1);
+    });
+
+    it("falls back up the size ladder when the requested grid exceeds the chunk cap", () => {
+        const lowZoom = { ...view, zoom: 9 };
+        const resolved = resolveGrid(1, lowZoom, 10000, 10000, { anyZoom: true });
+        expect(resolved.size).toBeGreaterThan(1);
+        expect(resolved.keys.length).toBeLessThanOrEqual(8);
+    });
+
+    it("keeps the chunk cap when anyZoom is on (no unbounded fetch)", () => {
+        const lowZoom = { ...view, zoom: 9 };
+        const resolved = resolveGrid(1, lowZoom, 10000, 10000, { anyZoom: true });
+        expect(resolved.keys.length).toBeLessThanOrEqual(8);
+    });
 });

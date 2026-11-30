@@ -64,6 +64,7 @@ function DensityLegend() {
 
 export default function Population() {
     const [sizeIndex, setSizeIndex] = useState(GRID_SIZES.indexOf(5));
+    const [anyZoom, setAnyZoom] = useState(true);
     const [extruded, setExtruded] = useState(false);
     const [opacity, setOpacity] = useState(48);
     const [height, setHeight] = useState(100);
@@ -104,7 +105,7 @@ export default function Population() {
         setResult(null);
         setHovered(null);
         const timer = window.setTimeout(() => {
-            loadGrid(requestedSize, viewState, dimensions.width, dimensions.height, cache.current, request.signal)
+            loadGrid(requestedSize, viewState, dimensions.width, dimensions.height, cache.current, request.signal, { anyZoom })
                 .then(data => {
                     if (!request.signal.aborted) setResult({ ...data, requestedSize, sequence });
                 }, () => {
@@ -115,7 +116,7 @@ export default function Population() {
             window.clearTimeout(timer);
             request.abort();
         };
-    }, [requestedSize, viewState, dimensions]);
+    }, [requestedSize, viewState, dimensions, anyZoom]);
 
     const highlightedObjectIndex = inspected
         ? parts.findIndex(part => part.cell.id === inspected.id) : -1;
@@ -209,6 +210,19 @@ export default function Population() {
                                 setSelected(null);
                             }}
                         />
+                    </label>
+                    <label className="population-toggle">
+                        <input
+                            type="checkbox"
+                            checked={anyZoom}
+                            aria-label="Requested grid at any zoom"
+                            aria-checked={anyZoom}
+                            onChange={event => {
+                                setAnyZoom(event.target.checked);
+                                setSelected(null);
+                            }}
+                        />
+                        <span>Requested grid at any zoom</span>
                     </label>
                     {current?.size && requestedSize !== current.size && (
                         <p className="population-resolution" role="status">

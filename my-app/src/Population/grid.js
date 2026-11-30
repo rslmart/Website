@@ -123,12 +123,20 @@ export function chunkKeysForBounds(boxes, size) {
     return [...keys].sort();
 }
 
-export function resolveGrid(requestedSize, viewState, width, height) {
+export function resolveGrid(requestedSize, viewState, width, height, options) {
+    const anyZoom = typeof options === "boolean"
+        ? options
+        : (options?.anyZoom ?? false);
     const boxes = viewportMollweideBounds(viewState, width, height);
     const candidates = [...GRID_SIZES.filter(size => size >= requestedSize), OVERVIEW_SIZE];
     let fallback = { size: OVERVIEW_SIZE, keys: ["overview"], boxes };
     for (const size of candidates) {
-        if (size !== OVERVIEW_SIZE && viewState.zoom < LEVELS[size].minZoom) continue;
+        // The "requested grid at any zoom" toggle lifts the minZoom gate for the
+        // requested size only; the chunk cap still applies, so oversized
+        // viewports fall back up the size ladder as before.
+        const isRequested = size === requestedSize;
+        if (size !== OVERVIEW_SIZE && !(anyZoom && isRequested) &&
+            viewState.zoom < LEVELS[size].minZoom) continue;
         const keys = chunkKeysForBounds(boxes, size);
         fallback = { size, keys, boxes };
         if (keys.length <= MAX_VIEWPORT_REQUESTS) return fallback;
@@ -268,8 +276,8 @@ async function fetchPayload(url, signal, allowMissing = false) {
     return JSON.parse(new TextDecoder().decode(buffer));
 }
 
-export async function loadGrid(requestedSize, viewState, width, height, cache, signal) {
-    const resolved = resolveGrid(requestedSize, viewState, width, height);
+export async function loadGrid(requestedSize, viewState, width, height, cache, signal, options) {
+    const resolved = resolveGrid(requestedSize, viewState, width, height, options);
     const base = `${import.meta.env.BASE_URL}population`;
     const chunks = await Promise.all(resolved.keys.map(async key => {
         const cacheKey = `${resolved.size}/${key}`;
