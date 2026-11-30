@@ -216,7 +216,6 @@ export default function Population() {
                             type="checkbox"
                             checked={anyZoom}
                             aria-label="Requested grid at any zoom"
-                            aria-checked={anyZoom}
                             onChange={event => {
                                 setAnyZoom(event.target.checked);
                                 setSelected(null);

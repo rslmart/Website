@@ -109,9 +109,12 @@ describe("global population grid", () => {
         expect(resolved.keys.length).toBeLessThanOrEqual(8);
     });
 
-    it("keeps the chunk cap when anyZoom is on (no unbounded fetch)", () => {
-        const lowZoom = { ...view, zoom: 9 };
-        const resolved = resolveGrid(1, lowZoom, 10000, 10000, { anyZoom: true });
-        expect(resolved.keys.length).toBeLessThanOrEqual(8);
+    it("keeps fallback minZoom gating while anyZoom is on", () => {
+        // Requested 5 km at zoom 5 needs 16 chunks; 10 km fits (4) but stays
+        // gated until 5.5, so the ladder must land on 20 km with four requests.
+        const zoom = { ...view, zoom: 5 };
+        const resolved = resolveGrid(5, zoom, 800, 600, { anyZoom: true });
+        expect(resolved.size).toBe(20);
+        expect(resolved.keys.length).toBe(4);
     });
 });
