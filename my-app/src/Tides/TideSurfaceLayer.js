@@ -199,6 +199,7 @@ TideSurfaceLayer.defaultProps = {
     o1Texture: image,
     p1Texture: image,
     maskTexture: image,
+    textureParameters: { type: "object", value: null, ignore: true },
     states: { type: "array", value: null, compare: true },
     verticalExaggeration: { type: "number", value: 2000, min: 0 },
     opacity: { type: "number", value: 0.9, min: 0, max: 1 },

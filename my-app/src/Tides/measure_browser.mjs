@@ -86,6 +86,35 @@ async function run(width, height, mobile) {
         throw new Error(`Exaggeration control failed at ${width}px`);
     }
 
+    let datelineWorldCopyChangedPixels = null;
+    if (!mobile) {
+        const bounds = await canvas.boundingBox();
+        if (!bounds) throw new Error("Canvas has no bounds for the antimeridian check");
+        for (let drag = 0; drag < 2; drag += 1) {
+            const x = bounds.x + bounds.width * 0.85;
+            const y = bounds.y + bounds.height * 0.6;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x - bounds.width * 0.75, y, { steps: 15 });
+            await page.mouse.up();
+        }
+        await page.waitForTimeout(400);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const clip = {
+            x: bounds.x + bounds.width * 0.75,
+            y: bounds.y + bounds.height * 0.25,
+            width: bounds.width * 0.25,
+            height: bounds.height * 0.5,
+        };
+        const covered = await page.screenshot({ clip, path: path.join(output, `dateline-${width}.png`) });
+        await page.getByLabel("Global tide-height surface").uncheck();
+        await page.waitForFunction(() => document.querySelector(".tides-map")?.dataset.surfaceVisible === "false");
+        const uncovered = await page.screenshot({ clip });
+        if (covered.equals(uncovered)) throw new Error("Surface is missing beyond the antimeridian");
+        await page.getByLabel("Global tide-height surface").check();
+        datelineWorldCopyChangedPixels = true;
+    }
+
     const controls = [
         page.getByLabel("Time (UTC)"),
         page.getByLabel("Global tide-height surface"),
@@ -112,7 +141,8 @@ async function run(width, height, mobile) {
     const record = {
         width, height, mobile, firstInteractivePaintMs, coldLoadDataBytes, paints,
         data: Object.fromEntries(responses), pausedDeterministic: true,
-        surfaceToggleChangedPixels: true, controlsLegendAttributionVisible: true,
+        surfaceToggleChangedPixels: true, datelineWorldCopyChangedPixels,
+        controlsLegendAttributionVisible: true,
         horizontalOverflow, errors,
     };
     results.push(record);

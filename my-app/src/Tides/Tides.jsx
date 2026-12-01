@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import DeckGL from "@deck.gl/react";
+import { MapView } from "@deck.gl/core";
 import { IconLayer, LineLayer } from "@deck.gl/layers";
 import { AttributionControl, Map } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -32,6 +33,8 @@ const INITIAL_VIEW = {
 };
 const MAP_STYLE = "mapbox://styles/mapbox/dark-v9";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+const MAP_VIEW = new MapView({ repeat: true });
+const TEXTURE_PARAMETERS = { addressModeU: "repeat" };
 
 /** Sim minutes per real second at each playback speed. */
 const PLAY_SPEEDS = [
@@ -204,6 +207,7 @@ export default function Tides() {
                 id: "tide-height-surface",
                 ...textures,
                 maskTexture: `${DATA_URL}/ocean-mask.png`,
+                textureParameters: TEXTURE_PARAMETERS,
                 states: elevationStates(frame),
                 verticalExaggeration,
                 opacity: 0.9,
@@ -257,6 +261,7 @@ export default function Tides() {
                 data-vertical-exaggeration={verticalExaggeration}
             >
                 <DeckGL
+                    views={MAP_VIEW}
                     viewState={viewState}
                     onViewStateChange={(e) => setViewState(e.viewState)}
                     controller={{ dragRotate: false }}

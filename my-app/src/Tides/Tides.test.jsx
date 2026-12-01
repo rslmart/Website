@@ -49,6 +49,8 @@ describe("Tides page", () => {
         expect(shafts.props.data.length).toBe(2);
         const surface = byId("tide-height-surface");
         expect(surface).toBeTruthy();
+        expect(lastDeckProps.current.views.props.repeat).toBe(true);
+        expect(surface.props.textureParameters).toMatchObject({ addressModeU: "repeat" });
         expect(surface.props.states).toHaveLength(6);
         expect(surface.props.verticalExaggeration).toBe(2000);
         expect(surface.props.m2Texture).toMatch(/\/tides\/m2-elevation\.png$/);
