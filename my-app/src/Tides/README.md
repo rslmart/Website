@@ -1,11 +1,11 @@
-# /Tides — tidal-current arrows (slice 1)
+# /Tides — global tide height and tidal-current arrows
 
-`/Tides` renders every NOAA CO-OPS harmonic current station in US waters as
-client-side, time-animated arrows. One absolute UTC date/time control drives
-the whole page; the arrows recompute the harmonic sum of each station's
-published constituents in the browser. Slice 1 of goal
-`website-prop-tidal-currents-map` (see `plans/website/GOALS.md`): no global
-data, no 3D surface, no particles, no new npm packages.
+`/Tides` renders a global FES2022b tide-height surface and every NOAA CO-OPS
+harmonic current station in US waters. One absolute UTC date/time control
+drives both layers and pause is deterministic. The browser samples six
+constituent textures and computes both harmonic sums client-side. This is
+slices 1–2 of goal `website-prop-tidal-currents-map`: no global current field
+or particles yet, and no new npm packages.
 
 ## Data
 
@@ -83,7 +83,102 @@ five-times-per-station fixture's worst is 0.05 kn / 5.1°; full table in
 suite re-asserts the tolerances offline from the committed fixture
 (`../noaaValidation.test.mjs`).
 
-## Pipeline commands (Node ≥ 18, no dependencies)
+## FES2022b global elevation (slice 2)
+
+`public/tides/{m2,s2,n2,k1,o1,p1}-elevation.png` are 1440 × 720,
+north-up RGBA PNGs at 0.25° resolution. `ocean-mask.png` is the union of valid
+model coverage; `elevation-meta.json` records encoding, source SHA-256 values
+and exact byte counts. All seven textures total **4,200,694 bytes**. Including
+those files, both JSON metadata files and the slice-1 station payload, the
+route's cold-load data is about **4.46 MB**, well under 15 MB.
+
+The source is the official non-extrapolated FES2022b ocean-tide Cartesian
+product, checked/downloaded **2026-12-01** (six `.nc.xz` files, about 910 MB
+uncompressed / 869 MiB compressed):
+
+- `https://tds-odatis.aviso.altimetry.fr/thredds/fileServer/dataset-auxiliary-fes-tide-model/fes2022b/ocean_tide_20241025/{m2,s2,n2,k1,o1,p1}_fes2022.nc.xz`
+- Product, licence and handbook: https://www.aviso.altimetry.fr/en/data/products/auxiliary-products/global-tide-fes.html
+- DOI: https://doi.org/10.24400/527896/A01-2024.004
+
+Each RGBA pixel packs amplitude as a 16-bit unsigned value in R:G on a 0–2000
+cm scale (no source maximum was clipped) and the Greenwich phase as an 8-bit
+unit vector in B:A. The vector encoding avoids a 0/360° interpolation seam.
+The shared mask prevents hidden land values from being shaded. Resampling
+uses valid-corner-weighted bilinear interpolation of complex
+`amplitude × exp(i phase)` from the 1/30° source to target cell centers. It
+does not extrapolate over land. Texture pixels whose four source corners are
+all masked remain masked.
+
+A custom deck.gl/luma.gl layer draws a two-degree geographic mesh, clipped at
+Mapbox's ±85.051129° Mercator limit. Its vertex
+shader displaces by the harmonic height times the labeled vertical
+exaggeration (default 2000×, adjustable 0–10000×); its fragment shader samples
+at full 0.25° texture resolution and applies the −2…+2 m color ramp. The
+exaggeration is visual only. Surface and arrows receive the same six
+`[V0+u, f]` states from `prepareFrame`; there is no separate clock. Pausing
+cancels the only animation frame loop, so the same UTC instant always yields
+the same surface.
+
+**Approximations:** only M2, S2, N2, K1, O1 and P1 are summed. The other FES
+waves, PyFES' inferred minor waves, long-period equilibrium tide and ocean
+loading tide are omitted. Values are ocean-tide elevation on the source datum,
+not total water depth or storm surge. Geometry is coarser than the color
+samples. The legend clamps color at ±2 m but does not clamp computed height.
+
+### Offline PyFES validation
+
+`pipeline/validate_fes.py` compares the actual decoded textures and exact
+browser JavaScript harmonic function with official **PyFES 2026.5.2** at four
+named deep-ocean points and three UTC times (12 cases). PyFES 2026.5.2 was the
+newest official release with a macOS wheel when checked 2026-12-02; PyPI's
+newer 2026.10.0 was source-only. The isolated `uv` environment needs no
+system compiler or credentials.
+
+The reference uses Darwin/Schureman order 1 and default SPLINE inference. At
+North Pacific (−150°, 35°), South Atlantic (−20°, −35°), Indian Ocean (75°,
+−25°) and Equatorial Pacific (−140°, 0°), at 2024-01-01 00:00Z, 2026-06-15
+06:00Z and 2026-11-25 00:00Z, the maximum absolute browser-minus-PyFES error
+is **4.876 cm**, within ±5 cm. Exact six-wave harmonic agreement is 0.034 cm;
+grid/quantization contributes at most 0.092 cm. Omitting PyFES' inferred minor
+waves causes the remaining error (maximum 4.881 cm), and is the documented
+approximation above. `testdata/fes2022-validation.json` contains every value;
+`elevation.test.mjs` reasserts the tolerances offline.
+
+Required product credit, also rendered verbatim on the page:
+
+> The FES2022 Tide product was funded by CNES, produced by LEGOS, NOVELTIS and CLS and made freely available by AVISO.
+
+DOI `10.24400/527896/A01-2024.004`. PyFES validation uses CNES'
+https://github.com/CNES/aviso-fes (BSD-3-Clause); no PyFES code is shipped in
+the browser. The deck.gl/luma.gl layer is original project code built on the
+installed MIT-licensed stack.
+
+## Pipeline commands
+
+For the offline FES rebuild, run from `my-app/src/Tides` with Python managed
+by `uv`. Both input and scratch directories are outside the repository. The
+builder reuses verified decompressed files in scratch or streams the official
+`.nc.xz` inputs there; raw data is never committed.
+
+```sh
+uv sync --frozen
+uv run --frozen python pipeline/build_fes.py \
+  --input-dir /path/to/fes2022b \
+  --scratch-dir /path/to/tides-scratch \
+  --output-dir ../../public/tides
+uv run --frozen python pipeline/validate_fes.py \
+  --input-dir /path/to/fes2022b \
+  --scratch-dir /path/to/tides-scratch \
+  --texture-dir ../../public/tides \
+  --report testdata/fes2022-validation.json
+uv run --frozen pytest -q pipeline/test_fes.py
+```
+
+The builder fails above 12 MB. Pillow's deterministic PNG encoding and sorted
+metadata make identical inputs/lockfiles reproducible. The full build takes
+about 23 s on the Conductor's checkout hardware.
+
+Slice 1 uses Node ≥ 18 with no additional dependencies (run from repo root):
 
 ```sh
 node my-app/src/Tides/pipeline/fetch.mjs     # fetch once, write public/tides/
@@ -104,7 +199,12 @@ and zoom (`kmPerKnot`), colour with speed (0–6+ kn ramp). Stations flowing
 under 0.05 kn are hidden (slack). The UTC control: a `datetime-local` input
 (read/written as UTC), ±1 h steppers, a "Now" button, and play/pause at 15
 min/s, 1 h/s or 3 h/s. The tide-phase readout (M2 argument) is display only.
-CO-OPS attribution renders in the control panel.
+CO-OPS and complete FES2022 attribution render in the control panel, together
+with the surface visibility checkbox, exaggeration slider and separate meter
+and knot legends.
 
-Checks: `npm test` (vitest: harmonic math incl. pytides reference snapshot,
-NOAA validation fixture, page logic) and `npm run build`.
+Checks: focused `vitest` files cover harmonic math (including the pytides
+reference snapshot), NOAA and PyFES validation fixtures, texture decoding,
+page controls and mesh invariants. `npm run build` checks the production
+bundle. Browser measurement instructions and desktop/390 px evidence are in
+`slice2-report.md`.

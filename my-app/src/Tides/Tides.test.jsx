@@ -47,16 +47,37 @@ describe("Tides page", () => {
         expect(shafts).toBeTruthy();
         expect(heads).toBeTruthy();
         expect(shafts.props.data.length).toBe(2);
+        const surface = byId("tide-height-surface");
+        expect(surface).toBeTruthy();
+        expect(surface.props.states).toHaveLength(6);
+        expect(surface.props.verticalExaggeration).toBe(2000);
+        expect(surface.props.m2Texture).toMatch(/\/tides\/m2-elevation\.png$/);
+        expect(screen.getByText(/The FES2022 Tide product was funded by CNES, produced by LEGOS, NOVELTIS and CLS and made freely available by AVISO\./)).toBeVisible();
+        expect(screen.getByRole("link", { name: /DOI 10\.24400\/527896\/A01-2024\.004/ })).toHaveAttribute(
+            "href", "https://doi.org/10.24400/527896/A01-2024.004",
+        );
+        expect(screen.getByLabelText(/Vertical exaggeration/)).toHaveValue("2000");
+        expect(screen.getByLabelText("Tide height legend in meters")).toBeVisible();
 
         // The time input is the single absolute UTC driver.
         const input = screen.getByLabelText(/Time \(UTC\)/);
         expect(input).toBeInTheDocument();
         const before = shafts.props.getTargetPosition(shafts.props.data[0]);
 
+        const statesBefore = byId("tide-height-surface").props.states;
         fireEvent.change(input, { target: { value: "2026-06-15T06:00" } });
         const afterShafts = byId("tide-arrows");
         const after = afterShafts.props.getTargetPosition(afterShafts.props.data[0]);
         expect(after).not.toEqual(before);
+        expect(byId("tide-height-surface").props.states).not.toEqual(statesBefore);
+
+        fireEvent.change(screen.getByLabelText(/Vertical exaggeration/), { target: { value: "4000" } });
+        expect(byId("tide-height-surface").props.verticalExaggeration).toBe(4000);
+        fireEvent.click(screen.getByLabelText(/Global tide-height surface/));
+        expect(byId("tide-height-surface")).toBeUndefined();
+        expect(byId("tide-arrows")).toBeTruthy();
+        fireEvent.click(screen.getByLabelText(/Global tide-height surface/));
+        expect(byId("tide-height-surface").props.verticalExaggeration).toBe(4000);
 
         // Steppers move one hour and recompute the layer.
         fireEvent.click(screen.getByRole("button", { name: "+1 h" }));

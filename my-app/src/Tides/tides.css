@@ -117,6 +117,20 @@
     white-space: nowrap;
 }
 
+.tides-toggle {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    margin-top: 0.55rem;
+    font-weight: 600;
+}
+
+.tides-input input[type="range"] {
+    width: 100%;
+    padding: 0;
+    accent-color: #58a6b5;
+}
+
 .tides-legend {
     display: flex;
     gap: 0.4rem;
@@ -128,6 +142,12 @@
     flex: 1;
     height: 0.55rem;
     border-radius: 2px;
+}
+
+.tides-legend-title {
+    margin-top: -0.2rem;
+    font-size: 0.72rem;
+    opacity: 0.8;
 }
 
 .tides-hover {

@@ -1,0 +1,75 @@
+{
+  "product": "FES2022b non-extrapolated ocean-tide elevation",
+  "doi": "10.24400/527896/A01-2024.004",
+  "sourceUrl": "https://tds-odatis.aviso.altimetry.fr/thredds/fileServer/dataset-auxiliary-fes-tide-model/fes2022b/ocean_tide_20241025/",
+  "sourceChecked": "2026-12-01",
+  "grid": {
+    "width": 1440,
+    "height": 720,
+    "resolutionDegrees": 0.25,
+    "longitudeCenters": [
+      -179.875,
+      179.875
+    ],
+    "latitudeCentersNorthToSouth": [
+      89.875,
+      -89.875
+    ]
+  },
+  "encoding": {
+    "format": "RGBA8 PNG",
+    "amplitude": "R:G uint16, 0..2000 cm",
+    "phase": "B:A = (cos(Greenwich phase), sin(Greenwich phase)) mapped from [-1,1] to [0,255]",
+    "mask": "ocean-mask.png red channel; all land pixels are zero",
+    "amplitudeMaxCm": 2000.0
+  },
+  "resampling": "Bilinear complex amplitude/phase, valid-source-weighted, no land extrapolation",
+  "constituents": [
+    {
+      "name": "M2",
+      "file": "m2-elevation.png",
+      "bytes": 871476,
+      "maxResampledAmplitudeCm": 1078.933
+    },
+    {
+      "name": "S2",
+      "file": "s2-elevation.png",
+      "bytes": 762999,
+      "maxResampledAmplitudeCm": 447.523
+    },
+    {
+      "name": "N2",
+      "file": "n2-elevation.png",
+      "bytes": 673855,
+      "maxResampledAmplitudeCm": 245.866
+    },
+    {
+      "name": "K1",
+      "file": "k1-elevation.png",
+      "bytes": 669537,
+      "maxResampledAmplitudeCm": 550.797
+    },
+    {
+      "name": "O1",
+      "file": "o1-elevation.png",
+      "bytes": 629826,
+      "maxResampledAmplitudeCm": 401.832
+    },
+    {
+      "name": "P1",
+      "file": "p1-elevation.png",
+      "bytes": 569936,
+      "maxResampledAmplitudeCm": 216.013
+    }
+  ],
+  "maskBytes": 23065,
+  "sourceSha256": {
+    "M2": "8433373716a994bf1203d525ee362c227202f07a67cef62e20a53b662a202788",
+    "S2": "061471f0a6508f5563a1f0322a04470c55f35e81d440ae1d25af7a3ecb215790",
+    "N2": "a2100cdb49b48386e9757485452c5e48ab1d96c33eefb6d7b338cd79f603cc73",
+    "K1": "0473c16dfa048f37b897f7ee24136c7fae2e6ccbfa3cd152a741621212a9b223",
+    "O1": "9439052f0885fa2e05528e2cc4a5f3cff1e003e039bf752f83ae54219ae7f0c8",
+    "P1": "c368fc67bdce3976fff16d5df9437a25e906dcfc5c29a12ae85ef8286f542117"
+  },
+  "textureBytes": 4200694
+}

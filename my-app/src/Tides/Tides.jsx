@@ -6,28 +6,29 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
 import { prepareFrame, predictStation } from "./harmonics.mjs";
+import { colorForElevation, elevationStates } from "./elevation.mjs";
+import TideSurfaceLayer from "./TideSurfaceLayer";
 import "./tides.css";
 
 /*
- * /Tides - US tidal-current arrows (slice 1).
+ * /Tides - global FES2022b tide height and US tidal-current arrows.
  *
- * Every NOAA CO-OPS harmonic current station (fetched offline into
- * public/tides/, see pipeline/) is drawn as an arrow whose direction and
- * speed are the client-side harmonic sum at one absolute UTC instant. A
- * single UTC date/time control drives the arrows; the tide-phase readout is
- * display only. CO-OPS attribution is rendered in the info panel.
+ * One absolute UTC instant drives every layer. The custom deck.gl surface
+ * samples six client-side constituent textures with the same V0+u/f harmonic
+ * state as the CO-OPS arrows. No animation loop runs while paused.
  */
 
-const STATIONS_URL = process.env.PUBLIC_URL + "/tides/stations.json.gz";
+const DATA_URL = process.env.PUBLIC_URL + "/tides";
+const STATIONS_URL = `${DATA_URL}/stations.json.gz`;
 const INITIAL_VIEW = {
-    longitude: -98,
-    latitude: 38,
-    zoom: 4.4,
-    minZoom: 2.8,
+    longitude: -25,
+    latitude: 24,
+    zoom: 1.25,
+    minZoom: 0,
     maxZoom: 13,
-    pitch: 0,
+    pitch: 45,
     bearing: 0,
-    maxPitch: 0,
+    maxPitch: 60,
 };
 const MAP_STYLE = "mapbox://styles/mapbox/dark-v9";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
@@ -137,6 +138,8 @@ export default function Tides() {
     const [timeMs, setTimeMs] = useState(() => Date.now());
     const [playing, setPlaying] = useState(false);
     const [playIndex, setPlayIndex] = useState(1);
+    const [verticalExaggeration, setVerticalExaggeration] = useState(2000);
+    const [surfaceVisible, setSurfaceVisible] = useState(true);
     const [result, setResult] = useState(null); // {stations, meta} | {error}
     const [viewState, setViewState] = useState(INITIAL_VIEW);
     const [hovered, setHovered] = useState(null);
@@ -178,29 +181,43 @@ export default function Tides() {
     }, [playing, playIndex]);
 
     const stations = result?.stations ?? [];
+    const frame = useMemo(() => prepareFrame(timeMs), [timeMs]);
 
-    /* One harmonic frame per instant; arrows for every station. */
-    const { arrows, m2Argument } = useMemo(() => {
-        if (!stations.length) return { arrows: [], m2Argument: null };
-        const frame = prepareFrame(timeMs);
-        const zoom = viewState.zoom;
+    const arrows = useMemo(() => {
         const list = [];
         for (const station of stations) {
-            const arrow = arrowForStation(station, frame, zoom);
+            const arrow = arrowForStation(station, frame, viewState.zoom);
             if (arrow.speedKn >= MIN_DRAW_KN) list.push(arrow);
         }
-        return { arrows: list, m2Argument: frame.m2Argument };
-    }, [stations, timeMs, viewState.zoom]);
+        return list;
+    }, [stations, frame, viewState.zoom]);
 
     const layers = useMemo(() => {
-        if (!arrows.length) return [];
+        const list = [];
+        if (surfaceVisible) {
+            const textures = Object.fromEntries(
+                ["m2", "s2", "n2", "k1", "o1", "p1"].map((name) => [
+                    `${name}Texture`, `${DATA_URL}/${name}-elevation.png`,
+                ]),
+            );
+            list.push(new TideSurfaceLayer({
+                id: "tide-height-surface",
+                ...textures,
+                maskTexture: `${DATA_URL}/ocean-mask.png`,
+                states: elevationStates(frame),
+                verticalExaggeration,
+                opacity: 0.9,
+                pickable: false,
+            }));
+        }
+        if (!arrows.length) return list;
         const lineWidth = viewState.zoom > 7 ? 2 : 1;
-        return [
+        list.push(
             new LineLayer({
                 id: "tide-arrows",
                 data: arrows,
-                getSourcePosition: (d) => [d.lng, d.lat],
-                getTargetPosition: (d) => [d.toLng, d.toLat],
+                getSourcePosition: (d) => [d.lng, d.lat, 12000],
+                getTargetPosition: (d) => [d.toLng, d.toLat, 12000],
                 getColor: (d) => d.color,
                 getWidth: lineWidth,
                 pickable: true,
@@ -213,7 +230,7 @@ export default function Tides() {
                 id: "tide-arrow-heads",
                 data: arrows,
                 getIcon: () => HEAD_ICON,
-                getPosition: (d) => [d.toLng, d.toLat],
+                getPosition: (d) => [d.toLng, d.toLat, 12000],
                 getColor: (d) => d.color,
                 getSize: 15,
                 getAngle: (d) => d.direction,
@@ -224,15 +241,21 @@ export default function Tides() {
                     getAngle: timeMs,
                 },
             }),
-        ];
-    }, [arrows, viewState.zoom, timeMs]);
+        );
+        return list;
+    }, [arrows, viewState.zoom, timeMs, frame, surfaceVisible, verticalExaggeration]);
 
     const hoveredArrow = hovered && arrows.find((a) => a.id === hovered.id) ? hovered : null;
 
     return (
         <main className="tides-page">
             <HomeButton />
-            <section className="tides-map" aria-label="United States tidal currents map">
+            <section
+                className="tides-map"
+                aria-label="Global tide height and United States tidal currents map"
+                data-surface-visible={surfaceVisible}
+                data-vertical-exaggeration={verticalExaggeration}
+            >
                 <DeckGL
                     viewState={viewState}
                     onViewStateChange={(e) => setViewState(e.viewState)}
@@ -255,14 +278,12 @@ export default function Tides() {
                 </DeckGL>
             </section>
 
-            <aside className="tides-panel" aria-label="Tidal currents controls">
-                <h1>Tidal currents</h1>
-                {result?.error ? (
-                    <p>Could not load current-station data.</p>
-                ) : (
-                    <>
+            <aside className="tides-panel" aria-label="Tides controls">
+                <h1>Tides</h1>
+                {result?.error && <p>Could not load current-station data.</p>}
+                <>
                         <p className="tides-phase">
-                            {formatUtc(timeMs)} · M2 argument {m2Argument === null ? "–" : m2Argument.toFixed(0)}°
+                            {formatUtc(timeMs)} · M2 argument {frame.m2Argument.toFixed(0)}°
                             <span className="tides-note"> (display only)</span>
                         </p>
                         <div className="tides-time">
@@ -307,6 +328,35 @@ export default function Tides() {
                                 ))}
                             </fieldset>
                         </div>
+                        <label className="tides-toggle">
+                            <input
+                                type="checkbox"
+                                checked={surfaceVisible}
+                                onChange={(e) => setSurfaceVisible(e.target.checked)}
+                            />
+                            Global tide-height surface
+                        </label>
+                        <label className="tides-input">
+                            Vertical exaggeration: {verticalExaggeration}×
+                            <input
+                                type="range"
+                                min="0"
+                                max="10000"
+                                step="250"
+                                value={verticalExaggeration}
+                                onChange={(e) => setVerticalExaggeration(Number(e.target.value))}
+                            />
+                        </label>
+                        <div className="tides-legend" aria-label="Tide height legend in meters">
+                            <span>−2 m</span>
+                            <span
+                                className="tides-ramp"
+                                aria-hidden="true"
+                                style={{ background: `linear-gradient(90deg, ${[-2, -1, 0, 1, 2].map((m) => `rgb(${colorForElevation(m)})`).join(",")})` }}
+                            />
+                            <span>+2 m</span>
+                        </div>
+                        <div className="tides-legend-title">Tide height above mean sea level (m)</div>
                         <div className="tides-legend" aria-label="Current speed legend">
                             <span>0 kn</span>
                             <span
@@ -325,6 +375,13 @@ export default function Tides() {
                             {arrows.length ? `${stations.length} CO-OPS current stations` : "Loading stations…"}
                         </p>
                         <p className="tides-attribution">
+                            The FES2022 Tide product was funded by CNES, produced by LEGOS, NOVELTIS and CLS and made freely available by AVISO.{" "}
+                            <a href="https://doi.org/10.24400/527896/A01-2024.004" target="_blank" rel="noreferrer">
+                                DOI 10.24400/527896/A01-2024.004
+                            </a>
+                            . Global height sums six constituents; land is not extrapolated.
+                        </p>
+                        <p className="tides-attribution">
                             Harmonic constituents and current predictions:{" "}
                             <a
                                 href="https://api.tidesandcurrents.noaa.gov/mdapi/prod/"
@@ -336,8 +393,7 @@ export default function Tides() {
                             . Arrows are computed in your browser from the published constituents
                             {result?.meta ? ` (data fetched ${result.meta.fetched.slice(0, 10)})` : ""}.
                         </p>
-                    </>
-                )}
+                </>
             </aside>
         </main>
     );
