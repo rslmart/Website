@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { canonicalUrl, ROUTES } from "../src/siteMeta.js";
@@ -26,9 +26,12 @@ test("production build emits current, route-specific shells for every canonical 
     assert.ok(root.includes(`<title>${ROUTES[0].title}</title>`));
     assert.ok(root.includes(`<link rel="canonical" href="${canonicalUrl("/")}" />`));
 
+    const outputNames = readdirSync(buildDir);
     for (const route of ROUTES.filter(({ path }) => path !== "/")) {
         const name = route.path.slice(1);
-        for (const path of [`${name}.html`, `${name}/index.html`]) {
+        const directoryName = outputNames.includes(name) ? name : name.toLowerCase();
+        assert.ok(outputNames.includes(directoryName), `${name} has an exact-case output directory entry`);
+        for (const path of [`${name}.html`, `${directoryName}/index.html`]) {
             const html = shell(path);
             assert.ok(html.includes(`<title>${route.title}</title>`), `${path} has its own title`);
             assert.ok(html.includes(`<meta name="description" content="${route.description}" />`), `${path} has its own description`);

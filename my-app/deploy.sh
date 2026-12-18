@@ -132,9 +132,18 @@ echo "Uploading all HTML shells (no-cache)..."
 aws s3 sync "$BUILD_DIR" "s3://$S3_BUCKET" \
     --exclude "*" \
     --include "*.html" \
-    --cache-control "no-cache, no-store, must-revalidate" \
+    --cache-control "no-cache, must-revalidate" \
     --content-type "text/html" \
     "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
+
+# Case-insensitive build volumes expose these shells under lowercase data
+# directory names, so publish their exact-case S3 keys explicitly.
+for ROUTE in Hurricane Snow Tectonics Tides; do
+    aws s3 cp "$BUILD_DIR/$ROUTE/index.html" "s3://$S3_BUCKET/$ROUTE/index.html" \
+        --cache-control "no-cache, must-revalidate" \
+        --content-type "text/html" \
+        "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
+done
 
 if $DRY_RUN; then
     echo

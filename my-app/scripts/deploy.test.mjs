@@ -29,10 +29,24 @@ test("normal publication retains old assets and uploads every HTML shell last wi
     const htmlBlock = commandBlock(html);
     assert.match(htmlBlock, /--exclude "\*"/);
     assert.match(htmlBlock, /--include "\*\.html"/);
-    assert.match(htmlBlock, /--cache-control "no-cache, no-store, must-revalidate"/);
+    assert.match(htmlBlock, /--cache-control "no-cache, must-revalidate"/);
     assert.match(htmlBlock, /--content-type "text\/html"/);
     assert.ok(!htmlBlock.includes("max-age=3600"), "HTML must not receive the data cache policy");
     assert.ok(!script.includes('aws s3 cp "$BUILD_DIR/index.html"'), "root HTML must be in the all-shell upload");
+});
+
+test("colliding route shells use exact-case S3 keys after the HTML sync", () => {
+    const html = script.indexOf('aws s3 sync "$BUILD_DIR"', script.indexOf('aws s3 sync "$BUILD_DIR"') + 1);
+    const loop = script.indexOf("for ROUTE in Hurricane Snow Tectonics Tides; do");
+    const copy = script.indexOf('aws s3 cp "$BUILD_DIR/$ROUTE/index.html" "s3://$S3_BUCKET/$ROUTE/index.html"', loop);
+    const invalidation = script.indexOf("aws cloudfront create-invalidation");
+    assert.ok(loop > html && copy > loop && invalidation > copy, "exact-case copies run after HTML and before invalidation");
+    const routes = script.match(/for ROUTE in ([^;]+); do/)[1].split(" ");
+    const destination = script.slice(copy, script.indexOf("\n", copy)).match(/"(s3:\/\/[^"]+)"/)[1];
+    assert.deepEqual(routes.map((route) => destination.replace("$ROUTE", route)),
+        ["s3://$S3_BUCKET/Hurricane/index.html", "s3://$S3_BUCKET/Snow/index.html", "s3://$S3_BUCKET/Tectonics/index.html", "s3://$S3_BUCKET/Tides/index.html"]);
+    assert.match(commandBlock(copy), /--cache-control "no-cache, must-revalidate"/);
+    assert.match(commandBlock(copy), /--content-type "text\/html"/);
 });
 
 test("old-asset cleanup is documented as separate, retention-checked, and separately approved", () => {
