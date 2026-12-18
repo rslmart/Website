@@ -158,8 +158,10 @@ export function RouteError() {
 
 /* Shared shell for every route. <ScrollRestoration> starts each new page at
    the top and restores the previous position on Back/Forward. */
-function RootLayout() {
-    useEffect(() => writeReloadFlag(null), []);
+export function RootLayout() {
+    useEffect(() => {
+        writeReloadFlag(null);
+    }, []);
     const { pathname } = useLocation();
     const { theme, lightOnly } = useTheme(pathname);
     useEffect(() => {

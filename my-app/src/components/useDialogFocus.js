@@ -46,6 +46,9 @@ export function useDialogFocus(dialogRef, open, onClose, fallbackRef, explicitOp
             if (event.key !== 'Tab') return;
             const node = dialogRef.current;
             if (!node) return;
+            const active = document.activeElement;
+            const activeDialog = active?.closest?.('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]');
+            if (activeDialog && activeDialog !== node) return;
             const focusable = focusableIn(node);
             if (!focusable.length) {
                 event.preventDefault();
@@ -54,7 +57,6 @@ export function useDialogFocus(dialogRef, open, onClose, fallbackRef, explicitOp
             }
             const first = focusable[0];
             const last = focusable[focusable.length - 1];
-            const active = document.activeElement;
             const inside = node.contains(active);
             if (!inside) {
                 event.preventDefault();

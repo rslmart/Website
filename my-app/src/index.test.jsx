@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-router-dom", async () => {
@@ -7,7 +8,7 @@ vi.mock("react-router-dom", async () => {
     return { ...actual, useRouteError: () => ({ message: "Failed to fetch dynamically imported module" }) };
 });
 
-import { RouteError } from "./index";
+import { RootLayout, RouteError } from "./index";
 
 describe("chunk reload guard", () => {
     let reloadSpy;
@@ -18,6 +19,17 @@ describe("chunk reload guard", () => {
     });
     afterEach(() => {
         vi.resetModules();
+    });
+
+    it("unmounts the root layout after a route error without throwing", async () => {
+        const router = createMemoryRouter([{
+            path: "/",
+            element: <RootLayout />,
+            children: [{ path: "/", element: <RouteError /> }],
+        }]);
+        const view = render(<RouterProvider router={router} />);
+        await screen.findByRole("heading", { name: "Something went wrong" });
+        expect(() => view.unmount()).not.toThrow();
     });
 
     it("does not auto-reload when sessionStorage read throws", () => {
