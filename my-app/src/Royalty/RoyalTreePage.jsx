@@ -171,6 +171,7 @@ class RoyalTree extends Component {
 
     this.state = {
       selectedMonarchs: [DEFAULT_MONARCHY],
+      requestedMonarchs: [DEFAULT_MONARCHY],
       monarchyOptions: [],
       dataAsOf: '',
       houseOptions: [],
@@ -1344,6 +1345,7 @@ class RoyalTree extends Component {
   loadMonarchies = async (monarchies) => {
     const token = ++this.loadToken;
     const selected = monarchies;
+    this.setState({ requestedMonarchs: selected });
 
     // Nothing selected: clear the chart and leave it blank rather than snapping
     // back to a default monarchy.
@@ -1396,7 +1398,7 @@ class RoyalTree extends Component {
     } catch (error) {
       if (token !== this.loadToken) return;
       console.error(`Failed to load monarchies "${selected.join(', ')}":`, error);
-      this.setState({ loading: false, error: error.message });
+      this.setState({ requestedMonarchs: this.state.selectedMonarchs, loading: false, error: error.message });
     }
   };
 
@@ -1510,6 +1512,7 @@ class RoyalTree extends Component {
       loading: false,
       layingOut: 0,
       selectedMonarchs: rendered.selected,
+      requestedMonarchs: rendered.selected,
       bridgeOptions: rendered.bridgeOptions,
       rankOptions: rendered.rankOptions,
     });
@@ -1735,7 +1738,7 @@ class RoyalTree extends Component {
           {!isMobile && (
               <div className="filter-panel-container">
                 <FilterPanel
-                    selectedMonarchs={this.state.selectedMonarchs}
+                    selectedMonarchs={this.state.requestedMonarchs}
                     monarchyOptions={this.state.monarchyOptions}
                     houseOptions={this.state.houseOptions}
                     memberCounts={this.state.memberCounts}
@@ -1772,7 +1775,7 @@ class RoyalTree extends Component {
                 <div className="mobile-drawer-section">Monarchies</div>
                 <FilterPanel
                     embedded
-                    selectedMonarchs={this.state.selectedMonarchs}
+                    selectedMonarchs={this.state.requestedMonarchs}
                     monarchyOptions={this.state.monarchyOptions}
                     houseOptions={this.state.houseOptions}
                     memberCounts={this.state.memberCounts}

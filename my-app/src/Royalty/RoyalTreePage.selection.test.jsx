@@ -94,6 +94,26 @@ describe("RoyalTreePage deferred selection", () => {
         vi.restoreAllMocks();
     });
 
+    it("ticks rapid B and C selections immediately, then commits A+B+C from the latest request", async () => {
+        const b = deferred();
+        const c = deferred();
+        mockFetches({ France: b, Spain: c });
+        await renderLoadedA();
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "Spain" }));
+        expectSelection(["England", "France", "Spain"]);
+        expect(title()).toBe("England");
+        await expectGraph(["a"]);
+
+        await act(async () => b.resolve(okJson(payload("France"))));
+        expect(title()).toBe("England");
+        await act(async () => c.resolve(okJson(payload("Spain"))));
+        await waitFor(() => expect(title()).toBe("England, France, Spain"));
+        expectSelection(["England", "France", "Spain"]);
+        await expectGraph(["a", "b", "c"]);
+    });
+
     it("keeps A committed while B loads, then commits B's title, selection and graph", async () => {
         const b = deferred();
         mockFetches({ France: b });
@@ -101,7 +121,7 @@ describe("RoyalTreePage deferred selection", () => {
 
         fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
         expect(title()).toBe("England");
-        expectSelection(["England"]);
+        expectSelection(["England", "France"]);
         await expectGraph(["a"]);
 
         await act(async () => b.resolve(okJson(payload("France"))));
@@ -117,12 +137,30 @@ describe("RoyalTreePage deferred selection", () => {
 
         fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
         expect(title()).toBe("England");
-        expectSelection(["England"]);
+        expectSelection(["England", "France"]);
         await act(async () => b.resolve({ ok: false, status: 503 }));
 
         await screen.findByText(/Failed to load data: Failed to load .*France\.json\.gz \(503\)/);
         expect(title()).toBe("England");
         expectSelection(["England"]);
+        await expectGraph(["a"]);
+    });
+
+    it("reverts rapid B and C selections to the last good A tree when the latest request fails", async () => {
+        const b = deferred();
+        const c = deferred();
+        mockFetches({ France: b, Spain: c });
+        await renderLoadedA();
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "Spain" }));
+        expectSelection(["England", "France", "Spain"]);
+        expect(title()).toBe("England");
+
+        await act(async () => c.reject(new Error("C request failed")));
+        await screen.findByText("Failed to load data: C request failed");
+        expectSelection(["England"]);
+        expect(title()).toBe("England");
         await expectGraph(["a"]);
     });
 
@@ -136,7 +174,7 @@ describe("RoyalTreePage deferred selection", () => {
         expect(title()).toBe("England");
         fireEvent.click(screen.getByRole("checkbox", { name: "Spain" }));
         expect(title()).toBe("England");
-        expectSelection(["England"]);
+        expectSelection(["England", "France", "Spain"]);
         await act(async () => c.reject(new Error("C request failed")));
         await screen.findByText("Failed to load data: C request failed");
 
