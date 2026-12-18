@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { useDialogFocus } from "./useDialogFocus";
 
 /* Shared help-guide chrome: a floating "?" button that opens a scrollable
    dialog. Page-specific content is passed as children. Focus stays inside
@@ -26,75 +27,15 @@ function HelpModal({
 }) {
     const dialogRef = React.useRef(null);
     const fabRef = React.useRef(null);
-    const openerRef = React.useRef(null);
-    const wasOpen = React.useRef(false);
     const titleId = React.useId();
 
-    React.useEffect(() => {
-        if (!open) return undefined;
-        dialogRef.current?.focus();
-        return undefined;
-    }, [open]);
-
-    React.useEffect(() => {
-        if (open) {
-            wasOpen.current = true;
-            return undefined;
-        }
-        if (!wasOpen.current) return undefined;
-        wasOpen.current = false;
-        const back = openerRef.current;
-        openerRef.current = null;
-        if (back && back.isConnected) back.focus();
-        else fabRef.current?.focus();
-        return undefined;
-    }, [open]);
-
-    React.useEffect(() => {
-        if (!open) return undefined;
-        const onKey = (event) => {
-            if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                onClose();
-                return;
-            }
-            if (event.key !== 'Tab') return;
-            const node = dialogRef.current;
-            if (!node) return;
-            const focusable = focusableIn(node);
-            if (!focusable.length) {
-                event.preventDefault();
-                node.focus();
-                return;
-            }
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-            const active = document.activeElement;
-            const inside = node.contains(active);
-            if (!inside) {
-                event.preventDefault();
-                (event.shiftKey ? last : first).focus();
-                return;
-            }
-            if (event.shiftKey && (active === first || active === node)) {
-                event.preventDefault();
-                last.focus();
-            } else if (!event.shiftKey && active === last) {
-                event.preventDefault();
-                first.focus();
-            }
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [open, onClose]);
+    useDialogFocus(dialogRef, open, onClose, fabRef);
 
     if (!open) {
         return (
             <button
                 ref={fabRef}
                 onClick={() => {
-                    openerRef.current = fabRef.current;
                     onOpen();
                 }}
                 type="button"

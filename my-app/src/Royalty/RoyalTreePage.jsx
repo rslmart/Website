@@ -1380,8 +1380,7 @@ class RoyalTree extends Component {
       return;
     }
 
-    const previousSelected = this.state.selectedMonarchs;
-    this.setState({ selectedMonarchs: selected, loading: true, error: null });
+    this.setState({ loading: true, error: null });
     try {
       const payloads = await Promise.all(
           selected.map(m => loadGzipJson(royaltyUrl(m + '.json.gz')))
@@ -1389,14 +1388,15 @@ class RoyalTree extends Component {
       // A newer selection superseded this request while it was in flight.
       if (token !== this.loadToken) return;
 
-      // Cache so the bridging/rank knobs can re-merge without re-fetching.
+      // Commit the selection/title only after payloads arrive.
       this.loadedPayloads = payloads;
       this.loadedSelected = selected;
+      this.setState({ selectedMonarchs: selected });
       this.renderMerged(payloads, selected, this.state.bridgeOptions, this.state.rankOptions);
     } catch (error) {
       if (token !== this.loadToken) return;
       console.error(`Failed to load monarchies "${selected.join(', ')}":`, error);
-      this.setState({ loading: false, error: error.message, selectedMonarchs: previousSelected });
+      this.setState({ loading: false, error: error.message });
     }
   };
 

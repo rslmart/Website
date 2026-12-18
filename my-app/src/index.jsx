@@ -99,26 +99,22 @@ function RouteFocus() {
 }
 
 const RELOAD_FLAG = "route-chunk-reload";
-let reloadAttemptedInMemory = false;
 
 function readReloadFlag() {
     try {
-        const value = sessionStorage.getItem(RELOAD_FLAG);
-        if (value) return value;
+        return { ok: true, value: sessionStorage.getItem(RELOAD_FLAG) };
     } catch {
-        // Storage unavailable or throwing: fall back to the in-memory guard.
+        return { ok: false, value: null };
     }
-    return reloadAttemptedInMemory ? "1" : null;
 }
 
 function writeReloadFlag(value) {
-    if (value) reloadAttemptedInMemory = true;
-    else reloadAttemptedInMemory = false;
     try {
         if (value) sessionStorage.setItem(RELOAD_FLAG, value);
         else sessionStorage.removeItem(RELOAD_FLAG);
+        return true;
     } catch {
-        // Storage unavailable (private mode etc.): the in-memory flag still guards.
+        return false;
     }
 }
 
@@ -131,18 +127,15 @@ function RouteError() {
         .test(String(error?.message ?? error));
 
     useEffect(() => {
-        if (!isChunkError || readReloadFlag()) return;
-        let written = false;
-        try {
-            sessionStorage.setItem(RELOAD_FLAG, "1");
-            written = true;
-        } catch {
-            // Storage unavailable or throwing: do not reload without a persisted guard.
-        }
-        if (written) {
-            reloadAttemptedInMemory = true;
-            window.location.reload();
-        }
+        if (!isChunkError) return;
+        const read = readReloadFlag();
+        // If storage cannot be read, do not auto-reload.
+        if (!read.ok) return;
+        // Already attempted a reload in a previous load.
+        if (read.value) return;
+        // Only auto-reload when the guard flag can be persisted.
+        if (!writeReloadFlag("1")) return;
+        window.location.reload();
     }, [isChunkError]);
 
     return (
