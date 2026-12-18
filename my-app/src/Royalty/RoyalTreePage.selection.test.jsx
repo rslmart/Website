@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cytoscape from "cytoscape";
 import RoyalTreePage from "./RoyalTreePage";
+import { layoutGraph } from "./royalTreeLayout";
 
 const MONARCHIES = ["England", "France", "Spain"];
 const PEOPLE = {
@@ -39,6 +40,20 @@ function deferred() {
         reject = rej;
     });
     return { promise, resolve, reject };
+}
+
+class ControllableWorker {
+    static instances = [];
+    constructor() {
+        this.messages = [];
+        ControllableWorker.instances.push(this);
+    }
+    postMessage(message) { this.messages.push(message); }
+    terminate() {}
+    replyLast(result) {
+        const { id } = this.messages.at(-1);
+        this.onmessage({ data: { id, result } });
+    }
 }
 
 function graphNodeIds() {
@@ -92,6 +107,7 @@ describe("RoyalTreePage deferred selection", () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it("ticks rapid B and C selections immediately, then commits A+B+C from the latest request", async () => {
@@ -128,6 +144,31 @@ describe("RoyalTreePage deferred selection", () => {
         await waitFor(() => expect(title()).toBe("England, France"));
         expectSelection(["England", "France"]);
         await expectGraph(["a", "b"]);
+    });
+
+    it("keeps a newer load error when an older selection finishes laying out", async () => {
+        const b = deferred();
+        const c = deferred();
+        mockFetches({ France: b, Spain: c });
+        await renderLoadedA();
+        ControllableWorker.instances = [];
+        vi.stubGlobal("Worker", ControllableWorker);
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        await act(async () => b.resolve(okJson(payload("France"))));
+        await waitFor(() => expect(ControllableWorker.instances[0]?.messages).toHaveLength(1));
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "Spain" }));
+        await act(async () => c.resolve({ ok: false, status: 503 }));
+        const error = await screen.findByText(/Failed to load data: Failed to load .*Spain\.json\.gz \(503\)/);
+        expectSelection(["England", "France"]);
+
+        const worker = ControllableWorker.instances[0];
+        await act(async () => worker.replyLast(layoutGraph(worker.messages[0].elements)));
+        await expectGraph(["a", "b"]);
+        expect(error).toBeInTheDocument();
+        expectSelection(["England", "France"]);
+        expect(title()).toBe("England, France");
     });
 
     it("keeps committed legend names and counts aligned during a pending removal", async () => {
@@ -191,24 +232,24 @@ describe("RoyalTreePage deferred selection", () => {
         await expectGraph(["a"]);
     });
 
-    it("ignores late B after A, pending B, then rejected pending C", async () => {
+    it("ignores a stale B failure after the newer C selection succeeds", async () => {
         const b = deferred();
         const c = deferred();
-        mockFetches({ France: b, Spain: c });
+        const overrides = { France: b, Spain: c };
+        mockFetches(overrides);
         await renderLoadedA();
 
         fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
-        expect(title()).toBe("England");
+        overrides.France = { promise: Promise.resolve(okJson(payload("France"))) };
         fireEvent.click(screen.getByRole("checkbox", { name: "Spain" }));
-        expect(title()).toBe("England");
-        expectSelection(["England", "France", "Spain"]);
-        await act(async () => c.reject(new Error("C request failed")));
-        await screen.findByText("Failed to load data: C request failed");
+        await act(async () => c.resolve(okJson(payload("Spain"))));
+        await waitFor(() => expect(title()).toBe("England, France, Spain"));
+        await expectGraph(["a", "b", "c"]);
 
-        await act(async () => b.resolve(okJson(payload("France"))));
-        expect(title()).toBe("England");
-        expectSelection(["England"]);
-        await expectGraph(["a"]);
-        expect(screen.queryByText("B Monarch")).toBeNull();
+        await act(async () => b.reject(new Error("stale B failure")));
+        expect(screen.queryByText("Failed to load data: stale B failure")).toBeNull();
+        expect(title()).toBe("England, France, Spain");
+        expectSelection(["England", "France", "Spain"]);
+        await expectGraph(["a", "b", "c"]);
     });
 });

@@ -743,7 +743,10 @@ class Hurricane extends Component {
         if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (evt.target && evt.target.isContentEditable)) {
             return;
         }
-        if (this.state.helpOpen || this.state.sourcesOpen || this.state.controlsDrawerOpen || this.state.settingsOpen) {
+        const isMobile = this.props.viewport && this.props.viewport.isMobile;
+        if (this.state.helpOpen
+            || (!isMobile && (this.state.sourcesOpen || this.state.settingsOpen))
+            || (isMobile && this.state.controlsDrawerOpen)) {
             return;
         }
         const pan = { w: [0, 1], a: [-1, 0], s: [0, -1], d: [1, 0] }[evt.key && evt.key.toLowerCase()];

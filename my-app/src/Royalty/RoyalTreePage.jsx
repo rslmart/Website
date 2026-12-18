@@ -1407,6 +1407,7 @@ class RoyalTree extends Component {
   // views also splice in the chains connecting dynasties up to their most-recent
   // common ancestors (see mergeMonarchies).
   renderMerged = async (payloads, selected, bridgeOptions, rankOptions, force = false) => {
+    const loadAtStart = this.loadToken;
     mark('merge');
     const merged = mergeMonarchies(payloads, selected, bridgeOptions, rankOptions);
     const peopleCount = Object.keys(merged.data).length;
@@ -1472,7 +1473,7 @@ class RoyalTree extends Component {
           peopleList: merged.peopleList,
           sharedList: merged.sharedList,
           rootId: merged.highlightedNodes[0] || '',
-          error: null,
+          ...(this.loadToken === loadAtStart ? { error: null } : {}),
           focusedPersonId: null,
           focusBadges: [],
           focusExpandedUp: {},

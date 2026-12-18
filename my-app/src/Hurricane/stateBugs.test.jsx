@@ -424,6 +424,41 @@ describe("hurricane keyboard shortcuts", () => {
         expectSelectedPoint(secondPoint);
     });
 
+    it("restores stepping and panning when an open phone drawer becomes desktop controls", async () => {
+        const originalWidth = window.innerWidth;
+        const listeners = new Set();
+        let mobile = true;
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+        vi.spyOn(window, "matchMedia").mockImplementation(query => ({
+            matches: query.includes("max-width: 768px") ? mobile : false,
+            media: query,
+            addEventListener(type, listener) { if (type === "change") listeners.add(listener); },
+            removeEventListener(type, listener) { listeners.delete(listener); },
+            addListener(listener) { listeners.add(listener); },
+            removeListener(listener) { listeners.delete(listener); },
+            dispatchEvent: () => false,
+        }));
+        try {
+            await renderMap();
+            clickFirstPoint();
+            fireEvent.click(screen.getByRole("button", { name: "Controls" }));
+            expect(screen.getByRole("dialog", { name: "Controls" })).toBeInTheDocument();
+
+            mobile = false;
+            Object.defineProperty(window, "innerWidth", { configurable: true, value: 1200 });
+            act(() => listeners.forEach(listener => listener()));
+            expect(screen.queryByRole("dialog", { name: "Controls" })).not.toBeInTheDocument();
+            act(() => { key("keydown", "ArrowRight"); });
+            expectSelectedPoint(secondPoint);
+
+            const { longitude } = lastDeckProps.current.viewState;
+            act(() => { key("keydown", "d"); });
+            expect(lastDeckProps.current.viewState.longitude).toBeGreaterThan(longitude);
+        } finally {
+            Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+        }
+    });
+
     it("suspends shortcuts in the phone Controls drawer without intercepting dialog keys", async () => {
         const originalWidth = window.innerWidth;
         Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
