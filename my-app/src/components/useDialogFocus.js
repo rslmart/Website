@@ -15,7 +15,9 @@ export function useDialogFocus(dialogRef, open, onClose, fallbackRef, explicitOp
 
     React.useEffect(() => {
         if (!open) return undefined;
-        openerRef.current = explicitOpenerRef?.current ?? document.activeElement;
+        // A caller that tracks its own opener (HelpModal) uses only that; when it
+        // opened without one (auto-open on first visit) the fallback takes over.
+        openerRef.current = explicitOpenerRef ? explicitOpenerRef.current : document.activeElement;
         wasOpen.current = true;
         dialogRef.current?.focus();
         return undefined;

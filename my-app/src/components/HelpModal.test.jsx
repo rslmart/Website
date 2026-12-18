@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import HelpModal from './HelpModal';
 
-function Harness() {
-    const [open, setOpen] = useState(false);
+function Harness({ initialOpen = false }) {
+    const [open, setOpen] = useState(initialOpen);
     return (
         <HelpModal
             open={open}
@@ -38,6 +38,14 @@ describe('HelpModal', () => {
     it('closes on Escape and returns focus to the help button', async () => {
         render(<Harness />);
         await userEvent.click(screen.getByRole('button', { name: 'Open help' }));
+        await userEvent.keyboard('{Escape}');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Open help' })).toHaveFocus();
+    });
+
+    it('returns focus to the help button after an auto-opened guide closes', async () => {
+        render(<Harness initialOpen />);
+        expect(screen.getByRole('dialog')).toHaveFocus();
         await userEvent.keyboard('{Escape}');
         expect(screen.queryByRole('dialog')).toBeNull();
         expect(screen.getByRole('button', { name: 'Open help' })).toHaveFocus();
