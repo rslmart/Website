@@ -100,7 +100,7 @@ function RouteFocus() {
 
 const RELOAD_FLAG = "route-chunk-reload";
 
-function readReloadFlag() {
+export function readReloadFlag() {
     try {
         return { ok: true, value: sessionStorage.getItem(RELOAD_FLAG) };
     } catch {
@@ -108,7 +108,7 @@ function readReloadFlag() {
     }
 }
 
-function writeReloadFlag(value) {
+export function writeReloadFlag(value) {
     try {
         if (value) sessionStorage.setItem(RELOAD_FLAG, value);
         else sessionStorage.removeItem(RELOAD_FLAG);
@@ -121,7 +121,7 @@ function writeReloadFlag(value) {
 /* Shown when a route throws or its chunk fails to download. A failed chunk
    usually means a deploy replaced the hashed assets under an open tab, so
    reload once to pick up the new build; the flag stops a reload loop. */
-function RouteError() {
+export function RouteError() {
     const error = useRouteError();
     const isChunkError = /dynamically imported module|module script failed|error loading dynamically imported|unable to preload css/i
         .test(String(error?.message ?? error));
@@ -204,5 +204,7 @@ const router = createBrowserRouter(
 );
 
 const rootElement = document.getElementById("root");
-const root = createRoot(rootElement);
-root.render(<RouterProvider router={router} future={{ v7_startTransition: true }} />);
+if (rootElement) {
+    const root = createRoot(rootElement);
+    root.render(<RouterProvider router={router} future={{ v7_startTransition: true }} />);
+}

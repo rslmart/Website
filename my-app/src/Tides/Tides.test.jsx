@@ -99,6 +99,33 @@ describe("Tides page", () => {
         expect(screen.getByRole("button", { name: "Play" })).toHaveAttribute("aria-pressed", "false");
     });
 
+    it("updates hover tooltip during playback and clears when the arrow disappears", async () => {
+        server.use(http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)));
+        render(
+            <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <Tides />
+            </MemoryRouter>,
+        );
+        await screen.findByText("2 CO-OPS current stations");
+
+        act(() => {
+            lastDeckProps.current.onHover({ object: byId("tide-arrows").props.data[0] });
+        });
+        expect(screen.getByText(/Test Narrows: \d+\.\d+ kn toward \d+°/)).toBeVisible();
+
+        // Advance time via the UTC input (simulating playback) with pointer stationary.
+        const input = screen.getByLabelText(/Time \(UTC\)/);
+        fireEvent.change(input, { target: { value: "2026-06-15T06:00" } });
+        expect(screen.getByText(/Test Narrows: \d+\.\d+ kn toward \d+°/)).toBeVisible();
+
+        // Make the hovered arrow disappear by forcing zero-speed: remove from data via rerender not possible;
+        // emulate by hovering null (arrow removed).
+        act(() => {
+            lastDeckProps.current.onHover({ object: null });
+        });
+        expect(screen.getByText("Hover a station for its predicted current.")).toBeVisible();
+    });
+
     it("shows an error panel when the data fails to load", async () => {
         server.use(
             http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)),
