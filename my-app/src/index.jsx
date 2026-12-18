@@ -99,21 +99,26 @@ function RouteFocus() {
 }
 
 const RELOAD_FLAG = "route-chunk-reload";
+let reloadAttemptedInMemory = false;
 
 function readReloadFlag() {
     try {
-        return sessionStorage.getItem(RELOAD_FLAG);
+        const value = sessionStorage.getItem(RELOAD_FLAG);
+        if (value) return value;
     } catch {
-        return null;
+        // Storage unavailable or throwing: fall back to the in-memory guard.
     }
+    return reloadAttemptedInMemory ? "1" : null;
 }
 
 function writeReloadFlag(value) {
+    if (value) reloadAttemptedInMemory = true;
+    else reloadAttemptedInMemory = false;
     try {
         if (value) sessionStorage.setItem(RELOAD_FLAG, value);
         else sessionStorage.removeItem(RELOAD_FLAG);
     } catch {
-        // Storage unavailable (private mode etc.): skip the guard.
+        // Storage unavailable (private mode etc.): the in-memory flag still guards.
     }
 }
 
@@ -126,8 +131,16 @@ function RouteError() {
         .test(String(error?.message ?? error));
 
     useEffect(() => {
-        if (isChunkError && !readReloadFlag()) {
-            writeReloadFlag("1");
+        if (!isChunkError || readReloadFlag()) return;
+        let written = false;
+        try {
+            sessionStorage.setItem(RELOAD_FLAG, "1");
+            written = true;
+        } catch {
+            // Storage unavailable or throwing: do not reload without a persisted guard.
+        }
+        if (written) {
+            reloadAttemptedInMemory = true;
             window.location.reload();
         }
     }, [isChunkError]);

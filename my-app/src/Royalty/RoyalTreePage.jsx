@@ -1380,6 +1380,7 @@ class RoyalTree extends Component {
       return;
     }
 
+    const previousSelected = this.state.selectedMonarchs;
     this.setState({ selectedMonarchs: selected, loading: true, error: null });
     try {
       const payloads = await Promise.all(
@@ -1395,7 +1396,7 @@ class RoyalTree extends Component {
     } catch (error) {
       if (token !== this.loadToken) return;
       console.error(`Failed to load monarchies "${selected.join(', ')}":`, error);
-      this.setState({ loading: false, error: error.message });
+      this.setState({ loading: false, error: error.message, selectedMonarchs: previousSelected });
     }
   };
 

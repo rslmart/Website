@@ -249,7 +249,7 @@ export default function Tides() {
         return list;
     }, [arrows, viewState.zoom, timeMs, frame, surfaceVisible, verticalExaggeration]);
 
-    const hoveredArrow = hovered && arrows.find((a) => a.id === hovered.id) ? hovered : null;
+    const hoveredArrow = hovered ? arrows.find((a) => a.id === hovered.id) ?? null : null;
 
     return (
         <main className="tides-page">
