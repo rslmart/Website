@@ -214,3 +214,62 @@ describe("hurricane storm and point filters", () => {
         expect(status.data.every(point => point.status === "TS")).toBe(true);
     });
 });
+
+describe("BOLAVEN cross-year month filter", () => {
+    function bolavenStorm() {
+        return storm({
+            id: "BOLAVEN",
+            name: "BOLAVEN",
+            season: 2017,
+            track_points: [
+                point({ id: "BOLAVEN", year: 2017, month: 12, hours: 0 }),
+                point({ id: "BOLAVEN", year: 2018, month: 1, hours: 6 }),
+            ],
+        });
+    }
+    function base(overrides = {}) {
+        return view({
+            storms: { BOLAVEN: bolavenStorm() },
+            name: "",
+            minYear: 2017,
+            maxYear: 2018,
+            ...overrides,
+        });
+    }
+
+    it("storm mode: June-only excludes the storm", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.STORM, minMonth: 6, maxMonth: 6 }));
+        expect(Object.keys(out.data)).toEqual([]);
+    });
+    it("storm mode: December-only excludes the storm", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.STORM, minMonth: 12, maxMonth: 12 }));
+        expect(Object.keys(out.data)).toEqual([]);
+    });
+    it("storm mode: January-only excludes the storm", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.STORM, minMonth: 1, maxMonth: 1 }));
+        expect(Object.keys(out.data)).toEqual([]);
+    });
+    it("storm mode: 1-12 includes the storm", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.STORM, minMonth: 1, maxMonth: 12 }));
+        expect(Object.keys(out.data)).toEqual(["BOLAVEN"]);
+    });
+
+    it("point mode: June-only shows no points", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 6, maxMonth: 6 }));
+        expect(out.data.length).toBe(0);
+    });
+    it("point mode: December-only shows only December points", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 12, maxMonth: 12 }));
+        expect(out.data.length).toBe(1);
+        expect(out.data.every(p => p.month === 12)).toBe(true);
+    });
+    it("point mode: January-only shows only January points", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 1, maxMonth: 1 }));
+        expect(out.data.length).toBe(1);
+        expect(out.data.every(p => p.month === 1)).toBe(true);
+    });
+    it("point mode: 1-12 shows all points", () => {
+        const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 1, maxMonth: 12 }));
+        expect(out.data.length).toBe(2);
+    });
+});

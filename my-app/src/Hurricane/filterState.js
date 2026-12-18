@@ -77,8 +77,7 @@ function stormPassesFilters(storm, view) {
         && (view.name ? storm.name.startsWith(view.name.toUpperCase()) : true)
         && storm.season >= view.minYear
         && storm.season <= view.maxYear
-        && storm.track_points[0].month >= view.minMonth
-        && storm.track_points[storm.track_points.length - 1].month <= view.maxMonth
+        && storm.track_points.every(point => point.month >= view.minMonth && point.month <= view.maxMonth)
         && (view.showSpurs || !isSpurTrack(storm))
         && hasWindInRange(storm.max_wind, view.minWind, view.maxWind)
         && (view.filterByPressure ? storm.min_pressure && storm.min_pressure >= view.minPressure : true)

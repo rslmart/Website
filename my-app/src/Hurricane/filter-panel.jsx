@@ -36,16 +36,16 @@ function FilterPanel(props) {
     const fields = (
                     <div>
                         <div key={'plotType'} className="select" style={{marginTop: 10}}>
-                            <label>Mode: </label>
-                            <select name="plotType" value={plotType} onChange={evt => onChange(evt)}>
+                            <label htmlFor="plotType">Mode: </label>
+                            <select id="plotType" name="plotType" value={plotType} onChange={evt => onChange(evt)}>
                                 {Object.values(plotTypeOptions).map(option =>
                                     <option key={option} value={option}>{option}</option>)}
                             </select>
                         </div>
 
                         <div key={'basin'} className="select" style={{marginTop: 10}}>
-                            <label>Basin: </label>
-                            <select name="basin" value={basin} onChange={evt => onChange(evt)}>
+                            <label htmlFor="basin">Basin: </label>
+                            <select id="basin" name="basin" value={basin} onChange={evt => onChange(evt)}>
                                 {Object.keys(basinOptions).map(key=>
                                     <option key={key} value={key}>{basinOptions[key]}</option>)}
                             </select>
@@ -53,9 +53,9 @@ function FilterPanel(props) {
 
                         {plotType === "Storm" &&
                             <div key={'name'} className="input">
-                                <label>Name: </label>
+                                <label htmlFor="name">Name: </label>
                                 <input
-                                    name="name"
+                                    id="name" name="name"
                                     type="text"
                                     value={name}
                                     onChange={evt => onChange(evt)}
@@ -64,9 +64,9 @@ function FilterPanel(props) {
                         }
 
                         <div key={'minYear'} className="input">
-                            <label>Min Year: </label>
+                            <label htmlFor="minYear">Min Year: </label>
                             <input
-                                name="minYear"
+                                id="minYear" name="minYear"
                                 type="number"
                                 value={minYear}
                                 min={seasonMin}
@@ -76,9 +76,9 @@ function FilterPanel(props) {
                         </div>
 
                         <div key={'maxYear'} className="input">
-                            <label>Max Year: </label>
+                            <label htmlFor="maxYear">Max Year: </label>
                             <input
-                                name="maxYear"
+                                id="maxYear" name="maxYear"
                                 type="number"
                                 value={maxYear}
                                 min={seasonMin}
@@ -88,9 +88,9 @@ function FilterPanel(props) {
                         </div>
 
                         <div key={'minMonth'} className="input">
-                            <label>Min Month: {minMonth}</label>
+                            <label htmlFor="minMonth">Min Month: {minMonth}</label>
                             <input
-                                name="minMonth"
+                                id="minMonth" name="minMonth"
                                 type="range"
                                 value={minMonth}
                                 min={1}
@@ -100,9 +100,9 @@ function FilterPanel(props) {
                         </div>
 
                         <div key={'maxMonth'} className="input">
-                            <label>Max Month: {maxMonth}</label>
+                            <label htmlFor="maxMonth">Max Month: {maxMonth}</label>
                             <input
-                                name="maxMonth"
+                                id="maxMonth" name="maxMonth"
                                 type="range"
                                 value={maxMonth}
                                 min={1}
@@ -112,8 +112,9 @@ function FilterPanel(props) {
                         </div>
 
                         <div key={'filterByPressure'} className="input">
-                            <label>Filter by Pressure:</label>
+                            <label htmlFor="filterByPressure">Filter by Pressure:</label>
                             <input
+                                id="filterByPressure"
                                 type="checkbox"
                                 name="filterByPressure"
                                 value={filterByPressure}
@@ -124,9 +125,9 @@ function FilterPanel(props) {
                         {filterByPressure &&
                             (<div>
                                 <div key={'minPressure'} className="input">
-                                    <label>Min Pressure: {minPressure} mb</label>
+                                    <label htmlFor="minPressure">Min Pressure: {minPressure} mb</label>
                                     <input
-                                        name="minPressure"
+                                        id="minPressure" name="minPressure"
                                         type="range"
                                         value={minPressure}
                                         min={870}
@@ -137,9 +138,9 @@ function FilterPanel(props) {
                                 </div>
 
                                 <div key={'maxPressure'} className="input">
-                                    <label>Max Pressure: {maxPressure} mb</label>
+                                    <label htmlFor="maxPressure">Max Pressure: {maxPressure} mb</label>
                                     <input
-                                        name="maxPressure"
+                                        id="maxPressure" name="maxPressure"
                                         type="range"
                                         value={maxPressure}
                                         min={870}
@@ -152,9 +153,9 @@ function FilterPanel(props) {
                         }
 
                         <div key={'minWind'} className="input">
-                            <label>Min Wind: {minWind} kt</label>
+                            <label htmlFor="minWind">Min Wind: {minWind} kt</label>
                             <input
-                                name="minWind"
+                                id="minWind" name="minWind"
                                 type="range"
                                 value={minWind}
                                 min={0}
@@ -165,9 +166,9 @@ function FilterPanel(props) {
                         </div>
 
                         <div key={'maxWind'} className="input">
-                            <label>Max Wind: {maxWind} kt</label>
+                            <label htmlFor="maxWind">Max Wind: {maxWind} kt</label>
                             <input
-                                name="maxWind"
+                                id="maxWind" name="maxWind"
                                 type="range"
                                 value={maxWind}
                                 min={0}
@@ -178,8 +179,8 @@ function FilterPanel(props) {
                         </div>
 
                         <div key={'systemStatus'} className="select">
-                            <label>System Status: </label>
-                            <select name="systemStatus" value={systemStatus} onChange={evt => onChange(evt)}>
+                            <label htmlFor="systemStatus">System Status: </label>
+                            <select id="systemStatus" name="systemStatus" value={systemStatus} onChange={evt => onChange(evt)}>
                                 {Object.keys(systemStatusOptions).map(option =>
                                     <option key={option} value={option}>{option}</option>)}
                             </select>
@@ -197,8 +198,9 @@ function FilterPanel(props) {
 
                         {plotType === "Storm" && <div>
                             <div key={'showSpurs'} className="input">
-                                <label>Show spur tracks:</label>
+                                <label htmlFor="showSpurs">Show spur tracks:</label>
                                 <input
+                                    id="showSpurs"
                                     type="checkbox"
                                     name="showSpurs"
                                     checked={!!showSpurs}
@@ -207,8 +209,9 @@ function FilterPanel(props) {
                             </div>
 
                             <div key={'showMaxWindPoly'} className="input">
-                                <label>Show Max Wind Radii:</label>
+                                <label htmlFor="showMaxWindPoly">Show Max Wind Radii:</label>
                                 <input
+                                    id="showMaxWindPoly"
                                     type="checkbox"
                                     name="showMaxWindPoly"
                                     checked={!!showMaxWindPoly}
@@ -217,8 +220,9 @@ function FilterPanel(props) {
                             </div>
 
                             <div key={'showWindPoly'} className="input">
-                                <label>Show 34/50/64 Wind Radii:</label>
+                                <label htmlFor="showWindPoly">Show 34/50/64 Wind Radii:</label>
                                 <input
+                                    id="showWindPoly"
                                     type="checkbox"
                                     name="showWindPoly"
                                     checked={!!showWindPoly}
@@ -229,8 +233,9 @@ function FilterPanel(props) {
                         }
 
                         {plotType === "Scatter Plot" && <div key={'only6Hour'} className="input">
-                            <label>Only 6 Hour Points:</label>
+                            <label htmlFor="only6Hour">Only 6 Hour Points:</label>
                             <input
+                                id="only6Hour"
                                 type="checkbox"
                                 name="only6Hour"
                                 checked={!!only6Hour}

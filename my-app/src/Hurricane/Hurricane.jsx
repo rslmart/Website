@@ -736,8 +736,14 @@ class Hurricane extends Component {
     // Arrow keys step the selected storm. WASD pans the map. Arrow keys do not
     // pan. Skip both while a form control is focused.
     handleKeyDown = (evt) => {
+        if (evt.ctrlKey || evt.metaKey || evt.altKey || evt.shiftKey) {
+            return;
+        }
         const tag = evt.target && evt.target.tagName;
         if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (evt.target && evt.target.isContentEditable)) {
+            return;
+        }
+        if (this.state.helpOpen || this.state.sourcesOpen || this.state.controlsDrawerOpen || this.state.settingsOpen) {
             return;
         }
         const pan = { w: [0, 1], a: [-1, 0], s: [0, -1], d: [1, 0] }[evt.key && evt.key.toLowerCase()];
