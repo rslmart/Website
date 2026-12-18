@@ -7,7 +7,7 @@ vi.mock("react-router-dom", async () => {
     return { ...actual, useRouteError: () => ({ message: "Failed to fetch dynamically imported module" }) };
 });
 
-import { RouteError, readReloadFlag, writeReloadFlag } from "./index";
+import { RouteError } from "./index";
 
 describe("chunk reload guard", () => {
     let reloadSpy;
@@ -48,10 +48,13 @@ describe("chunk reload guard", () => {
     });
 
     it("does not reload again after the flag is stored (module re-import)", async () => {
-        sessionStorage.setItem("route-chunk-reload", "1");
+        render(<RouteError />);
+        expect(reloadSpy).toHaveBeenCalledTimes(1);
+        expect(sessionStorage.getItem("route-chunk-reload")).toBe("1");
+
         vi.resetModules();
-        const mod = await import("./index");
-        // Re-render not needed; helper confirms flag present.
-        expect(readReloadFlag()).toBeTruthy();
+        const { RouteError: ReimportedRouteError } = await import("./index");
+        render(<ReimportedRouteError />);
+        expect(reloadSpy).toHaveBeenCalledTimes(1);
     });
 });

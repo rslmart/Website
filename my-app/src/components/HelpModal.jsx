@@ -9,13 +9,6 @@ export const helpSectionTitle = { margin: '16px 0 6px', fontSize: 15, color: 'va
 export const helpList = { margin: '0 0 0 2px', paddingLeft: 18 };
 export const helpListItem = { marginBottom: 4 };
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function focusableIn(node) {
-    if (!node) return [];
-    return [...node.querySelectorAll(FOCUSABLE)].filter((el) => el.getAttribute('tabindex') !== '-1');
-}
-
 function HelpModal({
     open,
     onOpen,
@@ -27,15 +20,17 @@ function HelpModal({
 }) {
     const dialogRef = React.useRef(null);
     const fabRef = React.useRef(null);
+    const openerRef = React.useRef(null);
     const titleId = React.useId();
 
-    useDialogFocus(dialogRef, open, onClose, fabRef);
+    useDialogFocus(dialogRef, open, onClose, fabRef, openerRef);
 
     if (!open) {
         return (
             <button
                 ref={fabRef}
-                onClick={() => {
+                onClick={(event) => {
+                    openerRef.current = event.currentTarget;
                     onOpen();
                 }}
                 type="button"

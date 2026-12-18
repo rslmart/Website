@@ -2,7 +2,7 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { lastDeckProps } from "../test/mocks/deckglReact";
 import { server } from "../test/networkGuard";
 import Tides from "./Tides";
@@ -100,30 +100,53 @@ describe("Tides page", () => {
     });
 
     it("updates hover tooltip during playback and clears when the arrow disappears", async () => {
-        server.use(http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)));
+        const playbackPayload = {
+            meta: payload.meta,
+            stations: [{
+                ...station("TEST1", "Test Narrows", 40.6, -74.0, 317),
+                cons: [["M2", 28.984104, 100, 160, 0, 0]],
+            }],
+        };
+        server.use(http.get("*/tides/stations.json.gz", () => HttpResponse.json(playbackPayload)));
         render(
             <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                 <Tides />
             </MemoryRouter>,
         );
-        await screen.findByText("2 CO-OPS current stations");
+        await screen.findByText("1 CO-OPS current stations");
+        fireEvent.change(screen.getByLabelText(/Time \(UTC\)/), { target: { value: "2026-06-15T00:00" } });
 
         act(() => {
             lastDeckProps.current.onHover({ object: byId("tide-arrows").props.data[0] });
         });
-        expect(screen.getByText(/Test Narrows: \d+\.\d+ kn toward \d+°/)).toBeVisible();
+        const initialText = screen.getByRole("status").textContent;
+        vi.useFakeTimers();
+        try {
+            fireEvent.click(screen.getByRole("button", { name: "Play" }));
+            act(() => vi.advanceTimersByTime(1000));
 
-        // Advance time via the UTC input (simulating playback) with pointer stationary.
-        const input = screen.getByLabelText(/Time \(UTC\)/);
-        fireEvent.change(input, { target: { value: "2026-06-15T06:00" } });
-        expect(screen.getByText(/Test Narrows: \d+\.\d+ kn toward \d+°/)).toBeVisible();
+            let arrow = byId("tide-arrows")?.props.data.find((item) => item.id === "TEST1");
+            expect(arrow).toBeTruthy();
+            const playingText = `${arrow.name}: ${arrow.speedKn.toFixed(2)} kn toward ${arrow.direction.toFixed(0)}°`;
+            expect(playingText).not.toBe(initialText);
+            expect(screen.getByRole("status").textContent).toBe(playingText);
 
-        // Make the hovered arrow disappear by forcing zero-speed: remove from data via rerender not possible;
-        // emulate by hovering null (arrow removed).
-        act(() => {
-            lastDeckProps.current.onHover({ object: null });
-        });
-        expect(screen.getByText("Hover a station for its predicted current.")).toBeVisible();
+            let removed = false;
+            for (let step = 0; step < 32; step += 1) {
+                act(() => vi.advanceTimersByTime(250));
+                arrow = byId("tide-arrows")?.props.data.find((item) => item.id === "TEST1");
+                if (!arrow) {
+                    removed = true;
+                    break;
+                }
+                const expected = `${arrow.name}: ${arrow.speedKn.toFixed(2)} kn toward ${arrow.direction.toFixed(0)}°`;
+                expect(screen.getByRole("status").textContent).toBe(expected);
+            }
+            expect(removed).toBe(true);
+            expect(screen.getByRole("status").textContent).toBe("Hover a station for its predicted current.");
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("shows an error panel when the data fails to load", async () => {

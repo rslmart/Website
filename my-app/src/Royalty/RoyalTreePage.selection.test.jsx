@@ -1,20 +1,149 @@
 import React from "react";
+import { gzipSync } from "node:zlib";
 import { MemoryRouter } from "react-router-dom";
-import { render, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import cytoscape from "cytoscape";
 import RoyalTreePage from "./RoyalTreePage";
 
-// Minimal smoke test: component renders without crashing when fetch is mocked.
-describe("RoyalTreePage selection", () => {
-    beforeEach(() => {
-        vi.spyOn(global, "fetch").mockResolvedValue({
-            ok: true,
-            json: async () => ({ monarchies: ["England"] }),
-            arrayBuffer: async () => new ArrayBuffer(0),
-        });
+const MONARCHIES = ["England", "France", "Spain"];
+const PEOPLE = {
+    England: { id: "a", label: "A Monarch" },
+    France: { id: "b", label: "B Monarch" },
+    Spain: { id: "c", label: "C Monarch" },
+};
+
+function gzipJson(value) {
+    const bytes = gzipSync(JSON.stringify(value));
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+function okJson(value) {
+    return { ok: true, status: 200, arrayBuffer: async () => gzipJson(value) };
+}
+
+function payload(monarchy) {
+    const person = { ...PEOPLE[monarchy], "sex or gender": "male" };
+    return {
+        nodes: { [person.id]: person },
+        extendedNodes: { [person.id]: person },
+        monarchList: [person.id],
+    };
+}
+
+function deferred() {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
     });
-    it("renders", async () => {
-        render(<MemoryRouter><RoyalTreePage viewport={{ isMobile: false, width: 1200 }} /></MemoryRouter>);
-        await waitFor(() => expect(document.body).toBeTruthy());
+    return { promise, resolve, reject };
+}
+
+function graphNodeIds() {
+    const calls = cytoscape.instances.flatMap((instance) => instance.add.mock.calls).filter(([elements]) =>
+        Array.isArray(elements) && elements.some((element) => element.group === "nodes")
+    );
+    const elements = calls.at(-1)?.[0] ?? [];
+    return elements.filter((element) => element.group === "nodes").map((element) => element.data.id).sort();
+}
+
+function title() {
+    return document.querySelector(".royal-tree-title")?.textContent;
+}
+
+async function expectGraph(ids) {
+    await waitFor(() => expect(graphNodeIds()).toEqual([...ids].sort()));
+}
+
+function expectSelection(selected) {
+    for (const monarchy of MONARCHIES) {
+        expect(screen.getByRole("checkbox", { name: monarchy })).toHaveProperty("checked", selected.includes(monarchy));
+    }
+}
+
+function mockFetches(overrides = {}) {
+    vi.spyOn(global, "fetch").mockImplementation(async (url) => {
+        const name = String(url).split("/").at(-1);
+        if (name === "index.json") return okJson({ monarchies: MONARCHIES });
+        if (name === "houses.json") return { ok: false, status: 404 };
+        const monarchy = name.replace(/\.json\.gz$/, "");
+        if (overrides[monarchy]) return overrides[monarchy].promise;
+        if (PEOPLE[monarchy]) return okJson(payload(monarchy));
+        throw new Error(`Unexpected fetch: ${url}`);
+    });
+}
+
+async function renderLoadedA() {
+    render(<MemoryRouter><RoyalTreePage /></MemoryRouter>);
+    await screen.findByRole("checkbox", { name: "France" });
+    await expectGraph(["a"]);
+    expect(title()).toBe("England");
+    expectSelection(["England"]);
+}
+
+describe("RoyalTreePage deferred selection", () => {
+    beforeEach(() => {
+        cytoscape.instances.length = 0;
+        window.localStorage.setItem("royaltyHelpSeen", "1");
+        vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("keeps A committed while B loads, then commits B's title, selection and graph", async () => {
+        const b = deferred();
+        mockFetches({ France: b });
+        await renderLoadedA();
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        expect(title()).toBe("England");
+        expectSelection(["England"]);
+        await expectGraph(["a"]);
+
+        await act(async () => b.resolve(okJson(payload("France"))));
+        await waitFor(() => expect(title()).toBe("England, France"));
+        expectSelection(["England", "France"]);
+        await expectGraph(["a", "b"]);
+    });
+
+    it("keeps the last good A when the current B request fails", async () => {
+        const b = deferred();
+        mockFetches({ France: b });
+        await renderLoadedA();
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        expect(title()).toBe("England");
+        expectSelection(["England"]);
+        await act(async () => b.resolve({ ok: false, status: 503 }));
+
+        await screen.findByText(/Failed to load data: Failed to load .*France\.json\.gz \(503\)/);
+        expect(title()).toBe("England");
+        expectSelection(["England"]);
+        await expectGraph(["a"]);
+    });
+
+    it("ignores late B after A, pending B, then rejected pending C", async () => {
+        const b = deferred();
+        const c = deferred();
+        mockFetches({ France: b, Spain: c });
+        await renderLoadedA();
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        expect(title()).toBe("England");
+        fireEvent.click(screen.getByRole("checkbox", { name: "Spain" }));
+        expect(title()).toBe("England");
+        expectSelection(["England"]);
+        await act(async () => c.reject(new Error("C request failed")));
+        await screen.findByText("Failed to load data: C request failed");
+
+        await act(async () => b.resolve(okJson(payload("France"))));
+        expect(title()).toBe("England");
+        expectSelection(["England"]);
+        await expectGraph(["a"]);
+        expect(screen.queryByText("B Monarch")).toBeNull();
     });
 });

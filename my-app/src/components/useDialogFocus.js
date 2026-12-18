@@ -9,13 +9,13 @@ export function focusableIn(node) {
 
 /* Shared focus management for modal/dialog components: focus enters on open,
    Tab/Shift+Tab stay inside, Escape closes, and focus returns to the opener. */
-export function useDialogFocus(dialogRef, open, onClose, fallbackRef) {
+export function useDialogFocus(dialogRef, open, onClose, fallbackRef, explicitOpenerRef) {
     const openerRef = React.useRef(null);
     const wasOpen = React.useRef(false);
 
     React.useEffect(() => {
         if (!open) return undefined;
-        openerRef.current = document.activeElement;
+        openerRef.current = explicitOpenerRef?.current ?? document.activeElement;
         wasOpen.current = true;
         dialogRef.current?.focus();
         return undefined;
