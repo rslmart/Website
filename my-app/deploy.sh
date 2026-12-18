@@ -12,7 +12,7 @@
 # Usage:
 #   ./deploy.sh                 build, sync, invalidate
 #   ./deploy.sh --skip-build    deploy the existing build/ without rebuilding
-#   ./deploy.sh --dry-run       show what would be uploaded/deleted, change nothing
+#   ./deploy.sh --dry-run       show what would be uploaded, change nothing
 #   ./deploy.sh --yes           skip the confirmation prompt
 #   ./deploy.sh --help
 #
@@ -101,29 +101,37 @@ fi
 
 # 2. Upload fingerprinted assets first with a long, immutable cache. These
 #    filenames change on every content change, so they are safe to cache forever.
-echo "Uploading hashed assets (immutable cache)..."
+#    Keep every old generation during publication: cached or open HTML may still
+#    reference it. Old-asset cleanup is a separate maintenance operation that
+#    needs its own approval and must first retain all assets referenced by live
+#    and rollback HTML plus a complete previous generation. This script never
+#    performs that cleanup.
+echo "Uploading hashed assets (immutable cache, retaining old generations)..."
 aws s3 sync "$BUILD_DIR/assets" "s3://$S3_BUCKET/assets" \
-    --delete \
     --cache-control "public, max-age=31536000, immutable" \
     "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
 
-# 3. Upload everything else with a short cache (favicons, manifest, and the
+# 3. Upload non-HTML files with a short cache (favicons, manifest, and the
 #    non-hashed data files under hurricane/, royalty/, snow/, tectonics/).
-#    NOTE: deliberately NO --delete here. The bucket also hosts large,
+#    NOTE: deliberately no deletion here. The bucket also hosts large,
 #    externally-managed content that is not produced by the build (e.g. the
 #    hurricane-ir/ satellite imagery uploaded by the data pipeline). A root-level
-#    --delete would erase all of it, so we only ever add/update at the root.
-echo "Uploading remaining files (short cache)..."
+#    deletion would erase all of it, so we only ever add/update at the root.
+echo "Uploading remaining non-HTML files (short cache)..."
 aws s3 sync "$BUILD_DIR" "s3://$S3_BUCKET" \
     --exclude "assets/*" \
-    --exclude "index.html" \
+    --exclude "*.html" \
     --exclude "snow/snow-update.log" \
     --cache-control "public, max-age=3600" \
     "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
 
-# 4. Upload index.html last, never cached, so new deploys are picked up instantly.
-echo "Uploading index.html (no-cache)..."
-aws s3 cp "$BUILD_DIR/index.html" "s3://$S3_BUCKET/index.html" \
+# 4. Upload every HTML shell last with revalidation. This includes root
+#    index.html, Name.html, and Name/index.html, so none can point at new assets
+#    before those assets exist or keep stale metadata after publication.
+echo "Uploading all HTML shells (no-cache)..."
+aws s3 sync "$BUILD_DIR" "s3://$S3_BUCKET" \
+    --exclude "*" \
+    --include "*.html" \
     --cache-control "no-cache, no-store, must-revalidate" \
     --content-type "text/html" \
     "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
