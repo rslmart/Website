@@ -1738,7 +1738,8 @@ class RoyalTree extends Component {
           {!isMobile && (
               <div className="filter-panel-container">
                 <FilterPanel
-                    selectedMonarchs={this.state.requestedMonarchs}
+                    selectedMonarchs={this.state.selectedMonarchs}
+                    requestedMonarchs={this.state.requestedMonarchs}
                     monarchyOptions={this.state.monarchyOptions}
                     houseOptions={this.state.houseOptions}
                     memberCounts={this.state.memberCounts}
@@ -1775,7 +1776,8 @@ class RoyalTree extends Component {
                 <div className="mobile-drawer-section">Monarchies</div>
                 <FilterPanel
                     embedded
-                    selectedMonarchs={this.state.requestedMonarchs}
+                    selectedMonarchs={this.state.selectedMonarchs}
+                    requestedMonarchs={this.state.requestedMonarchs}
                     monarchyOptions={this.state.monarchyOptions}
                     houseOptions={this.state.houseOptions}
                     memberCounts={this.state.memberCounts}

@@ -1,7 +1,7 @@
 import React from "react";
 import { gzipSync } from "node:zlib";
 import { MemoryRouter } from "react-router-dom";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cytoscape from "cytoscape";
 import RoyalTreePage from "./RoyalTreePage";
@@ -128,6 +128,33 @@ describe("RoyalTreePage deferred selection", () => {
         await waitFor(() => expect(title()).toBe("England, France"));
         expectSelection(["England", "France"]);
         await expectGraph(["a", "b"]);
+    });
+
+    it("keeps committed legend names and counts aligned during a pending removal", async () => {
+        const initialFrance = deferred();
+        const pendingFrance = deferred();
+        const overrides = { France: initialFrance };
+        mockFetches(overrides);
+        await renderLoadedA();
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        const francePayload = payload("France");
+        francePayload.nodes.b2 = { id: "b2", label: "B Second", "sex or gender": "male" };
+        await act(async () => initialFrance.resolve(okJson(francePayload)));
+        await waitFor(() => expect(title()).toBe("England, France"));
+        await expectGraph(["a", "b", "b2"]);
+
+        overrides.France = pendingFrance;
+        fireEvent.click(screen.getByRole("checkbox", { name: "England" }));
+        expectSelection(["France"]);
+        expect(title()).toBe("England, France");
+        const panel = within(document.querySelector(".filter-panel-container .control-panel"));
+        const englandLegend = panel.getByText("England", { selector: "span" });
+        const franceLegend = panel.getByText("France", { selector: "span" });
+        expect(within(englandLegend.parentElement).getByText("1")).toBeInTheDocument();
+        expect(within(franceLegend.parentElement).getByText("2")).toBeInTheDocument();
+        expect(panel.getByText("shared between monarchies")).toBeInTheDocument();
+        await expectGraph(["a", "b", "b2"]);
     });
 
     it("keeps the last good A when the current B request fails", async () => {

@@ -127,6 +127,7 @@ const MAX_BRIDGE_DEPTH = 5;
 function FilterPanel(props) {
     const {
         selectedMonarchs,
+        requestedMonarchs = selectedMonarchs,
         monarchyOptions,
         houseOptions,
         memberCounts,
@@ -141,15 +142,15 @@ function FilterPanel(props) {
         embedded,
     } = props;
 
-    const selectedSet = new Set(selectedMonarchs);
+    const selectedSet = new Set(requestedMonarchs);
     const houseIdSet = new Set(houseOptions.map(h => h.id));
     const anyHouseSelected = selectedMonarchs.some(m => houseIdSet.has(m));
     const visibleRanks = new Set(rankOptions.visibleRanks);
 
     const toggle = (option) => {
         const next = selectedSet.has(option)
-            ? selectedMonarchs.filter(m => m !== option)
-            : [...selectedMonarchs, option];
+            ? requestedMonarchs.filter(m => m !== option)
+            : [...requestedMonarchs, option];
         onChange("selectedMonarchs", next);
     };
 
@@ -306,6 +307,7 @@ function FilterPanel(props) {
 
 FilterPanel.propTypes = {
     selectedMonarchs: PropTypes.arrayOf(PropTypes.string).isRequired,
+    requestedMonarchs: PropTypes.arrayOf(PropTypes.string),
     monarchyOptions: PropTypes.arrayOf(PropTypes.string).isRequired,
     houseOptions: PropTypes.arrayOf(PropTypes.shape({
         id: PropTypes.string.isRequired,
