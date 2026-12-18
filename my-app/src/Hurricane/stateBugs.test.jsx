@@ -142,10 +142,18 @@ function hoverFirstPoint() {
     });
 }
 
-function clickSecondPoint() {
+function clickPoint(point) {
     act(() => {
-        scatterLayer().props.onClick({ object: secondPoint });
+        scatterLayer().props.onClick({ object: point });
     });
+}
+
+function clickFirstPoint() {
+    clickPoint(firstPoint);
+}
+
+function clickSecondPoint() {
+    clickPoint(secondPoint);
 }
 
 function chartSeries(container) {
@@ -360,72 +368,97 @@ describe("hurricane keyboard shortcuts", () => {
         );
     });
 
-    async function renderMapNoHelpSeen() {
-        render(
-            <MemoryRouter>
-                <Hurricane />
-            </MemoryRouter>
-        );
-        await waitFor(() => {
-            expect(scatterLayer()).toBeTruthy();
-        });
-    }
-
-    function key(type, key, opts = {}) {
+    function key(type, key, opts = {}, target = window) {
         const evt = new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...opts });
-        window.dispatchEvent(evt);
+        target.dispatchEvent(evt);
         return evt;
     }
 
-    it("does not pan on modified WASD chords", async () => {
-        await renderMap();
-        const beforeLat = lastDeckProps.current.viewState.latitude;
-        const beforeLon = lastDeckProps.current.viewState.longitude;
-        for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }]) {
-            act(() => { key("keydown", "w", mod); });
-            act(() => { key("keydown", "a", mod); });
-            act(() => { key("keydown", "s", mod); });
-            act(() => { key("keydown", "d", mod); });
-        }
-        expect(lastDeckProps.current.viewState.latitude).toBe(beforeLat);
-        expect(lastDeckProps.current.viewState.longitude).toBe(beforeLon);
-    });
+    function expectSelectedPoint(point) {
+        expect(screen.getByText(`Date/Time: ${point.date_time}`)).toBeInTheDocument();
+    }
 
-    it("does not step on modified arrow chords", async () => {
+    it.each([
+        { modifier: "Ctrl", options: { ctrlKey: true } },
+        { modifier: "Meta", options: { metaKey: true } },
+        { modifier: "Alt", options: { altKey: true } },
+        { modifier: "Shift", options: { shiftKey: true } },
+    ])("does not pan or step on $modifier modified chords", async ({ options }) => {
         await renderMap();
         clickSecondPoint();
-        // open storm already? clickSecondPoint opens KATRINA
-        await waitFor(() => expect(screen.getByRole("heading", { name: /KATRINA 1900/ })).toBeInTheDocument());
-        // selectedPoint default 1 (second point index 1); step back via ArrowLeft normally would change to 0
-        // We'll just ensure modified ArrowLeft doesn't throw and component remains
-        for (const mod of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }]) {
-            act(() => { key("keydown", "ArrowLeft", mod); });
-            act(() => { key("keydown", "ArrowRight", mod); });
-        }
-        expect(screen.getByRole("heading", { name: /KATRINA 1900/ })).toBeInTheDocument();
+        expectSelectedPoint(secondPoint);
+        const { latitude, longitude } = lastDeckProps.current.viewState;
+
+        act(() => { key("keydown", "ArrowLeft", options); });
+        expectSelectedPoint(secondPoint);
+        act(() => { key("keydown", "w", options); });
+
+        expectSelectedPoint(secondPoint);
+        expect(lastDeckProps.current.viewState).toMatchObject({ latitude, longitude });
     });
 
-    it("suspends shortcuts while help is open", async () => {
-        window.localStorage.removeItem("hurricaneHelpSeen");
-        await renderMapNoHelpSeen();
-        // help should be open
-        expect(screen.getByText(/Hurricane Explorer/)).toBeInTheDocument();
-        const beforeLat = lastDeckProps.current.viewState.latitude;
-        const beforeLon = lastDeckProps.current.viewState.longitude;
-        act(() => { key("keydown", "d"); });
-        act(() => { key("keydown", "ArrowRight"); });
-        expect(lastDeckProps.current.viewState.latitude).toBe(beforeLat);
-        expect(lastDeckProps.current.viewState.longitude).toBe(beforeLon);
-        // close help
-        const closeBtn = screen.getByRole("button", { name: /close/i }) || screen.getAllByRole("button").find(b => /×/.test(b.textContent));
-        if (closeBtn) fireEvent.click(closeBtn);
-    });
-
-    it("ordinary unmodified keys work after dialog closes", async () => {
-        window.localStorage.setItem("hurricaneHelpSeen", "1");
+    it("suspends stepping and panning while Help is open with a storm selected", async () => {
         await renderMap();
-        const beforeLon = lastDeckProps.current.viewState.longitude;
+        clickSecondPoint();
+        fireEvent.click(screen.getByRole("button", { name: "Open help" }));
+        expect(screen.getByRole("dialog", { name: /Hurricane Explorer/ })).toBeInTheDocument();
+        const { latitude, longitude } = lastDeckProps.current.viewState;
+
+        act(() => { key("keydown", "ArrowLeft"); });
         act(() => { key("keydown", "d"); });
-        await waitFor(() => expect(lastDeckProps.current.viewState.longitude).not.toBe(beforeLon));
+
+        expectSelectedPoint(secondPoint);
+        expect(lastDeckProps.current.viewState).toMatchObject({ latitude, longitude });
+    });
+
+    it("steps with an ordinary ArrowRight after Help actually opens and closes", async () => {
+        await renderMap();
+        clickFirstPoint();
+        fireEvent.click(screen.getByRole("button", { name: "Open help" }));
+        expect(screen.getByRole("dialog", { name: /Hurricane Explorer/ })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Close help" }));
+        expect(screen.queryByRole("dialog", { name: /Hurricane Explorer/ })).not.toBeInTheDocument();
+
+        act(() => { key("keydown", "ArrowRight"); });
+
+        expectSelectedPoint(secondPoint);
+    });
+
+    it("suspends shortcuts in the phone Controls drawer without intercepting dialog keys", async () => {
+        const originalWidth = window.innerWidth;
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+        vi.spyOn(window, "matchMedia").mockImplementation(query => ({
+            matches: query.includes("max-width: 768px"),
+            media: query,
+            addEventListener() {},
+            removeEventListener() {},
+            addListener() {},
+            removeListener() {},
+            dispatchEvent: () => false,
+        }));
+        try {
+            await renderMap();
+            clickFirstPoint();
+            fireEvent.click(screen.getByRole("button", { name: "Controls" }));
+            const dialog = screen.getByRole("dialog", { name: "Controls" });
+            const { latitude, longitude } = lastDeckProps.current.viewState;
+
+            act(() => { key("keydown", "ArrowRight", {}, dialog); });
+            act(() => { key("keydown", "d", {}, dialog); });
+            expectSelectedPoint(firstPoint);
+            expect(lastDeckProps.current.viewState).toMatchObject({ latitude, longitude });
+
+            const minYear = screen.getByRole("spinbutton", { name: "Min Year:" });
+            minYear.focus();
+            const tab = key("keydown", "Tab", {}, minYear);
+            const shiftTab = key("keydown", "Tab", { shiftKey: true }, minYear);
+            expect(tab.defaultPrevented).toBe(false);
+            expect(shiftTab.defaultPrevented).toBe(false);
+
+            act(() => { key("keydown", "Escape", {}, dialog); });
+            expect(screen.queryByRole("dialog", { name: "Controls" })).not.toBeInTheDocument();
+        } finally {
+            Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+        }
     });
 });

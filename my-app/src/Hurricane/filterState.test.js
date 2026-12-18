@@ -217,13 +217,26 @@ describe("hurricane storm and point filters", () => {
 
 describe("BOLAVEN cross-year month filter", () => {
     function bolavenStorm() {
-        const dec = Array.from({ length: 18 }, (_, i) => point({ id: "2017364N07138", year: 2017, month: 12, hours: (i * 6) % 24 }));
-        const jan = Array.from({ length: 27 }, (_, i) => point({ id: "2017364N07138", year: 2018, month: 1, hours: (i * 6) % 24 }));
+        const start = Date.UTC(2017, 11, 29, 18);
+        const trackPoints = Array.from({ length: 45 }, (_, index) => {
+            const timestamp = new Date(start + index * 3 * 60 * 60 * 1000);
+            return point({
+                id: "2017364N07138",
+                year: timestamp.getUTCFullYear(),
+                month: timestamp.getUTCMonth() + 1,
+                day: timestamp.getUTCDate(),
+                hours: timestamp.getUTCHours(),
+                minutes: timestamp.getUTCMinutes(),
+                date_time: timestamp.toISOString().slice(0, 19).replace("T", " "),
+                latitude: 7,
+                longitude: 138,
+            });
+        });
         return storm({
             id: "2017364N07138",
             name: "BOLAVEN",
             season: 2018,
-            track_points: [...dec, ...jan],
+            track_points: trackPoints,
         });
     }
     function base(overrides = {}) {
@@ -235,6 +248,29 @@ describe("BOLAVEN cross-year month filter", () => {
             ...overrides,
         });
     }
+
+    it("uses the committed three-hourly fixes from December 2017 through January 2018", () => {
+        const track = bolavenStorm().track_points;
+        expect(track).toHaveLength(45);
+        expect(track[0]).toMatchObject({
+            date_time: "2017-12-29 18:00:00",
+            year: 2017,
+            month: 12,
+            day: 29,
+            hours: 18,
+            minutes: 0,
+        });
+        expect(track[track.length - 1]).toMatchObject({
+            date_time: "2018-01-04 06:00:00",
+            year: 2018,
+            month: 1,
+            day: 4,
+            hours: 6,
+            minutes: 0,
+        });
+        expect(track.filter(p => p.month === 12)).toHaveLength(18);
+        expect(track.filter(p => p.month === 1)).toHaveLength(27);
+    });
 
     it("storm mode: June-only excludes the storm", () => {
         const out = filteredStormData(base({ plotType: PLOT_TYPES.STORM, minMonth: 6, maxMonth: 6 }));

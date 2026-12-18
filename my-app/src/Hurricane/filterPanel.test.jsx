@@ -34,33 +34,59 @@ const base = {
     onChange: () => {},
 };
 
-describe("filter panel accessibility", () => {
-    it("Storm configuration: controls locatable by accessible label, unique ids, valid htmlFor", () => {
-        renderFilters({ ...base, plotType: "Storm" });
-        const controls = Array.from(document.querySelectorAll("input, select, textarea"));
-        const ids = controls.map(c => c.id).filter(Boolean);
-        expect(new Set(ids).size).toBe(ids.length);
-        // labels reference existing controls
-        document.querySelectorAll("label[for]").forEach(l => {
-            expect(document.getElementById(l.getAttribute("for"))).not.toBeNull();
-        });
-        // spot checks
-        expect(screen.getByLabelText(/Mode/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Basin/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Min Month/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Max Pressure/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Show spur tracks/i)).toBeInTheDocument();
-    });
+const commonControls = [
+    ["combobox", "Mode:"],
+    ["combobox", "Basin:"],
+    ["spinbutton", "Min Year:"],
+    ["spinbutton", "Max Year:"],
+    ["slider", "Min Month: 1"],
+    ["slider", "Max Month: 12"],
+    ["checkbox", "Filter by Pressure:"],
+    ["slider", "Min Pressure: 870 mb"],
+    ["slider", "Max Pressure: 1024 mb"],
+    ["slider", "Min Wind: 0 kt"],
+    ["slider", "Max Wind: 190 kt"],
+    ["combobox", "System Status:"],
+];
 
-    it("Scatter configuration: controls locatable by accessible label, unique ids, valid htmlFor", () => {
-        renderFilters({ ...base, plotType: "Scatter Plot" });
-        const controls = Array.from(document.querySelectorAll("input, select, textarea"));
-        const ids = controls.map(c => c.id).filter(Boolean);
+const configurations = [
+    {
+        plotType: "Storm",
+        controls: [
+            commonControls[0],
+            commonControls[1],
+            ["textbox", "Name:"],
+            ...commonControls.slice(2),
+            ["checkbox", "Show spur tracks:"],
+            ["checkbox", "Show Max Wind Radii:"],
+            ["checkbox", "Show 34/50/64 Wind Radii:"],
+        ],
+    },
+    {
+        plotType: "Scatter Plot",
+        controls: [...commonControls, ["checkbox", "Only 6 Hour Points:"]],
+    },
+];
+
+describe("filter panel accessibility", () => {
+    it.each(configurations)("$plotType configuration: every visible control has an accessible label and unique id", ({ plotType, controls: expectedControls }) => {
+        renderFilters({ ...base, plotType });
+
+        const locatedControls = expectedControls.map(([role, name]) => screen.getByRole(role, { name }));
+        const renderedControls = Array.from(document.querySelectorAll("input, select, textarea"));
+        expect(expectedControls).toHaveLength(plotType === "Storm" ? 16 : 13);
+        expect(renderedControls).toHaveLength(expectedControls.length);
+        expect(new Set(locatedControls)).toEqual(new Set(renderedControls));
+
+        const ids = renderedControls.map(control => control.id);
+        expect(ids.every(Boolean)).toBe(true);
         expect(new Set(ids).size).toBe(ids.length);
-        document.querySelectorAll("label[for]").forEach(l => {
-            expect(document.getElementById(l.getAttribute("for"))).not.toBeNull();
+
+        const labels = Array.from(document.querySelectorAll("label"));
+        expect(labels).toHaveLength(expectedControls.length);
+        labels.forEach(label => {
+            expect(label.htmlFor).not.toBe("");
+            expect(renderedControls).toContain(document.getElementById(label.htmlFor));
         });
-        expect(screen.getByLabelText(/Only 6 Hour Points/i)).toBeInTheDocument();
-        expect(screen.getByLabelText(/Min Wind/i)).toBeInTheDocument();
     });
 });
