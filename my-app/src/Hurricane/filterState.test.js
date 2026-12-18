@@ -217,19 +217,18 @@ describe("hurricane storm and point filters", () => {
 
 describe("BOLAVEN cross-year month filter", () => {
     function bolavenStorm() {
+        const dec = Array.from({ length: 18 }, (_, i) => point({ id: "2017364N07138", year: 2017, month: 12, hours: (i * 6) % 24 }));
+        const jan = Array.from({ length: 27 }, (_, i) => point({ id: "2017364N07138", year: 2018, month: 1, hours: (i * 6) % 24 }));
         return storm({
-            id: "BOLAVEN",
+            id: "2017364N07138",
             name: "BOLAVEN",
-            season: 2017,
-            track_points: [
-                point({ id: "BOLAVEN", year: 2017, month: 12, hours: 0 }),
-                point({ id: "BOLAVEN", year: 2018, month: 1, hours: 6 }),
-            ],
+            season: 2018,
+            track_points: [...dec, ...jan],
         });
     }
     function base(overrides = {}) {
         return view({
-            storms: { BOLAVEN: bolavenStorm() },
+            storms: { "2017364N07138": bolavenStorm() },
             name: "",
             minYear: 2017,
             maxYear: 2018,
@@ -251,7 +250,7 @@ describe("BOLAVEN cross-year month filter", () => {
     });
     it("storm mode: 1-12 includes the storm", () => {
         const out = filteredStormData(base({ plotType: PLOT_TYPES.STORM, minMonth: 1, maxMonth: 12 }));
-        expect(Object.keys(out.data)).toEqual(["BOLAVEN"]);
+        expect(Object.keys(out.data)).toEqual(["2017364N07138"]);
     });
 
     it("point mode: June-only shows no points", () => {
@@ -260,16 +259,16 @@ describe("BOLAVEN cross-year month filter", () => {
     });
     it("point mode: December-only shows only December points", () => {
         const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 12, maxMonth: 12 }));
-        expect(out.data.length).toBe(1);
+        expect(out.data.length).toBe(18);
         expect(out.data.every(p => p.month === 12)).toBe(true);
     });
     it("point mode: January-only shows only January points", () => {
         const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 1, maxMonth: 1 }));
-        expect(out.data.length).toBe(1);
+        expect(out.data.length).toBe(27);
         expect(out.data.every(p => p.month === 1)).toBe(true);
     });
     it("point mode: 1-12 shows all points", () => {
         const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 1, maxMonth: 12 }));
-        expect(out.data.length).toBe(2);
+        expect(out.data.length).toBe(45);
     });
 });
