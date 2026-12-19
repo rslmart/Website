@@ -1,11 +1,9 @@
 import { expect, test, unexpectedConsoleErrors } from "./fixtures";
 
 /* Site shell smoke (website-testing-shell-e2e). Runs in the desktop project
-   (1440px) and the phone project (390px). Home, Bio and Density have an h1 and a
-   main. Hurricane, RoyalTree, Snow and Tectonics have neither; the shell
-   names those with a visually hidden label only after client navigation, so
-   the check there is the rendered page (map, graph or chart) plus a quiet
-   console. */
+   (1440px) and the phone project (390px). Every route checks an existing
+   accessible main or labelled region, then waits for its own content rather
+   than requiring pages without an h1 to grow one. */
 
 function expectQuiet(consoleErrors, options) {
     expect(consoleErrors.pageErrors, consoleErrors.pageErrors.join("\n")).toEqual([]);
@@ -18,14 +16,18 @@ const ROUTES = [
         path: "/",
         heading: "Makoa Martin",
         ready: async (page) => {
-            await expect(page.getByRole("main")).toBeVisible();
+            const main = page.getByRole("main");
+            await expect(main).toBeVisible();
+            await expect(main.getByRole("link", { name: /^Density / })).toBeVisible();
         },
     },
     {
         path: "/Bio",
         heading: "Russell Makoa Martin",
         ready: async (page) => {
-            await expect(page.getByRole("main")).toBeVisible();
+            const main = page.getByRole("main");
+            await expect(main).toBeVisible();
+            await expect(main.getByRole("heading", { name: "Work Experience" })).toBeVisible();
         },
     },
     {
@@ -33,6 +35,7 @@ const ROUTES = [
         timeout: 90_000,
         map: true,
         ready: async (page) => {
+            await expect(page.getByRole("region", { name: "Map", exact: true })).toBeVisible({ timeout: 30_000 });
             await expect(page.locator("#deckgl-overlay")).toBeVisible();
             await expect(page.getByText(/Loading global storm data/)).toHaveCount(0, { timeout: 60_000 });
             await expect(page.getByText(/Could not load storm data/)).toHaveCount(0);
@@ -53,6 +56,7 @@ const ROUTES = [
         path: "/RoyalTree",
         timeout: 90_000,
         ready: async (page) => {
+            await expect(page.getByRole("region", { name: "Reigns", exact: true })).toBeVisible();
             await expect(page.locator(".cytoscape-container")).toBeVisible();
             await expect(page.locator(".royal-tree-status")).toHaveCount(0, { timeout: 60_000 });
         },
@@ -60,7 +64,8 @@ const ROUTES = [
     {
         path: "/Snow",
         ready: async (page) => {
-            await expect(page.getByText("WA Snowfall", { exact: true })).toBeVisible({ timeout: 30_000 });
+            await expect(page.getByRole("region", { name: "Snow Depth", exact: true })).toBeVisible({ timeout: 30_000 });
+            await expect(page.getByText("WA Snowfall", { exact: true })).toBeVisible();
             await expect(page.getByRole("alert")).toHaveCount(0);
         },
     },
@@ -68,10 +73,25 @@ const ROUTES = [
         path: "/Tectonics",
         timeout: 60_000,
         map: true,
+        tokenStatus: "Map tiles are unavailable. The Mapbox access token is missing or invalid.",
         ready: async (page) => {
+            await expect(page.getByRole("region", { name: "Map", exact: true })).toBeVisible({ timeout: 30_000 });
             await expect(page.locator("#deckgl-overlay")).toBeVisible();
             await expect(page.getByText(/Loading tectonic plate data/)).toHaveCount(0, { timeout: 30_000 });
             await expect(page.getByText(/Could not load tectonic data/)).toHaveCount(0);
+        },
+    },
+    {
+        path: "/Tides",
+        heading: "Tides",
+        ready: async (page) => {
+            await expect(page.getByRole("main")).toBeVisible();
+            await expect(page.getByRole("region", {
+                name: "Global tide height and United States tidal currents map",
+                exact: true,
+            })).toBeVisible();
+            await expect(page.getByRole("complementary", { name: "Tides controls" })).toBeVisible();
+            await expect(page.getByLabel("Time (UTC)", { exact: true })).toBeVisible();
         },
     },
 ];
@@ -97,9 +117,15 @@ for (const route of ROUTES) {
             // stays up, and no request carries a public pk. token.
             const withToken = blockedRequests.filter((url) => /access_token=pk\./.test(url));
             expect(withToken, "a public token was baked in").toEqual([]);
-            const tokenErrors = consoleErrors.messages.filter((message) =>
-                /API access token is required to use Mapbox GL/.test(message.text));
-            expect(tokenErrors.length).toBeGreaterThan(0);
+            if (route.tokenStatus) {
+                // Tectonics handles Mapbox's error event and presents the
+                // no-token state itself; it need not log a console error.
+                await expect(page.getByRole("status").filter({ hasText: route.tokenStatus })).toBeVisible();
+            } else {
+                const tokenErrors = consoleErrors.messages.filter((message) =>
+                    /API access token is required to use Mapbox GL/.test(message.text));
+                expect(tokenErrors.length).toBeGreaterThan(0);
+            }
         }
 
         // Ignore the missing-token console error only on Hurricane and Tectonics.
