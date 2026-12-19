@@ -117,8 +117,10 @@ async function checkPopulation(fetchImpl, baseUrl) {
         const response = await request(fetchImpl, url);
         if (![301, 308].includes(response.status)) problems.push(`status ${response.status}, expected 301 or 308`);
         const location = response.headers.get("location");
-        const expected = `${baseUrl}/Density${POPULATION_QUERY}`;
-        if (!location || new URL(location, url).href !== expected) {
+        const expected = new URL(`${baseUrl}/Density${POPULATION_QUERY}`);
+        const actual = location && new URL(location, url);
+        const params = (target) => JSON.stringify([...target.searchParams].sort());
+        if (!actual || actual.origin !== expected.origin || actual.pathname !== expected.pathname || params(actual) !== params(expected)) {
             problems.push(`location ${JSON.stringify(location || "<missing>")}, expected ${JSON.stringify(expected)}`);
         }
     } catch (error) {

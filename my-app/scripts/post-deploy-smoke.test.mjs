@@ -13,7 +13,7 @@ function fixtureHtml(route, entry = "/assets/index-current.js") {
     return `<!doctype html><html><head>${siteMetaBlock(route)}<script type="module" src="${entry}"></script></head><body></body></html>`;
 }
 
-async function fixtureServer(t, { staleHurricaneSlash = false } = {}) {
+async function fixtureServer(t, { staleHurricaneSlash = false, populationLocation = "/Density?from=post-deploy&smoke=population" } = {}) {
     const shells = new Map();
     for (const route of ROUTES) {
         if (route.path === "/") {
@@ -30,7 +30,7 @@ async function fixtureServer(t, { staleHurricaneSlash = false } = {}) {
     const server = createServer((request, response) => {
         const url = new URL(request.url, "http://fixture.local");
         if (url.pathname === "/population") {
-            response.writeHead(308, { Location: `/Density${url.search}` });
+            response.writeHead(308, { Location: populationLocation });
             response.end();
         } else if (url.pathname === "/assets/index-current.js") {
             response.writeHead(200, { "Content-Type": "text/javascript" });
@@ -79,7 +79,7 @@ function runCli(baseUrl) {
     });
 }
 
-test("smoke CLI passes all route, redirect, 404, sitemap and robots checks against local fixtures", async (t) => {
+test("smoke CLI passes routes, reordered relative redirect, 404, sitemap and robots against local fixtures", async (t) => {
     const baseUrl = await fixtureServer(t);
     const { code, stdout, stderr } = await runCli(baseUrl);
     assert.equal(code, 0, stdout + stderr);
@@ -97,5 +97,14 @@ test("smoke CLI exits nonzero with a concise route failure for stale HTML and a 
     assert.equal(stderr, "");
     assert.match(stdout, /^FAIL \/Hurricane\/ — .*title .*expected.*entry .*index-stale\.js returned 404/m);
     assert.match(stdout, /^PASS \/Hurricane$/m);
+    assert.match(stdout, /18\/19 post-deploy smoke checks passed/);
+});
+
+test("smoke CLI rejects a population redirect with a dropped query parameter", async (t) => {
+    const baseUrl = await fixtureServer(t, { populationLocation: "/Density?smoke=population" });
+    const { code, stdout, stderr } = await runCli(baseUrl);
+    assert.equal(code, 1, stdout + stderr);
+    assert.equal(stderr, "");
+    assert.match(stdout, /^FAIL \/population redirect — .*location/m);
     assert.match(stdout, /18\/19 post-deploy smoke checks passed/);
 });
