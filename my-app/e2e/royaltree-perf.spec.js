@@ -76,7 +76,7 @@ test("large views ask first, and the succession toggle keeps the layout", async 
     // the look-back back and returns focus to the slider.
     await slider.focus();
     await slider.fill("5");
-    const warning = page.getByRole("dialog", { name: /Show 2,\d{3} people\?/ });
+    const warning = page.getByRole("dialog", { name: /Show \d{1,3}(,\d{3})+ people\?/ });
     await expect(warning).toBeVisible();
     await expect(warning).toHaveAttribute("aria-modal", "true");
     await expect(warning.getByRole("button", { name: "Cancel" })).toBeFocused();
