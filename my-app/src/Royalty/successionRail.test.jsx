@@ -61,16 +61,18 @@ describe('reign lanes', () => {
   const [englandLane, scotlandLane] = lanes;
   const domain = sharedDomain(lanes, 2026);
 
-  it('lists England’s 63 monarchs in order, with open ends flagged', () => {
+  it('lists England’s 108 accepted monarchs in order, with open ends flagged', () => {
     expect(englandLane.monarchs.map((monarch) => monarch.id)).toEqual(england.monarchList);
-    expect(englandLane.monarchs).toHaveLength(63);
+    expect(englandLane.monarchs).toHaveLength(108);
     const coverage = laneCoverage(englandLane);
-    expect(coverage.withStartAndEnd).toBeGreaterThanOrEqual(57);
+    expect(coverage.withStartAndEnd).toBeGreaterThanOrEqual(102);
     expect(coverage.withStartAndEnd / coverage.total).toBeGreaterThanOrEqual(0.9);
     expect(coverage.missing.map((monarch) => monarch.label)).toEqual([
+      'Ælfweard of Wessex',
       'Edgar Ætheling',
       'Henry the Young King',
       'Louis VIII of France',
+      'Amlaíb',
     ]);
     const charles = englandLane.monarchs.find((monarch) => monarch.label === 'Charles III');
     expect(charles.segments).toEqual([{ start: 2022, end: null, openEnded: true }]);
@@ -112,8 +114,17 @@ describe('reign lanes', () => {
     expect(between.length).toBeGreaterThan(8);
     const years = between.map((bar) => bar.markerYear);
     expect(new Set(years).size).toBe(years.length);
-    expect(Math.min(...years)).toBeGreaterThan(clovis.end);
-    expect(Math.max(...years)).toBeLessThan(theuderic.start);
+    between.forEach((bar) => {
+      const index = lane.bars.indexOf(bar);
+      const previous = lane.bars.slice(0, index).reverse()
+        .find((candidate) => !candidate.missing && (candidate.end != null || candidate.start != null));
+      const next = lane.bars.slice(index + 1)
+        .find((candidate) => !candidate.missing && candidate.start != null);
+      const from = previous.end ?? previous.start;
+      const to = next.start;
+      expect(bar.markerYear).toBeGreaterThan(Math.min(from, to));
+      expect(bar.markerYear).toBeLessThan(Math.max(from, to));
+    });
     const clovisBar = lane.bars.find((bar) => bar.label === 'Clovis I');
     const pepin = lane.bars.find((bar) => bar.label === 'Pepin the Short');
     expect(clovisBar.family).toBe('Merovingian dynasty');
@@ -167,12 +178,16 @@ describe('reign lanes', () => {
     expect(railCollapsedForWidth(1440, true)).toBe(true);
     expect(formatReignYear(-43)).toBe('44 BCE');
     expect(successiveBreaks(englandLane.monarchs).map((gap) => gap.before)).toEqual([
-      'Æthelstan',
       'Edmund II of England',
       'Harold Harefoot',
       'Henry II of England',
+      'Edgar',
+      'John of Scotland',
+      'Robert I of Scotland',
+      'Robert II of Scotland',
+      'James VI and I',
       'Charles II of England',
-      'William III of England',
+      'Anne of Great Britain',
     ]);
   });
 });

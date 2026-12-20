@@ -6,9 +6,11 @@ import Home from "./Home";
 const CARDS = [
     ["/Bio", "Resume / CV", "background, experience"],
     ["/Hurricane", "Hurricanes", "tropical cyclone"],
+    ["/Density", "Density", "population density"],
     ["/RoyalTree", "RoyalTree", "genealogies"],
     ["/Snow", "WA Snowfall", "mountain-pass"],
     ["/Tectonics", "Tectonic Plates", "plate boundaries"],
+    ["/Tides", "Tidal Currents", "tidal current stations"],
 ];
 
 describe("Home", () => {

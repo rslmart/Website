@@ -80,6 +80,23 @@ const KEPT_TITLES = {
   'holy roman empire': ['holy roman emperor', 'king of the romans'],
 };
 
+// Rebuilt payloads omit from/to links. When no office scores, use the lane's
+// crown titles in this order: England's own reign wins over the same person's
+// Scottish reign on the England lane.
+const FALLBACK_TITLES = {
+  england: [
+    'monarch of england',
+    'monarch of the united kingdom',
+    'monarch of the united kingdom of great britain and ireland',
+    'monarch of great britain',
+    'king of england (jure uxoris)',
+    'monarch',
+    'monarch of scotland',
+  ],
+  scotland: ['monarch of scotland'],
+  france: ['king of franks'],
+};
+
 function monarchyKey(name) {
   return String(name || '').replace(/_/g, ' ').trim().toLowerCase();
 }
@@ -88,6 +105,12 @@ function keptTitle(monarchy, label) {
   const titles = KEPT_TITLES[monarchyKey(monarchy)];
   if (!titles) return false;
   return titles.includes(String(label || '').trim().toLowerCase());
+}
+
+function fallbackTitleRank(monarchy, label) {
+  const titles = FALLBACK_TITLES[monarchyKey(monarchy)];
+  if (!titles) return -1;
+  return titles.indexOf(String(label || '').trim().toLowerCase());
 }
 
 function hasDeathDate(person) {
@@ -128,6 +151,14 @@ export function reignSegments(person, index, monarchs, monarchy) {
     if (kept.some((bar) => overlaps(part, bar))) return;
     kept.push(part);
   });
+  if (!kept.length) {
+    candidates.filter((part) => fallbackTitleRank(monarchy, part.label) >= 0)
+      .sort((a, b) => fallbackTitleRank(monarchy, a.label) - fallbackTitleRank(monarchy, b.label))
+      .forEach((part) => {
+        if (kept.some((bar) => overlaps(part, bar))) return;
+        kept.push(part);
+      });
+  }
   if (!kept.length && !hasDeathDate(person)) {
     const openCrown = candidates
       .filter((part) => part.openEnded && part.crown)
