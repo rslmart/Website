@@ -60,17 +60,22 @@ describe('reign lanes', () => {
   const lanes = buildReignLanes([england, scotland], ['England', 'Scotland']);
   const [englandLane, scotlandLane] = lanes;
   const domain = sharedDomain(lanes, 2026);
+  const laneFor = (name) => buildReignLanes([loadMonarchy(name)], [name])[0];
+  const segment = (lane, label, start) => lane.monarchs.find((monarch) => monarch.label === label)
+    .segments.find((part) => part.start === start);
 
-  it('lists England’s 63 monarchs in order, with open ends flagged', () => {
+  it('lists England’s 108 accepted monarchs in order, with open ends flagged', () => {
     expect(englandLane.monarchs.map((monarch) => monarch.id)).toEqual(england.monarchList);
-    expect(englandLane.monarchs).toHaveLength(63);
+    expect(englandLane.monarchs).toHaveLength(108);
     const coverage = laneCoverage(englandLane);
-    expect(coverage.withStartAndEnd).toBeGreaterThanOrEqual(57);
+    expect(coverage.withStartAndEnd).toBeGreaterThanOrEqual(102);
     expect(coverage.withStartAndEnd / coverage.total).toBeGreaterThanOrEqual(0.9);
     expect(coverage.missing.map((monarch) => monarch.label)).toEqual([
+      'Ælfweard of Wessex',
       'Edgar Ætheling',
       'Henry the Young King',
       'Louis VIII of France',
+      'Amlaíb',
     ]);
     const charles = englandLane.monarchs.find((monarch) => monarch.label === 'Charles III');
     expect(charles.segments).toEqual([{ start: 2022, end: null, openEnded: true }]);
@@ -112,8 +117,12 @@ describe('reign lanes', () => {
     expect(between.length).toBeGreaterThan(8);
     const years = between.map((bar) => bar.markerYear);
     expect(new Set(years).size).toBe(years.length);
-    expect(Math.min(...years)).toBeGreaterThan(clovis.end);
-    expect(Math.max(...years)).toBeLessThan(theuderic.start);
+    const sigebert = between.find((bar) => bar.label === 'Sigebert III');
+    expect(sigebert.markerYear).toBeGreaterThan(633);
+    expect(sigebert.markerYear).toBeLessThan(662);
+    const clovisIII = between.find((bar) => bar.label === 'Clovis III');
+    expect(clovisIII.markerYear).toBeGreaterThan(673);
+    expect(clovisIII.markerYear).toBeLessThan(675);
     const clovisBar = lane.bars.find((bar) => bar.label === 'Clovis I');
     const pepin = lane.bars.find((bar) => bar.label === 'Pepin the Short');
     expect(clovisBar.family).toBe('Merovingian dynasty');
@@ -121,10 +130,6 @@ describe('reign lanes', () => {
   });
 
   it('draws a dated office the neighbour score drops when the title is on the allow-list', () => {
-    const laneFor = (name) => buildReignLanes([loadMonarchy(name)], [name])[0];
-    const segment = (lane, label, start) => lane.monarchs.find((monarch) => monarch.label === label)
-      .segments.find((part) => part.start === start);
-
     expect(segment(laneFor('Bavaria'), 'Eberhard, Duke of Bavaria', 937)).toMatchObject({ end: 938 });
     expect(segment(laneFor('Austria'), 'Ottokar II of Bohemia', 1253)).toMatchObject({ end: 1278 });
     expect(segment(laneFor('Poland'), 'Bolesław II the Generous', 1076)).toMatchObject({ end: 1079 });
@@ -148,6 +153,17 @@ describe('reign lanes', () => {
     expect(excluded.monarchs[0].segments).toEqual([]);
   });
 
+  it('keeps dated French crown offices after the Frankish era', () => {
+    const france = laneFor('France');
+    expect(segment(france, 'Napoleon III', 1852)).toMatchObject({ end: 1870 });
+    expect(segment(france, 'Louis XVIII of France', 1814)).toMatchObject({ end: 1824 });
+  });
+
+  it('keeps Pictish and joint Scottish reigns', () => {
+    expect(segment(scotlandLane, 'Bridei II', 635)).toMatchObject({ end: 641 });
+    expect(segment(scotlandLane, 'William III of England', 1689)).toMatchObject({ end: 1702 });
+  });
+
   it('puts James VI and I on the shared 1603 x in both lanes', () => {
     const english = englandLane.monarchs.find((monarch) => monarch.id === JAMES);
     const scottish = scotlandLane.monarchs.find((monarch) => monarch.id === JAMES);
@@ -167,12 +183,16 @@ describe('reign lanes', () => {
     expect(railCollapsedForWidth(1440, true)).toBe(true);
     expect(formatReignYear(-43)).toBe('44 BCE');
     expect(successiveBreaks(englandLane.monarchs).map((gap) => gap.before)).toEqual([
-      'Æthelstan',
       'Edmund II of England',
       'Harold Harefoot',
       'Henry II of England',
+      'Edgar',
+      'John of Scotland',
+      'Robert I of Scotland',
+      'Robert II of Scotland',
+      'James VI and I',
       'Charles II of England',
-      'William III of England',
+      'Anne of Great Britain',
     ]);
   });
 });

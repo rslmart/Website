@@ -105,7 +105,7 @@ describe('reignSegments open crown', () => {
           start: '-1046-01-01T00:00:00Z',
         }),
       ],
-    }, 1, monarchs, 'Zhou');
+    }, 1, monarchs, 'England');
 
     expect(segments).toEqual([]);
   });

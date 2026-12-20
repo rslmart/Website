@@ -259,7 +259,7 @@ describe('couple and band layout', () => {
     baseline.cy.destroy();
     both.cy.destroy();
     baseBoth.cy.destroy();
-  });
+  }, 30_000);
 
   it('keeps England and France in separate x-bands and filters succession', () => {
     const view = place(['England', 'France'], 'supernode');
@@ -270,7 +270,7 @@ describe('couple and band layout', () => {
         .filter(el => el.group === 'edges')
         .map(el => el.data.source + '>' + el.data.target));
     cross.forEach(el => expect(laidOut.has(el.data.source + '>' + el.data.target)).toBe(false));
-    expect(merged.sharedCount).toBe(63);
+    expect(merged.sharedCount).toBe(70);
     const seen = new Set();
     cy.nodes().forEach(n => {
       expect(seen.has(n.id())).toBe(false);

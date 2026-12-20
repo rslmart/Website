@@ -325,14 +325,21 @@ function layoutSupernode(comp, ranker) {
   const endpoint = (id) => (clusterOf.has(id) ? `cluster:${clusterOf.get(id)}` : id);
 
   const elements = [];
+  // Keep each supernode at its first member's original position. Dagre's
+  // crossing minimizer is order-sensitive; appending every cluster adds crossings.
+  const clusterAdded = new Set();
   comp.nodes().forEach(n => {
-    if (clusterOf.has(n.id())) return;
-    elements.push({ group: 'nodes', data: { id: n.id(), type: n.data('type'), dob: n.data('dob') } });
-  });
-  clusters.forEach((c, i) => {
+    const clusterIndex = clusterOf.get(n.id());
+    if (clusterIndex == null) {
+      elements.push({ group: 'nodes', data: { id: n.id(), type: n.data('type'), dob: n.data('dob') } });
+      return;
+    }
+    if (clusterAdded.has(clusterIndex)) return;
+    clusterAdded.add(clusterIndex);
+    const c = clusters[clusterIndex];
     elements.push({
       group: 'nodes',
-      data: { id: `cluster:${i}`, type: 'super', width: c.width, height: c.height },
+      data: { id: `cluster:${clusterIndex}`, type: 'super', width: c.width, height: c.height },
     });
   });
   const seen = new Set();
