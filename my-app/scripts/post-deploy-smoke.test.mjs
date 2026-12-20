@@ -13,7 +13,7 @@ function fixtureHtml(route, entry = "/assets/index-current.js") {
     return `<!doctype html><html><head>${siteMetaBlock(route)}<script type="module" src="${entry}"></script></head><body></body></html>`;
 }
 
-async function fixtureServer(t, { staleHurricaneSlash = false, populationLocation = "/Density?from=post-deploy&smoke=population" } = {}) {
+async function fixtureServer(t, { staleHurricaneSlash = false, populationLocation } = {}) {
     const shells = new Map();
     for (const route of ROUTES) {
         if (route.path === "/") {
@@ -30,7 +30,8 @@ async function fixtureServer(t, { staleHurricaneSlash = false, populationLocatio
     const server = createServer((request, response) => {
         const url = new URL(request.url, "http://fixture.local");
         if (url.pathname === "/population") {
-            response.writeHead(308, { Location: populationLocation });
+            const location = populationLocation ?? `/Density?${new URLSearchParams([...url.searchParams].reverse())}`;
+            response.writeHead(308, { Location: location });
             response.end();
         } else if (url.pathname === "/assets/index-current.js") {
             response.writeHead(200, { "Content-Type": "text/javascript" });

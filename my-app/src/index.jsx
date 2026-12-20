@@ -100,7 +100,7 @@ function RouteFocus() {
 
 const RELOAD_FLAG = "route-chunk-reload";
 
-export function readReloadFlag() {
+function readReloadFlag() {
     try {
         return { ok: true, value: sessionStorage.getItem(RELOAD_FLAG) };
     } catch {
@@ -108,7 +108,7 @@ export function readReloadFlag() {
     }
 }
 
-export function writeReloadFlag(value) {
+function writeReloadFlag(value) {
     try {
         if (value) sessionStorage.setItem(RELOAD_FLAG, value);
         else sessionStorage.removeItem(RELOAD_FLAG);

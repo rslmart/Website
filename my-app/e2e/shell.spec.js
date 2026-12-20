@@ -1,4 +1,4 @@
-import { expect, test, unexpectedConsoleErrors } from "./fixtures";
+import { expect, graphReady, test, unexpectedConsoleErrors } from "./fixtures";
 
 /* Site shell smoke (website-testing-shell-e2e). Runs in the desktop project
    (1440px) and the phone project (390px). Every route checks an existing
@@ -59,6 +59,7 @@ const ROUTES = [
             await expect(page.getByRole("region", { name: "Reigns", exact: true })).toBeVisible();
             await expect(page.locator(".cytoscape-container")).toBeVisible();
             await expect(page.locator(".royal-tree-status")).toHaveCount(0, { timeout: 60_000 });
+            await graphReady(page);
         },
     },
     {

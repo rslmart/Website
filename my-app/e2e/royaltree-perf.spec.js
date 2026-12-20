@@ -1,17 +1,10 @@
-import { test, expect } from "./fixtures.js";
+import { test, expect, graphReady } from "./fixtures.js";
 
 /* RoyalTree on large selections: layout runs in a worker, a node cap asks
    before very large views, and the succession toggle doesn't re-lay out.
    Desktop only: the phone layout puts the same controls in a drawer. */
 
 const NINE = ["England", "France", "Germany", "Austria", "Spain", "Holy Roman Empire", "Bavaria", "Bohemia", "Hungary"];
-
-const graphReady = (page) =>
-    page.waitForFunction(() => {
-        const c = document.querySelector(".cytoscape-container");
-        return c && c._cyreg && c._cyreg.cy && c._cyreg.cy.nodes().length > 0
-            && !document.querySelector(".royal-tree-status");
-    }, null, { timeout: 60_000, polling: 100 });
 
 const nodeCount = (page) =>
     page.evaluate(() => document.querySelector(".cytoscape-container")._cyreg.cy.nodes().length);

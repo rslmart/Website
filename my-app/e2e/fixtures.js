@@ -54,6 +54,13 @@ export function unexpectedConsoleErrors(messages, { allowMapboxToken = false } =
     });
 }
 
+export const graphReady = (page) =>
+    page.waitForFunction(() => {
+        const c = document.querySelector(".cytoscape-container");
+        return c && c._cyreg && c._cyreg.cy && c._cyreg.cy.nodes().length > 0
+            && !document.querySelector(".royal-tree-status");
+    }, null, { timeout: 60_000, polling: 100 });
+
 export const test = base.extend({
     blockedRequests: [
         async ({ context }, use) => {
