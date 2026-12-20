@@ -93,8 +93,14 @@ const FALLBACK_TITLES = {
     'monarch',
     'monarch of scotland',
   ],
-  scotland: ['monarch of scotland'],
-  france: ['king of franks'],
+  scotland: [
+    'monarch of scotland', 'king of scotland (jure uxoris)', 'monarch', 'queen regnant',
+    'list of kings of the picts', 'list of kings of dál riata', 'list of kings of strathclyde',
+  ],
+  france: [
+    'king of franks', 'king of west francia', 'king of france',
+    'king of france and navarre', 'king of the french', 'emperor of the french', 'king of orléans',
+  ],
 };
 
 function monarchyKey(name) {
@@ -151,15 +157,16 @@ export function reignSegments(person, index, monarchs, monarchy) {
     if (kept.some((bar) => overlaps(part, bar))) return;
     kept.push(part);
   });
+  const deceased = hasDeathDate(person);
   if (!kept.length) {
     candidates.filter((part) => fallbackTitleRank(monarchy, part.label) >= 0)
       .sort((a, b) => fallbackTitleRank(monarchy, a.label) - fallbackTitleRank(monarchy, b.label))
       .forEach((part) => {
-        if (kept.some((bar) => overlaps(part, bar))) return;
+        if ((part.openEnded && deceased) || kept.some((bar) => overlaps(part, bar))) return;
         kept.push(part);
       });
   }
-  if (!kept.length && !hasDeathDate(person)) {
+  if (!kept.length && !deceased) {
     const openCrown = candidates
       .filter((part) => part.openEnded && part.crown)
       .sort((a, b) => b.start - a.start)[0];

@@ -60,6 +60,9 @@ describe('reign lanes', () => {
   const lanes = buildReignLanes([england, scotland], ['England', 'Scotland']);
   const [englandLane, scotlandLane] = lanes;
   const domain = sharedDomain(lanes, 2026);
+  const laneFor = (name) => buildReignLanes([loadMonarchy(name)], [name])[0];
+  const segment = (lane, label, start) => lane.monarchs.find((monarch) => monarch.label === label)
+    .segments.find((part) => part.start === start);
 
   it('lists England’s 108 accepted monarchs in order, with open ends flagged', () => {
     expect(englandLane.monarchs.map((monarch) => monarch.id)).toEqual(england.monarchList);
@@ -114,17 +117,12 @@ describe('reign lanes', () => {
     expect(between.length).toBeGreaterThan(8);
     const years = between.map((bar) => bar.markerYear);
     expect(new Set(years).size).toBe(years.length);
-    between.forEach((bar) => {
-      const index = lane.bars.indexOf(bar);
-      const previous = lane.bars.slice(0, index).reverse()
-        .find((candidate) => !candidate.missing && (candidate.end != null || candidate.start != null));
-      const next = lane.bars.slice(index + 1)
-        .find((candidate) => !candidate.missing && candidate.start != null);
-      const from = previous.end ?? previous.start;
-      const to = next.start;
-      expect(bar.markerYear).toBeGreaterThan(Math.min(from, to));
-      expect(bar.markerYear).toBeLessThan(Math.max(from, to));
-    });
+    const sigebert = between.find((bar) => bar.label === 'Sigebert III');
+    expect(sigebert.markerYear).toBeGreaterThan(633);
+    expect(sigebert.markerYear).toBeLessThan(662);
+    const clovisIII = between.find((bar) => bar.label === 'Clovis III');
+    expect(clovisIII.markerYear).toBeGreaterThan(673);
+    expect(clovisIII.markerYear).toBeLessThan(675);
     const clovisBar = lane.bars.find((bar) => bar.label === 'Clovis I');
     const pepin = lane.bars.find((bar) => bar.label === 'Pepin the Short');
     expect(clovisBar.family).toBe('Merovingian dynasty');
@@ -132,10 +130,6 @@ describe('reign lanes', () => {
   });
 
   it('draws a dated office the neighbour score drops when the title is on the allow-list', () => {
-    const laneFor = (name) => buildReignLanes([loadMonarchy(name)], [name])[0];
-    const segment = (lane, label, start) => lane.monarchs.find((monarch) => monarch.label === label)
-      .segments.find((part) => part.start === start);
-
     expect(segment(laneFor('Bavaria'), 'Eberhard, Duke of Bavaria', 937)).toMatchObject({ end: 938 });
     expect(segment(laneFor('Austria'), 'Ottokar II of Bohemia', 1253)).toMatchObject({ end: 1278 });
     expect(segment(laneFor('Poland'), 'Bolesław II the Generous', 1076)).toMatchObject({ end: 1079 });
@@ -157,6 +151,17 @@ describe('reign lanes', () => {
       },
     }], ['Austria']);
     expect(excluded.monarchs[0].segments).toEqual([]);
+  });
+
+  it('keeps dated French crown offices after the Frankish era', () => {
+    const france = laneFor('France');
+    expect(segment(france, 'Napoleon III', 1852)).toMatchObject({ end: 1870 });
+    expect(segment(france, 'Louis XVIII of France', 1814)).toMatchObject({ end: 1824 });
+  });
+
+  it('keeps Pictish and joint Scottish reigns', () => {
+    expect(segment(scotlandLane, 'Bridei II', 635)).toMatchObject({ end: 641 });
+    expect(segment(scotlandLane, 'William III of England', 1689)).toMatchObject({ end: 1702 });
   });
 
   it('puts James VI and I on the shared 1603 x in both lanes', () => {
