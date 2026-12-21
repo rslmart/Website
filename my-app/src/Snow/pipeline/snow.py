@@ -98,6 +98,15 @@ def current_season(today=None):
     return today.year if today.month >= 10 else today.year - 1
 
 
+def season_window(year):
+    """First and last date WSDOT files under season ``year``.
+
+    The request boundary above is October, but WSDOT records early snow from
+    August of its Year (history has Aug-Sep dates) through the next summer.
+    """
+    return datetime.date(year, 8, 1), datetime.date(year + 1, 7, 31)
+
+
 def _enso_phase(anomaly):
     if anomaly >= 0.5:
         return "El Nino"
@@ -216,10 +225,15 @@ def _number(value, label):
     return value
 
 
-def validate_season(body, pass_name, year):
-    """Reject a bad WSDOT season. An empty list means no data yet."""
+def validate_season(body, pass_name, year, today=None):
+    """Reject a bad WSDOT season. An empty list means no data yet.
+
+    Every date must fall in the season's window and, given ``today``, not
+    after it.
+    """
     if body == []:
         return
+    start, end = season_window(year)
     if not isinstance(body, list):
         raise SnowError(f"{pass_name} {year} is not a season list")
     points = []
@@ -251,6 +265,10 @@ def validate_season(body, pass_name, year):
                 observed = datetime.date(month_year, MONTHS[name], day_num)
             except ValueError as err:
                 raise SnowError(f"invalid date for {where}") from err
+            if not start <= observed <= end:
+                raise SnowError(f"date {observed} outside season {year} for {pass_name}")
+            if today is not None and observed > today:
+                raise SnowError(f"future date {observed} for {pass_name} {year}")
             if observed in seen:
                 raise SnowError(f"duplicate date {observed} for {pass_name} {year}")
             seen.add(observed)
@@ -387,7 +405,7 @@ def merge_season(stored, incoming):
     return merged
 
 
-def merge_passes(existing, fetched):
+def merge_passes(existing, fetched, today=None):
     """Add fetched seasons. Never delete a season or a stored observation.
 
     A WSDOT ``[]`` is no data yet: it does not create a season key and it
@@ -402,7 +420,7 @@ def merge_passes(existing, fetched):
         key = str(year)
         if key in seasons:
             body = merge_season(seasons[key], body)
-            validate_season(body, name, year)
+            validate_season(body, name, year, today)
             for month in body:
                 month["dailySnowFall"].sort(key=lambda day: day["day"])
             body.sort(key=lambda month: (month["year"], month["monthNum"]))
@@ -574,7 +592,7 @@ def _log_path(args):
 
 
 def execute(args, log):
-    today = args.today or datetime.date.today()
+    today = args.today or now().date()  # UTC
     backfill = bool(args.backfill)
     if args.upload and not args.dry_run:
         if not args.bucket or not args.distribution_id:
@@ -596,7 +614,7 @@ def execute(args, log):
     for name, pass_id, year in plan:
         try:
             body = fetch_season(pass_id, year, args.retries)
-            validate_season(body, name, year)
+            validate_season(body, name, year, today)
         except SnowError as err:
             raise SnowError(f"{name} {year}: {err}") from err
         fetched.append((name, year, body))
@@ -605,10 +623,11 @@ def execute(args, log):
         report.append({"pass": name, "year": year, "days": days, "through": through})
         status = f"{days} days through {through}" if days else "no data yet"
         log.append(f"{name} {year}: {status}")
-    merged = merge_passes(existing, fetched)
+    merged = merge_passes(existing, fetched, today)
     changed = canonical(existing) != canonical(merged)
     generated_at = _stamp(now())
     document = build_document(merged, generated_at)
+    render(document)  # Infinity/NaN fails here, before dry run, repair or publish.
     meta = meta_document(merged, generated_at) if changed else None
     log.append("changed" if changed else "unchanged")
     return changed, document, meta, report

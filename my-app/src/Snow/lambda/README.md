@@ -13,7 +13,8 @@ flow as `python -m Snow.pipeline.snow --upload`:
 
 - Reads `snow/pass_snowfall_data.json` from S3 (a read failure stops the run;
   the data key is never treated as missing).
-- Fetches and validates the current WSDOT season for the five passes. A
+- Fetches and validates the current WSDOT season for the five passes (every
+  date inside the season's August-July window and not after the run date). A
   season already stored is merged date by date: WSDOT's values win for the
   dates it sends, stored dates it omits stay, and a duplicate date fails the
   run.

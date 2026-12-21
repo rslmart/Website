@@ -308,7 +308,7 @@ def test_merge_keeps_seasons_and_records_metadata(tmp_path, monkeypatch):
 def test_empty_response_does_not_delete_or_shrink(tmp_path, monkeypatch):
     _freeze(monkeypatch)
     _forbid_aws(monkeypatch)
-    full = copy.deepcopy(SEASONS["Stevens_Pass_US-2"])
+    full = _current_body()
     short = copy.deepcopy(full)
     short[0]["dailySnowFall"] = short[0]["dailySnowFall"][:1]
     source = tmp_path / "input.json"
@@ -366,7 +366,9 @@ def test_published_history_stays_record_equal(tmp_path, monkeypatch):
         for name, pass_id, _year in snow.PASSES
     }
     calls = _stub(monkeypatch, responses)
-    code = snow.main(_local_argv(tmp_path, PUBLISHED))
+    # The repo copy's newest observation is the run date, so none is "future".
+    latest = max(published["lastDate"].values())
+    code = snow.main(_local_argv(tmp_path, PUBLISHED, today=latest))
     assert code == 0
     assert set(calls) == CURRENT_IDS
     assert PUBLISHED.read_bytes() == original_bytes
@@ -425,7 +427,18 @@ def test_second_run_and_dry_run_do_not_rewrite(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "problem",
-    ["missing", "corrupt-input", "corrupt-body", "503", "outage", "one-pass", "date", "negative"],
+    [
+        "missing",
+        "corrupt-input",
+        "corrupt-body",
+        "503",
+        "outage",
+        "one-pass",
+        "date",
+        "negative",
+        "wrong-season",
+        "future",
+    ],
 )
 def test_failure_writes_nothing(tmp_path, monkeypatch, capsys, problem):
     _freeze(monkeypatch)
@@ -464,6 +477,14 @@ def test_failure_writes_nothing(tmp_path, monkeypatch, capsys, problem):
             bad = copy.deepcopy(current)
             bad[0]["dailySnowFall"][0]["newDailySnowFall"] = -1
             responses[("1", 2026)] = bad
+        elif problem == "wrong-season":
+            bad = copy.deepcopy(current)
+            bad[0]["year"] = 2025  # Nov 2025 under season 2026
+            responses[("1", 2026)] = bad
+        elif problem == "future":
+            bad = copy.deepcopy(current)
+            bad[0]["dailySnowFall"][1]["day"] = 25  # after --today 2026-11-18
+            responses[("1", 2026)] = bad
     _stub(monkeypatch, responses, fail=fail)
     code = snow.main(argv)
     assert code == 1
@@ -487,6 +508,10 @@ def test_failure_writes_nothing(tmp_path, monkeypatch, capsys, problem):
         assert "invalid date" in error
     elif problem == "negative":
         assert "negative" in error
+    elif problem == "wrong-season":
+        assert "outside season 2026" in error
+    elif problem == "future":
+        assert "future date 2026-11-25" in error
     _only(tmp_path, source, before)
     assert error.strip() in (tmp_path / "snow-update.log").read_text()
 

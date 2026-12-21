@@ -26,7 +26,6 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "lambda" / "template.yaml"
 def lambda_env(moto_s3, monkeypatch, tmp_path):
     """Bucket holding the history pair's data key, a distribution, the env."""
     base._freeze(monkeypatch)
-    monkeypatch.setattr(snow, "current_season", lambda today=None: 2026)
     monkeypatch.setattr(snow.time, "sleep", lambda _seconds: None)
     # Lambda's working directory is read-only: nothing may be written there.
     monkeypatch.chdir(tmp_path)
@@ -186,18 +185,29 @@ def test_meta_403_is_read_as_missing(lambda_env, monkeypatch):
 def test_non_finite_number_is_never_published(lambda_env, monkeypatch):
     """1e999 decodes to inf; json.dumps would write Infinity, which is not JSON."""
     s3, distribution_id = lambda_env
-    before = base._s3_bytes(s3)
+    written = _published(s3, distribution_id)
+    s3.delete_object(Bucket=BUCKET, Key=META_KEY)
     body = base._current_body()
     body[0]["unknownField"] = "INF"
     raw = json.dumps(body).replace('"INF"', "1e999").encode()
     base._stub(monkeypatch, {("10", 2026): raw}, default=base._current_body())
+    for event in ({"dryRun": True}, {}):
+        with pytest.raises(snow.SnowError, match="non-finite"):
+            snow.handler(event, None)
+    assert base._s3_bytes(s3) == written
 
-    with pytest.raises(snow.SnowError, match="non-finite"):
-        snow.handler({}, None)
+    # Stored Infinity with nothing new from WSDOT: no meta repair either.
+    tampered = written.replace(b'"displayOrder": 1', b'"displayOrder": Infinity', 1)
+    assert tampered != written
+    s3.put_object(Bucket=BUCKET, Key=KEY, Body=tampered)
+    base._stub(monkeypatch, default=base._current_body())
+    for event in ({"dryRun": True}, {}):
+        with pytest.raises(snow.SnowError, match="non-finite"):
+            snow.handler(event, None)
 
-    assert base._s3_bytes(s3) == before
+    assert base._s3_bytes(s3) == tampered
     assert _keys(s3) == [KEY]
-    assert base._invalidation_paths(distribution_id) == []
+    assert len(base._invalidation_paths(distribution_id)) == 1
 
 
 def test_read_error_does_not_name_the_bucket(lambda_env, monkeypatch, capsys):
