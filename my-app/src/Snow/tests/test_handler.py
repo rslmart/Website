@@ -8,6 +8,7 @@ Recorded WSDOT bodies only; no live requests.
 """
 
 import json
+import traceback
 from pathlib import Path
 
 import pytest
@@ -77,11 +78,33 @@ def test_handler_publishes_through_the_shared_flow(lambda_env, tmp_path, capsys)
     assert list(tmp_path.iterdir()) == []
 
 
-def test_dry_run_reads_s3_and_writes_nothing(lambda_env, tmp_path):
+def _record_gets(monkeypatch):
+    gets = []
+    saved = snow.aws_clients
+
+    def recording():
+        client, cloudfront = saved()
+        original = client.get_object
+
+        def get_object(**kwargs):
+            gets.append(kwargs["Key"])
+            return original(**kwargs)
+
+        client.get_object = get_object
+        return client, cloudfront
+
+    monkeypatch.setattr(snow, "aws_clients", recording)
+    return gets
+
+
+def test_dry_run_reads_s3_and_writes_nothing(lambda_env, tmp_path, monkeypatch):
     s3, distribution_id = lambda_env
     before = base._s3_bytes(s3)
+    gets = _record_gets(monkeypatch)
 
     result = snow.handler({"dryRun": True}, None)
+
+    assert gets == [KEY, META_KEY]
 
     assert result["dryRun"] is True
     assert result["changed"] is True
@@ -98,6 +121,11 @@ def test_unchanged_run_repairs_meta_with_another_version(lambda_env):
     written = _published(s3, distribution_id)
     stale = dict(_meta(s3), version="sha256:" + "0" * 64)
     s3.put_object(Bucket=BUCKET, Key=META_KEY, Body=json.dumps(stale).encode())
+
+    dry = snow.handler({"dryRun": True}, None)
+    assert (dry["changed"], dry["metaRepaired"]) == (False, True)
+    assert _meta(s3) == stale
+    assert len(base._invalidation_paths(distribution_id)) == 1
 
     result = snow.handler({}, None)
 
@@ -153,3 +181,47 @@ def test_meta_403_is_read_as_missing(lambda_env, monkeypatch):
     assert base._s3_bytes(s3) == written
     base._assert_meta(_meta(s3), json.loads(written), base.STAMP)
     assert len(base._invalidation_paths(distribution_id)) == 2
+
+
+def test_non_finite_number_is_never_published(lambda_env, monkeypatch):
+    """1e999 decodes to inf; json.dumps would write Infinity, which is not JSON."""
+    s3, distribution_id = lambda_env
+    before = base._s3_bytes(s3)
+    body = base._current_body()
+    body[0]["unknownField"] = "INF"
+    raw = json.dumps(body).replace('"INF"', "1e999").encode()
+    base._stub(monkeypatch, {("10", 2026): raw}, default=base._current_body())
+
+    with pytest.raises(snow.SnowError, match="non-finite"):
+        snow.handler({}, None)
+
+    assert base._s3_bytes(s3) == before
+    assert _keys(s3) == [KEY]
+    assert base._invalidation_paths(distribution_id) == []
+
+
+def test_read_error_does_not_name_the_bucket(lambda_env, monkeypatch, capsys):
+    """Network errors carry the virtual-hosted URL, which names the bucket."""
+    from botocore.exceptions import EndpointConnectionError
+
+    secret = "synthetic-private-bucket-7f3a"
+    monkeypatch.setenv("BUCKET_NAME", secret)
+    saved = snow.aws_clients
+
+    def unreachable():
+        client, cloudfront = saved()
+
+        def get_object(**_kwargs):
+            raise EndpointConnectionError(endpoint_url=f"https://{secret}.s3.amazonaws.com/{KEY}")
+
+        client.get_object = get_object
+        return client, cloudfront
+
+    monkeypatch.setattr(snow, "aws_clients", unreachable)
+
+    with pytest.raises(snow.SnowError) as raised:
+        snow.handler({}, None)
+
+    shown = "".join(traceback.format_exception(raised.value)) + str(capsys.readouterr())
+    assert str(raised.value) == f"could not read {KEY}: EndpointConnectionError"
+    assert secret not in shown

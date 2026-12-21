@@ -13,21 +13,28 @@ flow as `python -m Snow.pipeline.snow --upload`:
 
 - Reads `snow/pass_snowfall_data.json` from S3 (a read failure stops the run;
   the data key is never treated as missing).
-- Fetches and validates the current WSDOT season for the five passes.
+- Fetches and validates the current WSDOT season for the five passes. A
+  season already stored is merged date by date: WSDOT's values win for the
+  dates it sends, stored dates it omits stay, and a duplicate date fails the
+  run.
 - On a change, puts the data and `snow/meta.json`, then invalidates those two
   CloudFront paths.
 - When nothing changed, rewrites `meta.json` only if it is missing or its
   `version` is not the served data's, then invalidates. Without
   `s3:ListBucket`, AWS answers a missing `meta.json` with 403, so a 403 on
   that key alone counts as missing.
+- Refuses to publish a non-finite number (`Infinity`/`NaN` is not JSON).
 - Raises on any failure, so the invocation counts in the `Errors` metric.
+  Error messages name the object key and AWS error code, never the bucket.
   Async retries are 0; the next scheduled run retries.
 - Logs to stdout (CloudWatch Logs) and returns the per-pass result
   (`pass`, `year`, `days`, `through`), the `changed` decision and
   `metaRepaired`.
 
-`{"dryRun": true}` reads the live pair, fetches and validates, and returns
-the same report with no put and no invalidation. A scheduled event has no
+`{"dryRun": true}` reads both objects (data, then `meta.json` under the same
+403-as-missing rule), fetches and validates, and returns the same report with
+no put and no invalidation. `metaRepaired` then says whether an unchanged run
+would rewrite `meta.json`. A scheduled event has no
 `dryRun` and publishes.
 
 ## Template

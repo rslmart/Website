@@ -56,6 +56,8 @@ DEFAULT_OBJECT_KEY = "snow/pass_snowfall_data.json"
 ACCUMULATED_TOLERANCE = 0.05
 METADATA_KEYS = ("generatedAt", "lastDate")
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+# A whole season is tens of KB; anything past this is not a season.
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 # name, WSDOT MountainPassId, first season start year.
 PASSES = (
@@ -221,6 +223,7 @@ def validate_season(body, pass_name, year):
     if not isinstance(body, list):
         raise SnowError(f"{pass_name} {year} is not a season list")
     points = []
+    seen = set()
     for month_index, month in enumerate(body):
         if not isinstance(month, dict):
             raise SnowError(f"invalid date for {pass_name} {year}")
@@ -248,6 +251,9 @@ def validate_season(body, pass_name, year):
                 observed = datetime.date(month_year, MONTHS[name], day_num)
             except ValueError as err:
                 raise SnowError(f"invalid date for {where}") from err
+            if observed in seen:
+                raise SnowError(f"duplicate date {observed} for {pass_name} {year}")
+            seen.add(observed)
             accumulated = _number(
                 day.get("accumulatedSnowFall"), f"{where} accumulatedSnowFall"
             )
@@ -270,7 +276,9 @@ def fetch_season(pass_id, year, retries):
     while True:
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                raw = response.read()
+                raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise SnowError(f"response larger than {MAX_RESPONSE_BYTES} bytes")
             try:
                 return json.loads(raw.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as err:
@@ -334,18 +342,22 @@ def aws_clients():
     )
 
 
+def _aws_detail(err):
+    """The AWS error code alone. Messages and URLs can name the bucket."""
+    response = getattr(err, "response", None)
+    code = response.get("Error", {}).get("Code", "") if isinstance(response, dict) else ""
+    code = str(code)
+    return code if re.fullmatch(r"[A-Za-z0-9.]{1,64}", code) else type(err).__name__
+
+
 def read_s3(bucket, key):
     s3, _cloudfront = aws_clients()
     try:
         obj = s3.get_object(Bucket=bucket, Key=key)
         return obj["Body"].read()
     except Exception as err:
-        code = ""
-        response = getattr(err, "response", None)
-        if isinstance(response, dict):
-            code = response.get("Error", {}).get("Code", "")
-        detail = code or err
-        raise SnowError(f"could not read s3://{bucket}/{key}: {detail}") from err
+        # from None: the chained error would print the bucket in Lambda logs.
+        raise SnowError(f"could not read {key}: {_aws_detail(err)}") from None
 
 
 def daily_count(season):
@@ -357,11 +369,30 @@ def daily_count(season):
     return total
 
 
+def merge_season(stored, incoming):
+    """WSDOT's values win for the dates it sends; stored dates it omits stay."""
+    merged = [dict(month, dailySnowFall=list(month["dailySnowFall"])) for month in incoming]
+    by_month = {(month["year"], month["monthNum"]): month for month in merged}
+    sent = {key + (day["day"],) for key, month in by_month.items() for day in month["dailySnowFall"]}
+    for month in stored:
+        if not isinstance(month, dict):
+            continue
+        key = (month.get("year"), month.get("monthNum"))
+        for day in month.get("dailySnowFall") or []:
+            if isinstance(day, dict) and key + (day.get("day"),) not in sent:
+                if key not in by_month:
+                    by_month[key] = dict(month, dailySnowFall=[])
+                    merged.append(by_month[key])
+                by_month[key]["dailySnowFall"].append(day)
+    return merged
+
+
 def merge_passes(existing, fetched):
-    """Add fetched seasons. Never delete a season or replace it with a shorter one.
+    """Add fetched seasons. Never delete a season or a stored observation.
 
     A WSDOT ``[]`` is no data yet: it does not create a season key and it
-    does not remove one that is already stored.
+    does not remove one that is already stored. A season already stored is
+    merged date by date and validated again.
     """
     merged = {name: dict(seasons) for name, seasons in existing.items()}
     for name, year, body in fetched:
@@ -369,8 +400,13 @@ def merge_passes(existing, fetched):
             continue
         seasons = merged.setdefault(name, {})
         key = str(year)
-        if key not in seasons or daily_count(body) >= daily_count(seasons[key]):
-            seasons[key] = body
+        if key in seasons:
+            body = merge_season(seasons[key], body)
+            validate_season(body, name, year)
+            for month in body:
+                month["dailySnowFall"].sort(key=lambda day: day["day"])
+            body.sort(key=lambda month: (month["year"], month["monthNum"]))
+        seasons[key] = body
     return merged
 
 
@@ -434,7 +470,11 @@ def meta_document(passes, generated_at):
 
 
 def render(document):
-    return json.dumps(document, indent=4) + "\n"
+    """JSON text for publication. Infinity/NaN is not JSON: browsers reject it."""
+    try:
+        return json.dumps(document, indent=4, allow_nan=False) + "\n"
+    except ValueError as err:
+        raise SnowError(f"refusing to write a non-finite number: {err}") from None
 
 
 def meta_key_for(object_key):
@@ -498,8 +538,7 @@ def _s3_meta_version(s3, bucket, key):
     except Exception as err:
         if _meta_missing(err):
             return None
-        detail = _error_status(err)[0] or err
-        raise SnowError(f"could not read s3://{bucket}/{key}: {detail}") from err
+        raise SnowError(f"could not read {key}: {_aws_detail(err)}") from None
     return _meta_version(raw.decode("utf-8", errors="replace"))
 
 
@@ -512,7 +551,7 @@ def upload(bucket, key, document_text, meta_text, distribution_id):
         s3.put_object(Bucket=bucket, Key=meta_key, Body=meta_text.encode("utf-8"), **headers)
         _invalidate(cloudfront, distribution_id, key, meta_key)
     except Exception as err:
-        raise SnowError(f"upload failed: {err}") from err
+        raise SnowError(f"upload failed: {_aws_detail(err)}") from None
 
 
 def write_text(path, text):
@@ -615,51 +654,45 @@ def _repair_meta(args, document):
     or a stale meta.json can sit beside newer data. The next run sees the same
     seasons and would otherwise skip both writes, so it repairs meta.json
     when it is missing or its ``version`` is not this data's. Returns True
-    when it wrote one.
+    when it wrote one, or on a dry run when it would; a dry run writes nothing.
     """
     passes = _passes(document)
     version = version_of(passes)
-    meta_text = None
-
-    def rendered():
-        nonlocal meta_text
-        if meta_text is None:
-            meta_text = render(meta_document(passes, document["generatedAt"]))
-        return meta_text
-
     in_place = (
         args.output
         and args.input
         and args.output.is_file()
         and _same_file(args.output, args.input)
     )
-    repaired = False
-    if in_place and not _local_meta_current(args.output.parent / "meta.json", version):
-        try:
-            write_text(args.output.parent / "meta.json", rendered())
-        except OSError as err:
-            raise SnowError(f"could not write output: {err}") from err
-        repaired = True
+    meta_path = args.output.parent / "meta.json" if in_place else None
+    if meta_path and not _local_meta_current(meta_path, version):
+        if not args.dry_run:
+            try:
+                write_text(meta_path, render(meta_document(passes, document["generatedAt"])))
+            except OSError as err:
+                raise SnowError(f"could not write output: {err}") from err
+        return True
 
     # Without --input the snowfall object just read is the one --upload publishes.
     if args.input or not args.upload:
-        return repaired
+        return False
     s3, cloudfront = aws_clients()
     meta_key = meta_key_for(args.key)
+    if _s3_meta_version(s3, args.bucket, meta_key) == version:
+        return False
+    if args.dry_run:
+        return True
+    meta_text = render(meta_document(passes, document["generatedAt"]))
     try:
-        if _s3_meta_version(s3, args.bucket, meta_key) == version:
-            return repaired
         s3.put_object(
             Bucket=args.bucket,
             Key=meta_key,
-            Body=rendered().encode("utf-8"),
+            Body=meta_text.encode("utf-8"),
             **_object_headers(),
         )
         _invalidate(cloudfront, args.distribution_id, args.key, meta_key)
-    except SnowError:
-        raise
     except Exception as err:
-        raise SnowError(f"upload failed: {err}") from err
+        raise SnowError(f"upload failed: {_aws_detail(err)}") from None
     return True
 
 
@@ -691,14 +724,14 @@ def run(args, log):
     """
     changed, document, meta, report = execute(args, log)
     repaired = False
-    if not args.dry_run:
-        if changed:
-            _write_outputs(args, document, meta)
-        else:
-            repaired = _repair_meta(args, document)
-        if args.output:
-            # The snowfall file is already written. A NOAA miss stays in the log.
-            _refresh_climate(args.output.parent, log)
+    if changed and not args.dry_run:
+        _write_outputs(args, document, meta)
+    else:
+        # Unchanged: repair meta.json. Dry run: read it too, report, write nothing.
+        repaired = _repair_meta(args, document) and not changed
+    if args.output and not args.dry_run:
+        # The snowfall file is already written. A NOAA miss stays in the log.
+        _refresh_climate(args.output.parent, log)
     return {
         "dryRun": bool(args.dry_run),
         "changed": changed,
