@@ -36,8 +36,8 @@ class _Response:
     def __init__(self, body):
         self._body = body
 
-    def read(self):
-        return self._body
+    def read(self, size=-1):
+        return self._body if size is None or size < 0 else self._body[:size]
 
     def __enter__(self):
         return self
@@ -308,7 +308,7 @@ def test_merge_keeps_seasons_and_records_metadata(tmp_path, monkeypatch):
 def test_empty_response_does_not_delete_or_shrink(tmp_path, monkeypatch):
     _freeze(monkeypatch)
     _forbid_aws(monkeypatch)
-    full = copy.deepcopy(SEASONS["Stevens_Pass_US-2"])
+    full = _current_body()
     short = copy.deepcopy(full)
     short[0]["dailySnowFall"] = short[0]["dailySnowFall"][:1]
     source = tmp_path / "input.json"
@@ -360,11 +360,15 @@ def test_published_history_stays_record_equal(tmp_path, monkeypatch):
     )
     assert history == 112
     current = _current_body()
-    calls = _stub(
-        monkeypatch,
-        {(pass_id, 2026): current for _name, pass_id, _year in snow.PASSES},
-    )
-    code = snow.main(_local_argv(tmp_path, PUBLISHED))
+    # WSDOT re-sends the stored 2026 days; Blewett has none stored yet.
+    responses = {
+        (pass_id, 2026): passes[name].get("2026", current)
+        for name, pass_id, _year in snow.PASSES
+    }
+    calls = _stub(monkeypatch, responses)
+    # The repo copy's newest observation is the run date, so none is "future".
+    latest = max(published["lastDate"].values())
+    code = snow.main(_local_argv(tmp_path, PUBLISHED, today=latest))
     assert code == 0
     assert set(calls) == CURRENT_IDS
     assert PUBLISHED.read_bytes() == original_bytes
@@ -373,13 +377,7 @@ def test_published_history_stays_record_equal(tmp_path, monkeypatch):
         for year, records in seasons.items():
             if year != "2026":
                 assert stored[name][year] == records
-        published_2026 = seasons.get("2026")
-        if published_2026 is None or snow.daily_count(current) >= snow.daily_count(
-            published_2026
-        ):
-            assert stored[name]["2026"] == current
-        else:
-            assert stored[name]["2026"] == published_2026
+        assert stored[name]["2026"] == seasons.get("2026", current)
     assert stored["generatedAt"] == STAMP
     assert set(stored["lastDate"]) == set(passes)
     meta = json.loads((tmp_path / "meta.json").read_text())
@@ -429,7 +427,18 @@ def test_second_run_and_dry_run_do_not_rewrite(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "problem",
-    ["missing", "corrupt-input", "corrupt-body", "503", "outage", "one-pass", "date", "negative"],
+    [
+        "missing",
+        "corrupt-input",
+        "corrupt-body",
+        "503",
+        "outage",
+        "one-pass",
+        "date",
+        "negative",
+        "wrong-season",
+        "future",
+    ],
 )
 def test_failure_writes_nothing(tmp_path, monkeypatch, capsys, problem):
     _freeze(monkeypatch)
@@ -468,6 +477,14 @@ def test_failure_writes_nothing(tmp_path, monkeypatch, capsys, problem):
             bad = copy.deepcopy(current)
             bad[0]["dailySnowFall"][0]["newDailySnowFall"] = -1
             responses[("1", 2026)] = bad
+        elif problem == "wrong-season":
+            bad = copy.deepcopy(current)
+            bad[0]["year"] = 2025  # Nov 2025 under season 2026
+            responses[("1", 2026)] = bad
+        elif problem == "future":
+            bad = copy.deepcopy(current)
+            bad[0]["dailySnowFall"][1]["day"] = 25  # after --today 2026-11-18
+            responses[("1", 2026)] = bad
     _stub(monkeypatch, responses, fail=fail)
     code = snow.main(argv)
     assert code == 1
@@ -491,6 +508,10 @@ def test_failure_writes_nothing(tmp_path, monkeypatch, capsys, problem):
         assert "invalid date" in error
     elif problem == "negative":
         assert "negative" in error
+    elif problem == "wrong-season":
+        assert "outside season 2026" in error
+    elif problem == "future":
+        assert "future date 2026-11-25" in error
     _only(tmp_path, source, before)
     assert error.strip() in (tmp_path / "snow-update.log").read_text()
 
@@ -849,3 +870,30 @@ def test_current_enso_uses_the_latest_weekly_nino34_and_the_advisory():
     assert record["issued"] == "2026-11-12"
     assert record["status"] == "El Niño Advisory"
     assert record["summary"].startswith("El Niño continues")
+
+
+def test_merge_keeps_stored_dates_the_response_omits():
+    stored = _current_body()  # Nov 2026 days 3 and 4
+    incoming = copy.deepcopy(stored)
+    corrected, _omitted = incoming[0]["dailySnowFall"]
+    corrected["totalSnowFall"] = 1
+    later = dict(stored[0]["dailySnowFall"][1], day=5, accumulatedSnowFall=3)
+    incoming[0]["dailySnowFall"] = [later, corrected]
+    existing = {"Stevens_Pass_US-2": {"2026": stored}}
+
+    merged = snow.merge_passes(existing, [("Stevens_Pass_US-2", 2026, incoming)])
+
+    days = merged["Stevens_Pass_US-2"]["2026"][0]["dailySnowFall"]
+    assert days == [corrected, stored[0]["dailySnowFall"][1], later]
+    assert existing["Stevens_Pass_US-2"]["2026"] == _current_body()
+    duplicated = copy.deepcopy(incoming)
+    duplicated[0]["dailySnowFall"] = [corrected, dict(corrected), later]
+    with pytest.raises(snow.SnowError, match="duplicate date 2026-11-03"):
+        snow.merge_passes(existing, [("Stevens_Pass_US-2", 2026, duplicated)])
+
+
+def test_oversized_wsdot_response_is_refused(monkeypatch):
+    _stub(monkeypatch, default=_current_body())
+    monkeypatch.setattr(snow, "MAX_RESPONSE_BYTES", 64)
+    with pytest.raises(snow.SnowError, match="larger than 64 bytes"):
+        snow.fetch_season("1", 2026, 0)

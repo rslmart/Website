@@ -1,1 +1,4 @@
 .venv/
+# SAM CLI local config and build output; never committed.
+samconfig.toml
+.aws-sam/

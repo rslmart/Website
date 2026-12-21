@@ -1,221 +1,237 @@
-"""Lambda handler S3 behaviour, checked 2026-11-17 against lambda/handler.py.
+"""Lambda entry ``Snow.pipeline.snow.handler`` on moto S3.
 
-Normal update: read the object, store each successful WSDOT body on the
-current season (string key), leave other seasons in place, PUT the whole
-document (indent 4, application/json, max-age=3600), then invalidate
-``/<object key>``.
-
-Missing key: NoSuchKey is an empty document. The handler still writes the
-fetched season and still invalidates.
-
-Read error (corrupt JSON, or GetObject raising anything other than
-NoSuchKey): load_existing returns ``{}`` and the handler PUTs that plus the
-new season, replacing whatever was stored. That wipe is a known bug.
-The test below expects the object to be left unchanged, and is xfail until
-website-prop-pipeline-snow-safe-updater.
+The merge, empty-pass, failure-kind and post-put cases live in
+test_snow_updater.py and run through the same ``run`` flow. These cover only
+what the Lambda adds: the wiring, the S3-reading dry run, meta.json repair on
+a version mismatch, raising on failure, and a 403 meta.json read as missing.
+Recorded WSDOT bodies only; no live requests.
 """
 
-import datetime
-import importlib.util
 import json
+import traceback
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
-import boto3
 import pytest
 
-_HANDLER_PATH = Path(__file__).resolve().parents[1] / "lambda" / "handler.py"
-_spec = importlib.util.spec_from_file_location("snow_lambda_handler", _HANDLER_PATH)
-handler = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(handler)
+import Snow.pipeline.snow as snow
+from Snow.tests import test_snow_updater as base
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-SEASONS = json.loads((FIXTURES / "wsdot_seasons.json").read_text())
-BUCKET = "snow-pipeline-test"
-KEY = "snow/pass_snowfall_data.json"
-FETCHED = SEASONS["Stevens_Pass_US-2"]
-TODAY = datetime.date(2026, 11, 17)
+BUCKET = base.BUCKET
+KEY = snow.DEFAULT_OBJECT_KEY
+META_KEY = "snow/meta.json"
+TEMPLATE = Path(__file__).resolve().parents[1] / "lambda" / "template.yaml"
 
 
-class _FrozenDate(datetime.date):
-    @classmethod
-    def today(cls):
-        return cls(TODAY.year, TODAY.month, TODAY.day)
-
-
-class _Response:
-    def __init__(self, body):
-        self._body = body
-
-    def read(self):
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-def _pin_today(monkeypatch):
-    monkeypatch.setattr(handler.datetime, "date", _FrozenDate)
-
-
-def _prepare(moto_s3, monkeypatch):
-    """Bucket plus a distribution, because moto rejects an unknown id."""
+@pytest.fixture
+def lambda_env(moto_s3, monkeypatch, tmp_path):
+    """Bucket holding the history pair's data key, a distribution, the env."""
+    base._freeze(monkeypatch)
+    monkeypatch.setattr(snow.time, "sleep", lambda _seconds: None)
+    # Lambda's working directory is read-only: nothing may be written there.
+    monkeypatch.chdir(tmp_path)
+    distribution_id = base._distribution()
     moto_s3.create_bucket(Bucket=BUCKET)
-    cloudfront = boto3.client("cloudfront", region_name="us-east-1")
-    created = cloudfront.create_distribution(
-        DistributionConfig={
-            "CallerReference": "snow-pipeline-test",
-            "Comment": "snow pipeline test",
-            "Enabled": True,
-            "Origins": {
-                "Quantity": 1,
-                "Items": [
-                    {
-                        "Id": "origin",
-                        "DomainName": f"{BUCKET}.s3.amazonaws.com",
-                        "S3OriginConfig": {"OriginAccessIdentity": ""},
-                    }
-                ],
-            },
-            "DefaultCacheBehavior": {
-                "TargetOriginId": "origin",
-                "ViewerProtocolPolicy": "allow-all",
-            },
-        }
-    )
-    distribution_id = created["Distribution"]["Id"]
+    moto_s3.put_object(Bucket=BUCKET, Key=KEY, Body=json.dumps(base._history()).encode())
     monkeypatch.setenv("BUCKET_NAME", BUCKET)
-    monkeypatch.setenv("OBJECT_KEY", KEY)
     monkeypatch.setenv("DISTRIBUTION_ID", distribution_id)
-    return distribution_id
+    base._stub(monkeypatch, default=base._current_body())
+    return moto_s3, distribution_id
 
 
-def _invalidation_paths(distribution_id):
-    cloudfront = boto3.client("cloudfront", region_name="us-east-1")
-    listed = cloudfront.list_invalidations(DistributionId=distribution_id)
-    items = listed["InvalidationList"]["Items"] or []
-    paths = []
-    for item in items:
-        detail = cloudfront.get_invalidation(
-            DistributionId=distribution_id,
-            Id=item["Id"],
-        )
-        paths.append(
-            detail["Invalidation"]["InvalidationBatch"]["Paths"]["Items"]
-        )
-    return paths
+def _keys(s3):
+    return sorted(item["Key"] for item in s3.list_objects_v2(Bucket=BUCKET).get("Contents", []))
 
 
-def _stub_fetch(monkeypatch):
-    def urlopen(url, timeout=30):
-        query = parse_qs(urlparse(url).query)
-        pass_id = query["MountainPassId"][0]
-        year = int(query["Year"][0])
-        if pass_id not in handler.passId.values() or year != TODAY.year:
-            raise AssertionError(f"unexpected WSDOT request {url}")
-        return _Response(json.dumps(FETCHED).encode())
-
-    monkeypatch.setattr(handler.urllib.request, "urlopen", urlopen)
+def _meta(s3):
+    return json.loads(s3.get_object(Bucket=BUCKET, Key=META_KEY)["Body"].read())
 
 
-def _read(s3):
-    return s3.get_object(Bucket=BUCKET, Key=KEY)["Body"].read()
+def _published(s3, distribution_id):
+    """One real run, so the pair is current. Returns the data bytes."""
+    snow.handler({}, None)
+    assert base._invalidation_paths(distribution_id) == [["/" + KEY, "/" + META_KEY]]
+    return base._s3_bytes(s3)
 
 
-def _deny_get_object(monkeypatch):
-    original = handler.boto3.client
+def test_handler_publishes_through_the_shared_flow(lambda_env, tmp_path, capsys):
+    s3, distribution_id = lambda_env
+    template = TEMPLATE.read_text()
+    assert "Handler: snow.handler" in template
+    assert "CodeUri: ../pipeline" in template
 
-    def client(service_name, *args, **kwargs):
-        created = original(service_name, *args, **kwargs)
-        if service_name == "s3":
-            def get_object(**_kwargs):
-                raise created.exceptions.ClientError(
-                    {"Error": {"Code": "AccessDenied", "Message": "denied"}},
+    result = snow.handler({"source": "aws.events", "detail-type": "Scheduled Event"}, None)
+
+    assert result["dryRun"] is False
+    assert result["changed"] is True
+    assert result["metaRepaired"] is False
+    assert [entry["pass"] for entry in result["passes"]] == [name for name, *_ in snow.PASSES]
+    assert {entry["through"] for entry in result["passes"]} == {"2026-11-04"}
+    stored = json.loads(base._s3_bytes(s3))
+    assert stored["Stevens_Pass_US-2"]["2026"] == base._current_body()
+    assert stored["Stevens_Pass_US-2"]["2015"] == base._history()["Stevens_Pass_US-2"]["2015"]
+    base._assert_meta(_meta(s3), stored, base.STAMP)
+    assert base._invalidation_paths(distribution_id) == [["/" + KEY, "/" + META_KEY]]
+    out = capsys.readouterr().out
+    assert "changed" in out.splitlines()
+    assert json.loads(out.splitlines()[-1]) == result
+    assert list(tmp_path.iterdir()) == []
+
+
+def _record_gets(monkeypatch):
+    gets = []
+    saved = snow.aws_clients
+
+    def recording():
+        client, cloudfront = saved()
+        original = client.get_object
+
+        def get_object(**kwargs):
+            gets.append(kwargs["Key"])
+            return original(**kwargs)
+
+        client.get_object = get_object
+        return client, cloudfront
+
+    monkeypatch.setattr(snow, "aws_clients", recording)
+    return gets
+
+
+def test_dry_run_reads_s3_and_writes_nothing(lambda_env, tmp_path, monkeypatch):
+    s3, distribution_id = lambda_env
+    before = base._s3_bytes(s3)
+    gets = _record_gets(monkeypatch)
+
+    result = snow.handler({"dryRun": True}, None)
+
+    assert gets == [KEY, META_KEY]
+
+    assert result["dryRun"] is True
+    assert result["changed"] is True
+    assert len(result["passes"]) == len(snow.PASSES)
+    assert all(entry["days"] == 2 for entry in result["passes"])
+    assert base._s3_bytes(s3) == before
+    assert _keys(s3) == [KEY]
+    assert base._invalidation_paths(distribution_id) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_unchanged_run_repairs_meta_with_another_version(lambda_env):
+    s3, distribution_id = lambda_env
+    written = _published(s3, distribution_id)
+    stale = dict(_meta(s3), version="sha256:" + "0" * 64)
+    s3.put_object(Bucket=BUCKET, Key=META_KEY, Body=json.dumps(stale).encode())
+
+    dry = snow.handler({"dryRun": True}, None)
+    assert (dry["changed"], dry["metaRepaired"]) == (False, True)
+    assert _meta(s3) == stale
+    assert len(base._invalidation_paths(distribution_id)) == 1
+
+    result = snow.handler({}, None)
+
+    assert result["changed"] is False
+    assert result["metaRepaired"] is True
+    assert base._s3_bytes(s3) == written
+    base._assert_meta(_meta(s3), json.loads(written), base.STAMP)
+    assert len(base._invalidation_paths(distribution_id)) == 2
+
+
+def test_handler_raises_and_writes_nothing_on_failure(lambda_env, monkeypatch):
+    s3, distribution_id = lambda_env
+    before = base._s3_bytes(s3)
+    base._stub(monkeypatch, {("1", 2026): b"not-json"}, default=base._current_body())
+
+    with pytest.raises(snow.SnowError, match="corrupt JSON"):
+        snow.handler({}, None)
+
+    assert base._s3_bytes(s3) == before
+    assert _keys(s3) == [KEY]
+    assert base._invalidation_paths(distribution_id) == []
+
+
+def test_meta_403_is_read_as_missing(lambda_env, monkeypatch):
+    """Without s3:ListBucket, AWS answers a missing meta.json with 403."""
+    s3, distribution_id = lambda_env
+    written = _published(s3, distribution_id)
+    s3.delete_object(Bucket=BUCKET, Key=META_KEY)
+    saved = snow.aws_clients
+
+    def no_list_bucket():
+        client, cloudfront = saved()
+        original = client.get_object
+
+        def get_object(**kwargs):
+            if kwargs["Key"] == META_KEY:
+                raise client.exceptions.ClientError(
+                    {
+                        "Error": {"Code": "AccessDenied", "Message": "Access Denied"},
+                        "ResponseMetadata": {"HTTPStatusCode": 403},
+                    },
                     "GetObject",
                 )
-            created.get_object = get_object
-        return created
+            return original(**kwargs)
 
-    monkeypatch.setattr(handler.boto3, "client", client)
+        client.get_object = get_object
+        return client, cloudfront
 
+    monkeypatch.setattr(snow, "aws_clients", no_list_bucket)
 
-def test_current_season_uses_october_boundary():
-    assert handler.current_season(datetime.date(2026, 9, 30)) == 2025
-    assert handler.current_season(datetime.date(2026, 10, 1)) == 2026
-    assert handler.current_season(TODAY) == 2026
+    assert snow.handler({}, None)["metaRepaired"] is True
 
-
-def test_normal_update_keeps_history_and_writes_metadata(moto_s3, monkeypatch):
-    _pin_today(monkeypatch)
-    distribution_id = _prepare(moto_s3, monkeypatch)
-    _stub_fetch(monkeypatch)
-    existing = {
-        "Stevens_Pass_US-2": {"2015": SEASONS["Blewett_Pass_US-97"]},
-        "Snoqualmie_Pass_I-90": {"1999": [{"month": "Dec"}]},
-    }
-    moto_s3.put_object(Bucket=BUCKET, Key=KEY, Body=json.dumps(existing).encode())
-
-    result = handler.handler({}, None)
-
-    assert result["season"] == 2026
-    assert result["passesUpdated"] == len(handler.passId)
-    assert result["bucket"] == BUCKET
-    assert result["key"] == KEY
-    stored_obj = moto_s3.get_object(Bucket=BUCKET, Key=KEY)
-    assert stored_obj["ContentType"] == "application/json"
-    assert stored_obj["CacheControl"] == "max-age=3600"
-    stored = json.loads(stored_obj["Body"].read())
-    assert stored["Stevens_Pass_US-2"]["2015"] == SEASONS["Blewett_Pass_US-97"]
-    assert stored["Stevens_Pass_US-2"]["2026"] == FETCHED
-    assert stored["Snoqualmie_Pass_I-90"]["1999"] == [{"month": "Dec"}]
-    assert stored["Snoqualmie_Pass_I-90"]["2026"] == FETCHED
-    assert _invalidation_paths(distribution_id) == [["/" + KEY]]
+    assert base._s3_bytes(s3) == written
+    base._assert_meta(_meta(s3), json.loads(written), base.STAMP)
+    assert len(base._invalidation_paths(distribution_id)) == 2
 
 
-def test_missing_key_starts_from_empty_and_still_writes(moto_s3, monkeypatch, capsys):
-    _pin_today(monkeypatch)
-    distribution_id = _prepare(moto_s3, monkeypatch)
-    _stub_fetch(monkeypatch)
+def test_non_finite_number_is_never_published(lambda_env, monkeypatch):
+    """1e999 decodes to inf; json.dumps would write Infinity, which is not JSON."""
+    s3, distribution_id = lambda_env
+    written = _published(s3, distribution_id)
+    s3.delete_object(Bucket=BUCKET, Key=META_KEY)
+    body = base._current_body()
+    body[0]["unknownField"] = "INF"
+    raw = json.dumps(body).replace('"INF"', "1e999").encode()
+    base._stub(monkeypatch, {("10", 2026): raw}, default=base._current_body())
+    for event in ({"dryRun": True}, {}):
+        with pytest.raises(snow.SnowError, match="non-finite"):
+            snow.handler(event, None)
+    assert base._s3_bytes(s3) == written
 
-    result = handler.handler({}, None)
+    # Stored Infinity with nothing new from WSDOT: no meta repair either.
+    tampered = written.replace(b'"displayOrder": 1', b'"displayOrder": Infinity', 1)
+    assert tampered != written
+    s3.put_object(Bucket=BUCKET, Key=KEY, Body=tampered)
+    base._stub(monkeypatch, default=base._current_body())
+    for event in ({"dryRun": True}, {}):
+        with pytest.raises(snow.SnowError, match="non-finite"):
+            snow.handler(event, None)
 
-    assert "could not read" not in capsys.readouterr().out
-    assert result["passesUpdated"] == len(handler.passId)
-    stored = json.loads(_read(moto_s3))
-    assert set(stored) == set(handler.passId)
-    for name in handler.passId:
-        assert list(stored[name]) == ["2026"]
-        assert stored[name]["2026"] == FETCHED
-    assert _invalidation_paths(distribution_id) == [["/" + KEY]]
+    assert base._s3_bytes(s3) == tampered
+    assert _keys(s3) == [KEY]
+    assert len(base._invalidation_paths(distribution_id)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="website-prop-pipeline-snow-safe-updater")
-@pytest.mark.parametrize("failure", ["corrupt-json", "access-denied"])
-def test_read_error_does_not_replace_the_object(moto_s3, monkeypatch, failure):
-    """A read or parse failure must leave the stored object unchanged.
+def test_read_error_does_not_name_the_bucket(lambda_env, monkeypatch, capsys):
+    """Network errors carry the virtual-hosted URL, which names the bucket."""
+    from botocore.exceptions import EndpointConnectionError
 
-    Today load_existing treats the failure as an empty document and the
-    handler overwrites the key. Strict xfail: a fix that stops the write
-    turns this into an unexpected pass.
-    """
-    _pin_today(monkeypatch)
-    _prepare(moto_s3, monkeypatch)
-    _stub_fetch(monkeypatch)
-    if failure == "corrupt-json":
-        before = b"not-json"
-    else:
-        before = json.dumps(
-            {"Stevens_Pass_US-2": {"2015": SEASONS["Stevens_Pass_US-2"]}}
-        ).encode()
-        _deny_get_object(monkeypatch)
-    moto_s3.put_object(Bucket=BUCKET, Key=KEY, Body=before)
+    secret = "synthetic-private-bucket-7f3a"
+    monkeypatch.setenv("BUCKET_NAME", secret)
+    saved = snow.aws_clients
 
-    try:
-        handler.handler({}, None)
-    except Exception:
-        pass
+    def unreachable():
+        client, cloudfront = saved()
 
-    assert _read(moto_s3) == before
+        def get_object(**_kwargs):
+            raise EndpointConnectionError(endpoint_url=f"https://{secret}.s3.amazonaws.com/{KEY}")
+
+        client.get_object = get_object
+        return client, cloudfront
+
+    monkeypatch.setattr(snow, "aws_clients", unreachable)
+
+    with pytest.raises(snow.SnowError) as raised:
+        snow.handler({}, None)
+
+    shown = "".join(traceback.format_exception(raised.value)) + str(capsys.readouterr())
+    assert str(raised.value) == f"could not read {KEY}: EndpointConnectionError"
+    assert secret not in shown
