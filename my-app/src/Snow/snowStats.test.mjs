@@ -13,6 +13,7 @@ import {
     convertData,
     isSeasonComplete,
     months,
+    passSnapshot,
     pickExtremeSeasons,
     latestOniSeason,
     previousSeasonWithData,
@@ -192,4 +193,83 @@ test('September and June readings are charted', () => {
     const rows = buildChartRows(snoqualmie, ['2011', AVERAGE_SEASON]);
     assert.ok(rows.some(r => r.name === '1-Jun' && r['2011accumulatedSnowFall'] !== undefined));
     assert.ok(rows.some(r => r.lowConfidence), 'thin June days are flagged for the shade');
+});
+
+// ---- passSnapshot ----
+
+// One season holding single readings: [month, day, accumulated, depth].
+const readings = (...rows) => {
+    const byMonth = {};
+    rows.forEach(([name, day, accumulated, depth = accumulated]) => {
+        (byMonth[name] ||= []).push({ day, newDailySnowFall: 0, totalSnowFall: depth, accumulatedSnowFall: accumulated });
+    });
+    return Object.entries(byMonth).map(([name, dailySnowFall]) => ({ month: name, dailySnowFall }));
+};
+const DEC_2026 = new Date(2026, 11, 23);
+
+test('passSnapshot reads the lastDate observation and its winter, October and January alike', () => {
+    const pass = { 2026: readings(['Oct', 28, 5, 4], ['Jan', 10, 40, 30]) };
+    const oct = passSnapshot(pass, '2026-10-28', DEC_2026);
+    assert.deepEqual([oct.status, oct.season, oct.total, oct.depth], ['current', '2026', 5, 4]);
+    const jan = passSnapshot(pass, '2027-01-10', new Date(2027, 0, 15));
+    assert.deepEqual([jan.status, jan.season, jan.total, jan.depth], ['current', '2026', 40, 30]);
+});
+
+test('passSnapshot marks a report from an earlier winter and a pass that never reported', () => {
+    const pass = { 2025: readings(['Mar', 25, 90]), 2026: [] };
+    const prior = passSnapshot(pass, '2026-03-25', DEC_2026);
+    assert.deepEqual([prior.status, prior.season, prior.currentSeason, prior.total], ['previous', '2025', '2026', 90]);
+    assert.equal(passSnapshot({ 2026: [] }, undefined, DEC_2026).status, 'none');
+});
+
+test('passSnapshot keeps zeros and reports a missing measurement as null', () => {
+    const zero = passSnapshot({ 2026: readings(['Dec', 1, 0, 0]) }, '2026-12-01', DEC_2026);
+    assert.deepEqual([zero.depth, zero.total], [0, 0]);
+    const noDepth = passSnapshot({ 2026: readings(['Dec', 1, 7, null]) }, '2026-12-01', DEC_2026);
+    assert.deepEqual([noDepth.depth, noDepth.total], [null, 7]);
+    const noTotal = passSnapshot({ 2026: readings(['Dec', 1, undefined, 9]) }, '2026-12-01', DEC_2026);
+    assert.deepEqual([noTotal.depth, noTotal.total, noTotal.comparison.reason], [9, null, 'no-total']);
+});
+
+test('passSnapshot compares only prior winters with a reading on the exact date', () => {
+    const pass = {
+        2020: readings(['Dec', 21, 100]),
+        2021: readings(['Dec', 20, 999]), // no 21 Dec reading
+        2022: readings(['Dec', 21, 60]),
+        2023: readings(['Dec', 21, 50]),
+        2026: readings(['Dec', 21, 70]),
+        2027: readings(['Dec', 21, 999]), // later winters never count
+    };
+    const { comparison } = passSnapshot(pass, '2026-12-21', DEC_2026);
+    assert.equal(comparison.mean, 70);
+    assert.equal(comparison.percent, 100);
+    assert.deepEqual([comparison.rank, comparison.winters, comparison.tiedWith], [2, 4, 0]);
+});
+
+test('passSnapshot needs three peer winters and labels ties in the rank', () => {
+    const two = { 2020: readings(['Dec', 1, 10]), 2021: readings(['Dec', 1, 20]), 2026: readings(['Dec', 1, 20]) };
+    assert.deepEqual(passSnapshot(two, '2026-12-01', DEC_2026).comparison, { available: false, reason: 'few-peers', peers: 2 });
+    const three = { ...two, 2022: readings(['Dec', 1, 30]) };
+    const { comparison } = passSnapshot(three, '2026-12-01', DEC_2026);
+    // 30 is higher; 20 ties; rank counts only higher winters.
+    assert.deepEqual([comparison.rank, comparison.tiedWith, comparison.winters], [2, 1, 4]);
+});
+
+test('passSnapshot still ranks against a zero mean but gives no percentage', () => {
+    const pass = { 2020: readings(['Oct', 1, 0]), 2021: readings(['Oct', 1, 0]), 2022: readings(['Oct', 1, 0]), 2026: readings(['Oct', 1, 2]) };
+    const { comparison } = passSnapshot(pass, '2026-10-01', DEC_2026);
+    assert.deepEqual([comparison.mean, comparison.percent, comparison.rank, comparison.winters], [0, null, 1, 4]);
+});
+
+test('passSnapshot compares 29 Feb with leap-winter peers only', () => {
+    const pass = {
+        2011: readings(['Feb', 29, 100]), // Feb 2012
+        2014: readings(['Feb', 28, 100]),
+        2015: readings(['Feb', 29, 200]), // Feb 2016
+        2019: readings(['Feb', 29, 300]), // Feb 2020
+        2023: readings(['Feb', 29, 150]), // Feb 2024 (reported)
+    };
+    const { comparison, season } = passSnapshot(pass, '2024-02-29', new Date(2024, 2, 1));
+    assert.equal(season, '2023');
+    assert.deepEqual([comparison.mean, comparison.rank, comparison.winters], [200, 3, 4]);
 });

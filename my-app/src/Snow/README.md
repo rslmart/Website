@@ -140,6 +140,13 @@ Neutral. Strength (weak / moderate / strong / very strong) breaks at
     each of Dec–Mar, so empty (`[]`), gappy or in-progress seasons can't win.
   - Switching to a pass that lacks the chosen season falls back to that
     pass's newest season with data.
+- A card above the charts shows the selected pass's latest report (its
+  `lastDate` reading): snow depth, snowfall so far, and that total against
+  earlier winters on the exact same month and day (percent of their mean and
+  rank, ties labelled, at least 3 earlier winters needed). It ignores the
+  chart's season control. A latest report from an earlier winter is labelled
+  as such; a pass with no `lastDate` shows a no-report state
+  (`passSnapshot` in `snowStats.js`).
 - If the data fetch fails, the page shows the error with a Retry button.
 - A badge shows the current winter's ENSO status, colored by phase.
 

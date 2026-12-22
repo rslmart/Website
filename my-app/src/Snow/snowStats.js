@@ -289,3 +289,81 @@ export const buildChartRows = (chartData, seasons) => {
     finalData.sort(customDateSort)
     return finalData;
 }
+
+// ---- Latest-report snapshot ------------------------------------------------
+
+// A same-date comparison needs at least this many earlier winters.
+export const MIN_SNAPSHOT_PEERS = 3;
+
+const CALENDAR_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Observed inches, including 0. Missing, non-numeric or negative is null.
+const inches = (value) => (
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+);
+
+// The winter (season key) a date falls in: July onward starts a new one.
+export const seasonOfDate = (date) => String(
+    date.getMonth() >= 6 ? date.getFullYear() : date.getFullYear() - 1
+);
+
+// "2026-12-21" -> { season: '2026', month: 'Dec', day: 21 }, or null.
+const parseReportDate = (iso) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!match) return null;
+    const monthIndex = Number(match[2]) - 1;
+    const month = CALENDAR_MONTHS[monthIndex];
+    if (!month) return null;
+    return {
+        season: seasonOfDate(new Date(Number(match[1]), monthIndex, 1)),
+        month,
+        day: Number(match[3]),
+    };
+};
+
+// The reading a season recorded on one calendar day, or null.
+export const observationOn = (seasonData, month, day) =>
+    dailyEntries(seasonData, month).find(entry => Number(entry.day) === day) || null;
+
+// The selected pass's latest report and how its snowfall so far compares
+// with earlier winters on the exact same month and day.
+//   status: 'none' (never reported), 'current' (this winter) or 'previous'
+//   (the latest report is from an earlier winter).
+//   comparison: { available: false, reason: 'no-total' | 'few-peers', peers }
+//   or { available: true, mean, percent (null when mean is 0), rank,
+//   tiedWith, winters (the reported winter included) }.
+export const passSnapshot = (passData, lastDate, now = new Date()) => {
+    const report = parseReportDate(lastDate);
+    const currentSeason = seasonOfDate(now);
+    if (!report) return { status: 'none', currentSeason };
+    const data = passData || {};
+    const entry = observationOn(data[report.season], report.month, report.day);
+    const total = inches(entry && entry.accumulatedSnowFall);
+    return {
+        status: report.season === currentSeason ? 'current' : 'previous',
+        currentSeason,
+        date: lastDate,
+        season: report.season,
+        depth: inches(entry && entry.totalSnowFall),
+        total,
+        comparison: sameDateComparison(data, report, total),
+    };
+};
+
+const sameDateComparison = (passData, report, total) => {
+    const peers = Object.keys(passData)
+        .filter(season => /^\d{4}$/.test(season) && Number(season) < Number(report.season))
+        .map(season => inches(observationOn(passData[season], report.month, report.day)?.accumulatedSnowFall))
+        .filter(value => value !== null);
+    if (total === null) return { available: false, reason: 'no-total', peers: peers.length };
+    if (peers.length < MIN_SNAPSHOT_PEERS) return { available: false, reason: 'few-peers', peers: peers.length };
+    const mean = peers.reduce((sum, value) => sum + value, 0) / peers.length;
+    return {
+        available: true,
+        mean,
+        percent: mean > 0 ? (total / mean) * 100 : null,
+        rank: 1 + peers.filter(value => value > total).length,
+        tiedWith: peers.filter(value => value === total).length,
+        winters: peers.length + 1,
+    };
+};

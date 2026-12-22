@@ -15,6 +15,8 @@ import {
     MAX_LOW_SAMPLE_STEP_INCHES,
     buildChartRows,
     convertData,
+    MIN_SNAPSHOT_PEERS,
+    passSnapshot,
     pickExtremeSeasons,
     previousSeasonWithData,
     resolveSeason,
@@ -191,6 +193,66 @@ const listen = (target, event, handler) => {
     return () => {};
 };
 
+
+// 1 -> "1st", 12 -> "12th", 22 -> "22nd".
+const ordinal = (n) => {
+    const tens = n % 100;
+    if (tens >= 11 && tens <= 13) return `${n}th`;
+    return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+};
+
+const formatInches = (value) => `${Math.round(value * 10) / 10} in`;
+
+// The comparison line under the snapshot figures.
+const describeComparison = (snapshot) => {
+    const { comparison } = snapshot;
+    const by = `By ${formatWeek(snapshot.date)}`;
+    if (!comparison.available) {
+        if (comparison.reason === 'no-total') return 'No snowfall total in this report, so no comparison with other winters.';
+        return `Too few earlier winters reported on this date to compare (${comparison.peers} of ${MIN_SNAPSHOT_PEERS} needed).`;
+    }
+    const usual = comparison.percent === null
+        ? 'earlier winters averaged 0 in'
+        : `${Math.round(comparison.percent)}% of the usual ${formatInches(Math.round(comparison.mean))}`;
+    const tied = comparison.tiedWith
+        ? ` (tied with ${comparison.tiedWith} other${comparison.tiedWith === 1 ? '' : 's'})`
+        : '';
+    return `${by}: ${usual}, ${ordinal(comparison.rank)} snowiest of ${comparison.winters} winters${tied}.`;
+};
+
+// "How is this winter going?" for the selected pass, anchored to its latest
+// report and independent of the chart's season controls.
+function PassSnapshot({ snapshot }) {
+    if (snapshot.status === 'none') {
+        return (
+            <section className="snow-snapshot" aria-label="Latest report" data-testid="pass-snapshot">
+                <p className="snow-snapshot-when">No reports from this pass yet.</p>
+            </section>
+        );
+    }
+    const value = (inches) => (inches === null ? 'Not reported' : formatInches(inches));
+    return (
+        <section className="snow-snapshot" aria-label="Latest report" data-testid="pass-snapshot">
+            {snapshot.status === 'previous' ? (
+                <p className="snow-snapshot-note">No report yet this winter ({seasonRange(snapshot.currentSeason)}).</p>
+            ) : null}
+            <p className="snow-snapshot-when">
+                {snapshot.status === 'previous' ? 'Last report' : 'Latest report'}: {formatWeek(snapshot.date)} · {seasonRange(snapshot.season)} winter
+            </p>
+            <dl className="snow-snapshot-figures">
+                <div>
+                    <dt>Snow depth</dt>
+                    <dd>{value(snapshot.depth)}</dd>
+                </div>
+                <div>
+                    <dt>Snowfall so far</dt>
+                    <dd>{value(snapshot.total)}</dd>
+                </div>
+            </dl>
+            <p className="snow-snapshot-compare">{describeComparison(snapshot)}</p>
+        </section>
+    );
+}
 
 const passNames = {
     'Blewett_Pass_US-97': 'Blewett Pass US-97',
@@ -688,6 +750,10 @@ class Snow extends Component {
                     </header>
                 )}
                 <div className={isMobile ? 'snow-main is-mobile' : 'snow-main'}>
+                    <PassSnapshot snapshot={passSnapshot(
+                        this.state.snowFallData[this.state.passName],
+                        this.state.snowFallData.lastDate && this.state.snowFallData.lastDate[this.state.passName],
+                    )} />
                     {this.renderLineChart('Snow Depth', 'totalSnowFall', lineSpecs)}
                     {this.renderLineChart('Accumulated Snowfall', 'accumulatedSnowFall', lineSpecs)}
                     <p className="snow-note" data-testid="season-tail-note">

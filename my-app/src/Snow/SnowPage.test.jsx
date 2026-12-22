@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../test/networkGuard";
 import Snow from "./SnowPage";
 
@@ -159,5 +159,55 @@ describe("Snow page", () => {
         );
         expect(await screen.findByRole("heading", { name: "Stevens Pass US-2" })).toBeInTheDocument();
         expect(screen.queryByTestId("data-through")).not.toBeInTheDocument();
+    });
+
+    describe("latest-report snapshot", () => {
+        const day = (name, dayOfMonth, accumulated, depth) => ({
+            month: name,
+            dailySnowFall: [{ day: dayOfMonth, newDailySnowFall: 1, totalSnowFall: depth, accumulatedSnowFall: accumulated }],
+        });
+        const data = {
+            lastDate: { "Stevens_Pass_US-2": "2026-12-21", "Snoqualmie_Pass_I-90": "2026-03-25" },
+            "Stevens_Pass_US-2": {
+                2020: [day("Dec", 21, 120, 50)],
+                2021: [day("Dec", 21, 80, 40)],
+                2022: [day("Dec", 21, 100, 45)],
+                2026: [day("Dec", 21, 90, 54)],
+            },
+            "Snoqualmie_Pass_I-90": {
+                2024: [day("Mar", 25, 200, 70)],
+                2025: [day("Mar", 25, 150, 0)],
+            },
+            "White_Pass_US-12": {},
+        };
+
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ["Date"] });
+            vi.setSystemTime(new Date(2026, 11, 23));
+        });
+        afterEach(() => vi.useRealTimers());
+
+        it("follows the selected pass and ignores the chart season", async () => {
+            mockSnow(data);
+            render(<MemoryRouter><Snow /></MemoryRouter>);
+            const card = await screen.findByTestId("pass-snapshot");
+            expect(card).toHaveTextContent("Latest report: 21 Dec 2026 · 2026–27 winter");
+            expect(card).toHaveTextContent("Snow depth54 in");
+            expect(card).toHaveTextContent("Snowfall so far90 in");
+            expect(card).toHaveTextContent("By 21 Dec 2026: 90% of the usual 100 in, 3rd snowiest of 4 winters.");
+
+            await userEvent.selectOptions(screen.getByRole("combobox", { name: "Season" }), "2020");
+            expect(screen.getByTestId("pass-snapshot")).toHaveTextContent("Snowfall so far90 in");
+
+            await userEvent.selectOptions(screen.getByRole("combobox", { name: "Mountain pass" }), "Snoqualmie_Pass_I-90");
+            const prior = screen.getByTestId("pass-snapshot");
+            expect(prior).toHaveTextContent("No report yet this winter (2026–27).");
+            expect(prior).toHaveTextContent("Last report: 25 Mar 2026 · 2025–26 winter");
+            expect(prior).toHaveTextContent("Snow depth0 in");
+            expect(prior).toHaveTextContent("Too few earlier winters reported on this date to compare (1 of 3 needed).");
+
+            await userEvent.selectOptions(screen.getByRole("combobox", { name: "Mountain pass" }), "White_Pass_US-12");
+            expect(screen.getByTestId("pass-snapshot")).toHaveTextContent("No reports from this pass yet.");
+        });
     });
 });
