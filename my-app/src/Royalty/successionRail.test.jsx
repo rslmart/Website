@@ -254,6 +254,7 @@ describe('rail bars', () => {
       lanes={[{ monarchy: 'England', color: '#2563eb', rowCount: 1, bars: [bar('Q1', 'Jane', 1553, 1553), bar('Q2', 'Mary', 1553, 1558)] }]}
       domain={{ start: 1000, end: 2000 }}
       collapsed={false}
+      highlightId="Q2"
       onToggle={() => {}}
       onSelect={() => {}}
     />);

@@ -1372,6 +1372,8 @@ class RoyalTree extends Component {
             sharedList: [],
             rootId: '',
             showNodeToolTip: false,
+            tooltipPinned: false,
+            railHighlightId: null,
             loading: false,
             layingOut: 0,
             capWarning: null,

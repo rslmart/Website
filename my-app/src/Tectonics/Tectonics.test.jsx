@@ -2,7 +2,6 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WebMercatorViewport } from "@deck.gl/core";
 import { lastDeckProps } from "../test/mocks/deckglReact.jsx";
 import { server } from "../test/networkGuard";
 import Tectonics, {

@@ -146,12 +146,16 @@ describe("RoyalTreePage deferred selection", () => {
         await expectGraph(["a", "b"]);
     });
 
-    it("clears the found person when the new tree does not have them", async () => {
-        mockFetches();
+    it("clears the found person when the new tree does not have them, even for a namesake", async () => {
+        const namesake = { id: "b", label: "A Monarch", "sex or gender": "male" };
+        const france = deferred();
+        france.resolve(okJson({ nodes: { b: namesake }, extendedNodes: { b: namesake }, monarchList: ["b"] }));
+        mockFetches({ France: france });
         await renderLoadedA();
         const search = screen.getByRole("combobox", { name: "Search for a person" });
         fireEvent.change(search, { target: { value: "A Monarch" } });
-        fireEvent.click(screen.getByRole("option", { name: /A Monarch/ }));
+        fireEvent.mouseDown(screen.getByRole("option", { name: /A Monarch/ }));
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
         expect(search).toHaveValue("A Monarch");
         fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
         await expectGraph(["a", "b"]);

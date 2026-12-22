@@ -193,6 +193,7 @@ function SearchPanel({ people, sharedPeople, monarchOrder, onZoomTo, embedded, a
     const [sharedIndex, setSharedIndex] = useState(0);
     const wrapRef = useRef(null);
     const inputRef = useRef(null);
+    const foundIdRef = useRef(null);
     const listId = useId();
     const emptyId = useId();
 
@@ -212,7 +213,11 @@ function SearchPanel({ people, sharedPeople, monarchOrder, onZoomTo, embedded, a
 
     // A new tree without the person that was found: drop their name.
     useEffect(() => {
-        setQuery((text) => (people.some((person) => person.label === text) ? text : ''));
+        const foundId = foundIdRef.current;
+        if (foundId && !people.some((person) => person.id === foundId)) {
+            foundIdRef.current = null;
+            setQuery('');
+        }
         setOpen(false);
     }, [people]);
 
@@ -228,12 +233,14 @@ function SearchPanel({ people, sharedPeople, monarchOrder, onZoomTo, embedded, a
     }, []);
 
     const selectMatch = (person) => {
+        foundIdRef.current = person.id;
         setQuery(person.label);
         setOpen(false);
         onZoomTo(person.id);
     };
 
     const clearSearch = () => {
+        foundIdRef.current = null;
         setQuery('');
         setOpen(false);
         setActiveIndex(0);
@@ -308,6 +315,7 @@ function SearchPanel({ people, sharedPeople, monarchOrder, onZoomTo, embedded, a
                     placeholder="Search for a person…"
                     value={query}
                     onChange={(e) => {
+                        foundIdRef.current = null;
                         setQuery(e.target.value);
                         setOpen(true);
                         setActiveIndex(0);

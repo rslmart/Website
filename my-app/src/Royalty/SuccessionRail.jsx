@@ -90,7 +90,7 @@ function SuccessionRail({
                       left: `${layout.left}%`,
                       width: bar.missing ? '8px' : `${layout.width}%`,
                       top: 2 + bar.row * 16,
-                      zIndex: active ? 201 : layout.zIndex,
+                      zIndex: layout.zIndex,
                       backgroundColor: bar.missing ? 'transparent' : dynastyColor(bar.family, lane.color),
                       borderColor: bar.missing ? dynastyColor(bar.family, '#1c1c1c') : undefined,
                     }}
