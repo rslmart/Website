@@ -100,6 +100,7 @@ describe("latest seasons first", () => {
         releaseCore();
         expect(await screen.findByText("1 storm")).toBeInTheDocument();
         expect(scatter().props.data.map(p => p.id)).toEqual([OLD.id, OLD.id]);
+        expect(lastDeckProps.current.viewState.longitude).toBeCloseTo(-79.5, 1);
     });
 
     it("keeps the latest season usable when the core fails", async () => {

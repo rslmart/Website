@@ -857,11 +857,24 @@ class Hurricane extends Component {
     // The first arrival sets the seasons and runs the first filter. The
     // second (the core) only swaps the storms and filters again: the name,
     // years, filters, open storm, selected point and map stay as they are.
+    // A search that had found nothing yet moves the map to its one match.
     // The open storm came from the latest file, which wins the merge, so it
     // is the same object afterwards.
     receiveStorms(storms, meta, gridsatFrames, coreLoading) {
         if (!this.state.loading) {
-            this.setState(prev => ({ storms, coreLoading, ...this.layersFor({ ...prev, storms }) }));
+            this.setState(prev => {
+                const layers = this.layersFor({ ...prev, storms });
+                const found = Object.values(layers.data);
+                // A name search that was waiting for this storm moves to it.
+                const waited = prev.name && prev.plotType === PLOT_TYPES.STORM && !prev.stormInfo
+                    && Object.keys(prev.data).length === 0 && found.length === 1;
+                return {
+                    storms,
+                    coreLoading,
+                    ...layers,
+                    ...(waited ? { viewState: this.viewStateForStorm(found[0], true) } : {}),
+                };
+            });
             return;
         }
         // Open on the year the data runs through, plus the southern season

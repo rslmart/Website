@@ -29,7 +29,7 @@ my-app/
 ├── .env.example               # VITE_MAPBOX_TOKEN template → copy to .env.local
 ├── .env.deploy.example        # S3/CloudFront deploy config → copy to .env.deploy
 ├── public/                    # static assets served as-is (incl. processed data)
-│   ├── hurricane/core.json.gz, polygons/*.json.gz
+│   ├── hurricane/core.json.gz, latest.json.gz, polygons/*.json.gz
 │   ├── royalty/*.json.gz, index.json, houses.json
 │   ├── snow/pass_snowfall_data.json
 │   └── tectonics/*.json.gz
