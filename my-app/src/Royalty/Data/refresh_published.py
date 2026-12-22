@@ -22,7 +22,6 @@ PUBLIC_DIR = validate.PUBLIC_DIR
 LOG_PATH = os.path.join(HERE, "wdqs-refresh.log")
 CACHE_PATH = os.path.join(HERE, "wdqs-typed-cache.json.gz")
 META_PATH = os.path.join(HERE, "wdqs-typed-cache.meta.json")
-FIXTURE_PATH = os.path.join(HERE, "tests", "fixtures", "succession_links.json.gz")
 EXPECTED_PEOPLE = 15801
 REQUEST_CAP = 200
 GROUPS = ("facts", "dates", "positions")
@@ -32,7 +31,7 @@ PINS = {
     "Q259077": None,
     "Q2634369": None,
 }
-KEPT_ON_OFFICE = ("from", "to", "label", "end cause")
+KEPT_ON_OFFICE = ("label", "end cause")
 OWNED = {"mother", "father", "date of birth", "date of death", "position held"}
 
 
@@ -69,36 +68,6 @@ def people_in(files):
             for qid, person in block.items():
                 found.setdefault(qid, []).append(person)
     return found
-
-
-def succession_snapshot(files):
-    """Offices that already have a from or to link, per file and section."""
-    out = {}
-    for name, payload in files.items():
-        if not isinstance(payload, dict):
-            continue
-        for section in ("nodes", "extendedNodes"):
-            block = payload.get(section)
-            if not isinstance(block, dict):
-                continue
-            for qid, person in block.items():
-                if not isinstance(person, dict):
-                    continue
-                offices = []
-                for office in person.get("position held") or []:
-                    if not isinstance(office, dict):
-                        continue
-                    if "from" not in office and "to" not in office:
-                        continue
-                    item = {"id": office.get("id")}
-                    if "from" in office:
-                        item["from"] = office["from"]
-                    if "to" in office:
-                        item["to"] = office["to"]
-                    offices.append(item)
-                if offices:
-                    out.setdefault(name, {}).setdefault(section, {})[qid] = offices
-    return out
 
 
 def mother_of(record):
@@ -205,7 +174,7 @@ def apply_all(found, records):
                 raise RuntimeError(f"{qid}: a field other than parents, dates and offices changed")
             after = [office for office in person.get("position held") or [] if isinstance(office, dict)]
             if [_office_kept(office) for office in after[:len(before_links)]] != before_links:
-                raise RuntimeError(f"{qid}: an existing office lost its id, from, to, label or end cause")
+                raise RuntimeError(f"{qid}: an existing office lost its id, label or end cause")
             if len(after) < len(before_links):
                 raise RuntimeError(f"{qid}: an existing office was deleted")
             updated = 0
@@ -258,7 +227,6 @@ def main():
         return 1
     qids = sorted(found, key=lambda qid: (len(qid), qid))
     log(f"people={len(qids)} copies={sum(len(v) for v in found.values())} from_cache={from_cache}")
-    snapshot = succession_snapshot(files)
     try:
         if from_cache:
             records, meta = load_cache()
@@ -290,8 +258,6 @@ def main():
         log(f"STOPPED without writing: {exc}")
         return 1
     written = write_changed(files, originals)
-    fixture_raw = json.dumps(snapshot, separators=(",", ":")).encode()
-    atomic_write(FIXTURE_PATH, _gzip_bytes("succession_links.json", fixture_raw))
     summary = {
         "requests": meta.get("requests"),
         "http": meta.get("http"),
@@ -304,8 +270,6 @@ def main():
         "offices_updated": stats["offices_updated"],
         "offices_added": stats["offices_added"],
         "office_people": len(stats["office_people"]),
-        "succession_offices": sum(len(offices) for sections in snapshot.values()
-                                  for people in sections.values() for offices in people.values()),
     }
     log("SUCCESS " + json.dumps(summary))
     return 0

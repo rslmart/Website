@@ -90,7 +90,6 @@ describe('reign lanes', () => {
           label: 'First',
           'position held': [{
             label: 'king',
-            to: ['Q2'],
             'start time': '+1000-01-01T00:00:00Z',
             'end time': '+1010-01-01T00:00:00Z',
           }],
@@ -99,7 +98,6 @@ describe('reign lanes', () => {
           label: 'Open',
           'position held': [{
             label: 'king',
-            from: ['Q1'],
             'start time': '+1010-01-01T00:00:00Z',
           }],
         },

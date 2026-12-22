@@ -638,9 +638,16 @@ def merge_person(typed, legacy=None):
     """
     qid = (legacy or {}).get("id") or (typed or {}).get("id")
     out = fix_legacy_parents(dict(legacy or {}), qid)
+    for key in _POSITION_FIELDS:
+        if isinstance(out.get(key), list):
+            out[key] = _without_succession(out[key])
     if not typed:
         return out
     projected = to_person(typed)
+    # Typed offices carry no end cause; keep the legacy row's.
+    for key in _POSITION_FIELDS:
+        if key in projected and isinstance(out.get(key), list):
+            projected[key] = carry_end_cause(projected[key], out[key])
     for key in _LINK_FIELDS + _DATE_FIELDS + _LIST_FIELDS + _POSITION_FIELDS:
         if key in typed and key not in projected:
             out.pop(key, None)
@@ -762,7 +769,7 @@ def _match_offices(existing, fetched):
     A single existing statement and a single fetched statement pair on id.
     Several terms pair only when their start years are the same or one year
     apart, nearest first, so a later reign is not written onto an earlier
-    reign's from/to. Unpaired fetched statements are offices to add.
+    reign's end cause. Unpaired fetched statements are offices to add.
     """
     by_existing = {}
     for index, office in enumerate(existing):
@@ -817,6 +824,38 @@ def merge_published_offices(existing, fetched):
         if index not in paired_fetched:
             kept.append(_new_office(office))
     return kept
+
+
+def _same_years(left, right):
+    for key in ("start time", "end time"):
+        if (key in left) != (key in right):
+            return False
+        if key in left and _year_distance(_stamp(left[key]), _stamp(right[key])) != 0:
+            return False
+    return True
+
+
+def carry_end_cause(offices, earlier):
+    """``offices`` with ``end cause`` from the same earlier office.
+
+    The pairs are ``merge_published_offices``' (``_match_offices``) and must
+    also have the same start and end years. Nothing else changes: an office
+    or a date that ``earlier`` has and ``offices`` lacks is not brought back.
+    """
+    out = [dict(office) if isinstance(office, dict) else office for office in offices or []]
+    earlier = earlier or []
+    pairs, _paired = _match_offices(earlier, out)
+    for earlier_index, index in pairs.items():
+        before, after = earlier[earlier_index], out[index]
+        if "end cause" in before and "end cause" not in after and _same_years(before, after):
+            after["end cause"] = before["end cause"]
+    return out
+
+
+def _without_succession(offices):
+    """Offices without ``from``/``to``: nothing reads them and they are not published."""
+    return [{key: value for key, value in office.items() if key not in ("from", "to")}
+            if isinstance(office, dict) else office for office in offices]
 
 
 def _parent_ids(field):

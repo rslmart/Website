@@ -1,50 +1,23 @@
 // Reign bars for the strip above the tree.
 //
-// Each monarch's bar uses the position held whose from/to best match the
-// previous and next people in monarchList (the succession order). successionList
-// is the family path between those monarchs, so its middle names are relatives,
-// not the crown's predecessor and successor. A score of 10 is an immediate
-// neighbour; 3 is some other monarch in the same list. The best score wins.
-// A lower-scoring bar that overlaps it is a different office (James's Scottish
-// reign on the England lane) and is dropped. A crown office that only continues
-// a kept bar forward (Stephen's restored years) is kept. Touching spans merge.
-// An office with a start and no end stays open. When no bar was kept, and the
-// person has no death date, the open crown with the latest start is kept. A
-// closed office, or an open office that is not a crown, stays dropped. A dead
-// person's missing end is not an open reign. Nothing here edits the payload.
+// Each monarch's bar uses the lane's own crown titles: first the kept titles,
+// then the fallback titles in order, skipping an office that overlaps one
+// already kept (James's Scottish reign on the England lane). Payloads carry no
+// predecessor/successor links, so nothing is scored on them. Touching spans
+// merge. An office with a start and no end stays open. When no bar was kept,
+// and the person has no death date, the open crown with the latest start is
+// kept. A closed office, or an open office that is not a crown, stays dropped.
+// A dead person's missing end is not an open reign. Nothing here edits the
+// payload.
 
 import { extractYear, monarchyColors, successionIds } from './RoyalTreeUtils';
 
 export const RAIL_EXPANDED_MIN_WIDTH = 768;
-const STRONG_SCORE = 6;
-const WEAK_SCORE = 3;
 const CROWN_OFFICE = /monarch|king|queen|emperor|empress|kaiser|tsar|sultan|shah|pharaoh/i;
 
 export function railCollapsedForWidth(width, manualCollapsed) {
   if (manualCollapsed != null) return manualCollapsed;
   return width < RAIL_EXPANDED_MIN_WIDTH;
-}
-
-function idSet(value) {
-  if (!value) return new Set();
-  if (typeof value === 'string') return new Set([value]);
-  if (Array.isArray(value)) return new Set(value.filter((id) => typeof id === 'string'));
-  return new Set();
-}
-
-function scorePosition(position, index, monarchs) {
-  const from = idSet(position?.from);
-  const to = idSet(position?.to);
-  const previous = index > 0 ? monarchs[index - 1] : null;
-  const next = index + 1 < monarchs.length ? monarchs[index + 1] : null;
-  const earlier = new Set(monarchs.slice(0, index));
-  const later = new Set(monarchs.slice(index + 1));
-  let score = 0;
-  if (previous && from.has(previous)) score += 10;
-  if (next && to.has(next)) score += 10;
-  if ([...from].some((id) => earlier.has(id))) score += 3;
-  if ([...to].some((id) => later.has(id))) score += 3;
-  return score;
 }
 
 function overlaps(a, b) {
@@ -69,9 +42,8 @@ function mergeTouching(parts) {
   return merged;
 }
 
-// Titles the neighbour score drops even though the office is already dated.
+// Titles kept on that monarchy before the fallback titles are tried.
 // Matching is the trimmed label, case-insensitive, and only on that monarchy.
-// A label is not kept just because someone else with that title scores 6.
 const KEPT_TITLES = {
   bavaria: ['duke of bavaria'],
   austria: ['king of bohemia', 'king of the romans'],
@@ -80,8 +52,7 @@ const KEPT_TITLES = {
   'holy roman empire': ['holy roman emperor', 'king of the romans'],
 };
 
-// Rebuilt payloads omit from/to links. When no office scores, use the lane's
-// crown titles in this order.
+// When no kept title matched, use the lane's crown titles in this order.
 const FALLBACK_TITLES = {
   england: [
     'monarch of england',
@@ -170,7 +141,7 @@ function hasDeathDate(person) {
   return String(death).trim() !== '';
 }
 
-export function reignSegments(person, index, monarchs, monarchy) {
+export function reignSegments(person, monarchy) {
   const positions = Array.isArray(person?.['position held']) ? person['position held'] : [];
   const candidates = [];
   positions.forEach((position) => {
@@ -183,19 +154,10 @@ export function reignSegments(person, index, monarchs, monarchy) {
       end,
       label,
       openEnded: end == null,
-      score: scorePosition(position, index, monarchs),
       crown: CROWN_OFFICE.test(String(label)),
     });
   });
-  const strong = candidates.filter((part) => part.score >= STRONG_SCORE);
-  const kept = strong.filter((part) => !strong.some((other) => other.score > part.score && overlaps(part, other)));
-  candidates.forEach((part) => {
-    if (part.score >= STRONG_SCORE || part.score < WEAK_SCORE || !part.crown) return;
-    const continues = kept.some((bar) => (
-      bar.end != null && part.start >= bar.start && part.start <= bar.end
-    ));
-    if (continues) kept.push(part);
-  });
+  const kept = [];
   candidates.forEach((part) => {
     if (!keptTitle(monarchy, part.label)) return;
     if (kept.some((bar) => overlaps(part, bar))) return;
@@ -288,7 +250,7 @@ function buildLane(name, index, payload) {
       label: person.label || id,
       family: typeof person.family === 'string' ? person.family : '',
       order,
-      segments: reignSegments(person, order, ids, name),
+      segments: reignSegments(person, name),
     };
   }).filter(Boolean);
   const bars = [];

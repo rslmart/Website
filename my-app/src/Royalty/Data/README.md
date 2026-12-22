@@ -421,6 +421,12 @@ old parent drops the child unless the child still names it in the other
 field, and a corrected parent in the data lists the child. `tests/test_parent_ranks.py`
 checks every published copy and `data/monarchy_data.json` against it.
 
+**Office links.** Typed offices carry no `end cause`; `merge_person` copies it
+from the legacy office that `_match_offices` pairs with the same start and end
+years (`carry_end_cause`). Office predecessor/successor links (`from`/`to`)
+stay on legacy store rows but are dropped from merged records and not
+published: the page uses neither.
+
 **Conflicting legacy snapshots.** A person cached by several old trees could
 hold different snapshots, and `import-legacy` kept only one (the published one,
 else the newest file), often an older snapshot with fewer siblings or children.

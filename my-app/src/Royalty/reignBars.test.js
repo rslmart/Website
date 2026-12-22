@@ -1,20 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { reignSegments } from './reignBars';
 
-function office({ label, start, end, from, to }) {
+function office({ label, start, end }) {
   return {
     label,
-    from,
-    to,
     'start time': start,
     'end time': end,
   };
 }
 
 describe('reignSegments open crown', () => {
-  const monarchs = ['Q9682', 'Q43274'];
-
-  it('keeps a last monarch’s open crown when the neighbour score is 0', () => {
+  it('keeps a last monarch’s open crown', () => {
     const segments = reignSegments({
       'position held': [
         office({
@@ -27,28 +23,9 @@ describe('reignSegments open crown', () => {
           start: '+2022-09-08T00:00:00Z',
         }),
       ],
-    }, 1, monarchs, 'England');
+    }, 'England');
 
     expect(segments).toEqual([{ start: 2022, end: null, openEnded: true }]);
-  });
-
-  it('keeps a scored bar and leaves a score of 0 out', () => {
-    const segments = reignSegments({
-      'position held': [
-        office({
-          label: 'king',
-          start: '+2010-01-01T00:00:00Z',
-          end: '+2020-01-01T00:00:00Z',
-          from: ['Q9682'],
-        }),
-        office({
-          label: 'monarch of the United Kingdom',
-          start: '+2022-09-08T00:00:00Z',
-        }),
-      ],
-    }, 1, monarchs, 'England');
-
-    expect(segments).toEqual([{ start: 2010, end: 2020, openEnded: false }]);
   });
 
   it('does not keep a closed crown or an open office that is not a crown', () => {
@@ -60,7 +37,7 @@ describe('reignSegments open crown', () => {
           end: '+2020-01-01T00:00:00Z',
         }),
       ],
-    }, 1, monarchs, 'England');
+    }, 'England');
     const openGovernor = reignSegments({
       'position held': [
         office({
@@ -68,7 +45,7 @@ describe('reignSegments open crown', () => {
           start: '+2022-09-08T00:00:00Z',
         }),
       ],
-    }, 1, monarchs, 'England');
+    }, 'England');
     const latestOpenCrown = reignSegments({
       'position held': [
         office({
@@ -89,7 +66,7 @@ describe('reignSegments open crown', () => {
           start: '+2024-01-01T00:00:00Z',
         }),
       ],
-    }, 1, monarchs, 'England');
+    }, 'England');
 
     expect(closedCrown).toEqual([]);
     expect(openGovernor).toEqual([]);
@@ -105,7 +82,7 @@ describe('reignSegments open crown', () => {
           start: '-1046-01-01T00:00:00Z',
         }),
       ],
-    }, 1, monarchs, 'England');
+    }, 'England');
 
     expect(segments).toEqual([]);
   });

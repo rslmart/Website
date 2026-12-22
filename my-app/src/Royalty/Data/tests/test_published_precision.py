@@ -46,43 +46,46 @@ CHARLES_CLOSED = [
     {"end cause": "House of Lords Act 1999", "end time": "+1999-11-11T00:00:00Z",
      "id": "Q18952564", "label": "member of the House of Lords"},
     {"end cause": "succession to a peerage", "end time": "+2021-04-09T00:00:00Z",
-     "id": "Q2762318", "label": "heir apparent", "of": "Duke of Edinburgh",
+     "id": "Q2762318", "label": "heir apparent",
      "start time": "+1948-11-14T00:00:00Z"},
-    {"end time": "+2022-09-08T00:00:00Z", "from": ["Q590227"], "id": "Q180729",
-     "label": "Prince of Wales", "start time": "+1958-07-26T00:00:00Z", "to": ["Q36812"]},
+    {"end time": "+2022-09-08T00:00:00Z", "id": "Q180729",
+     "label": "Prince of Wales", "start time": "+1958-07-26T00:00:00Z"},
     {"end cause": "accession of Charles III", "end time": "+2022-09-08T00:00:00Z",
      "id": "Q113879628", "label": "Heir Apparent of the United Kingdom",
      "start time": "+1952-01-01T00:00:00Z"},
 ]
-# Offices the typed positions query added. They have no from/to; the offices
-# above keep theirs. An open reign is a start with no end.
+# Offices the typed positions query added; the offices above keep their end
+# cause. Predecessor/successor links are not published. An open reign is a
+# start with no end. Every office is
+# labelled since the 2026-11-19 rebuild, and the heir-apparent "of" (P642) is
+# gone from Wikidata (checked 2026-12-23: the statement now uses P2210).
 CHARLES_ADDED = [
-    {"id": "Q116046099", "start time": "+1977-01-01T00:00:00Z"},
-    {"id": "Q1346992", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q14931511", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q14931512", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q14931517", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q16153574", "start time": "+2022-09-08T00:00:00Z"},
+    {"id": "Q116046099", "start time": "+1977-01-01T00:00:00Z", "label": "President of the National Rifle Association"},
+    {"id": "Q1346992", "start time": "+2022-09-08T00:00:00Z", "label": "Duke of Lancaster"},
+    {"id": "Q14931511", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Canada"},
+    {"id": "Q14931512", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Australia"},
+    {"id": "Q14931517", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of New Zealand"},
+    {"id": "Q16153574", "start time": "+2022-09-08T00:00:00Z", "label": "Lord High Admiral"},
     {"end time": "+1983-01-01T00:00:00Z", "id": "Q23902459",
-     "start time": "+1982-01-01T00:00:00Z"},
-    {"id": "Q26869636", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q26869642", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q26869646", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q26869648", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q26869650", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q26869653", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q280751", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q28841847"},
-    {"id": "Q3052674", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q34517433", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q34517722", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q34517851", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q34518009", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q34518124", "start time": "+2022-09-08T00:00:00Z"},
-    {"id": "Q460057", "start time": "+2022-09-08T00:00:00Z"},
+     "start time": "+1982-01-01T00:00:00Z", "label": "President of the British Medical Association"},
+    {"id": "Q26869636", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Antigua and Barbuda"},
+    {"id": "Q26869642", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of the Bahamas"},
+    {"id": "Q26869646", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Grenada"},
+    {"id": "Q26869648", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Jamaica"},
+    {"id": "Q26869650", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Saint Kitts and Nevis"},
+    {"id": "Q26869653", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Saint Vincent and the Grenadines"},
+    {"id": "Q280751", "start time": "+2022-09-08T00:00:00Z", "label": "Lord of Mann"},
+    {"id": "Q28841847", "label": "Member of the Privy Council of the United Kingdom"},
+    {"id": "Q3052674", "start time": "+2022-09-08T00:00:00Z", "label": "Supreme Governor of the Church of England"},
+    {"id": "Q34517433", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Belize"},
+    {"id": "Q34517722", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Saint Lucia"},
+    {"id": "Q34517851", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Tuvalu"},
+    {"id": "Q34518009", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of the Solomon Islands"},
+    {"id": "Q34518124", "start time": "+2022-09-08T00:00:00Z", "label": "monarch of Papua New Guinea"},
+    {"id": "Q460057", "start time": "+2022-09-08T00:00:00Z", "label": "Head of the Commonwealth"},
 ]
 CARL_CLOSED = [
-    {"end time": "+1973-09-15T00:00:00Z", "from": ["Q52878"], "id": "Q207293",
+    {"end time": "+1973-09-15T00:00:00Z", "id": "Q207293",
      "label": "crown prince", "start time": "+1950-10-29T00:00:00Z"},
 ]
 
@@ -103,6 +106,22 @@ def _signed(date):
     """The build publishes wikibase:timeValue without the leading "+" (since the
     2026-11-19 rebuild); validate.py and the page read both forms."""
     return {**date, "time": wdqs.published_time(date["time"])}
+
+
+def _offices(person):
+    """Offices with signed times, in a stable order.
+
+    The rebuild orders offices preferred rank first, then by id; the tests
+    compare the set, not that order.
+    """
+    out = []
+    for office in person.get("position held") or []:
+        office = dict(office)
+        for key in ("start time", "end time"):
+            if isinstance(office.get(key), dict):
+                office[key] = wdqs.published_time(office[key]["time"])
+        out.append(office)
+    return sorted(out, key=lambda office: json.dumps(office, sort_keys=True))
 
 
 def _same(people):
@@ -146,10 +165,8 @@ def test_published_precision_rows_match_wikidata():
     assert charles[0]["image"] == ["King Charles III (July 2023).jpg"]
     uk = {"id": "Q9134365", "start time": "+2022-09-08T00:00:00Z",
           "label": "monarch of the United Kingdom"}
-    assert charles[0]["position held"] == CHARLES_CLOSED + [uk] + CHARLES_ADDED
+    assert _offices(charles[0]) == _offices({"position held": CHARLES_CLOSED + [uk] + CHARLES_ADDED})
     assert "end time" not in uk
-    wales = next(office for office in charles[0]["position held"] if office["id"] == "Q180729")
-    assert wales["from"] == ["Q590227"] and wales["to"] == ["Q36812"]
 
     carl = [person for sections in copies["Q45068"].values() for person in sections.values()]
     _same(carl)
@@ -159,5 +176,5 @@ def test_published_precision_rows_match_wikidata():
     assert carl[0]["image"][0] == "Crafoord Prize D81 9141 (42282165922) (cropped).jpg"
     sweden = {"id": "Q1268572", "start time": "+1973-09-15T00:00:00Z",
               "label": "Monarch of Sweden"}
-    assert carl[0]["position held"] == CARL_CLOSED + [sweden]
+    assert _offices(carl[0]) == _offices({"position held": CARL_CLOSED + [sweden]})
     assert "end time" not in sweden

@@ -1,17 +1,10 @@
 """Published parents, dates and offices after the typed WDQS refresh.
 
 Offline. The merge tests build typed records in memory. The file test reads
-the committed gzip payloads and the succession-link snapshot taken before
-those payloads were rewritten.
+the committed gzip payloads.
 """
-import gzip
-import json
-from pathlib import Path
-
 import validate
 from royaltree import wdqs
-
-FIXTURE = Path(__file__).resolve().parent / "fixtures" / "succession_links.json.gz"
 
 # A QID is the mother. None means the key is absent on every copy.
 PINS = {
@@ -55,8 +48,6 @@ def _person():
             "of": "England",
             "start time": "+1100-00-00T00:00:00Z",
             "end time": "+1130-01-01T00:00:00Z",
-            "from": ["Qprev"],
-            "to": ["Qnext"],
             "end cause": "death in office",
         }],
     }
@@ -127,7 +118,6 @@ def test_apply_published_merges_offices_without_dropping_links():
     assert kept["id"] == "Qoffice"
     assert kept["start time"] == "+1100-06-01T00:00:00Z"
     assert "end time" not in kept
-    assert kept["from"] == ["Qprev"] and kept["to"] == ["Qnext"]
     assert kept["label"] == "king" and kept["end cause"] == "death in office"
     assert kept["of"] == "England"
     assert added == {"id": "Qopen", "start time": "+2022-09-08T00:00:00Z"}
@@ -144,7 +134,7 @@ def test_apply_published_keeps_an_office_the_fetch_does_not_mention():
         "position held": [_office("Qother", start="1200-01-01T00:00:00Z", end="1210-01-01T00:00:00Z")],
     }
     wdqs.apply_published(person, typed)
-    assert person["position held"][0]["from"] == ["Qprev"]
+    assert person["position held"][0]["end cause"] == "death in office"
     assert person["position held"][0]["start time"] == "+1100-00-00T00:00:00Z"
     assert person["position held"][1]["id"] == "Qother"
     assert person["position held"][1]["end time"] == "+1210-01-01T00:00:00Z"
@@ -153,8 +143,8 @@ def test_apply_published_keeps_an_office_the_fetch_does_not_mention():
 def test_repeated_office_ids_follow_the_start_year():
     person = _person()
     person["position held"] = [
-        {"id": "Qreign", "start time": "+1483-00-00T00:00:00Z", "from": ["Qearly"], "label": "early"},
-        {"id": "Qreign", "start time": "+1513-00-00T00:00:00Z", "from": ["Qlate"], "label": "late"},
+        {"id": "Qreign", "start time": "+1483-00-00T00:00:00Z", "end cause": "abdication", "label": "early"},
+        {"id": "Qreign", "start time": "+1513-00-00T00:00:00Z", "end cause": "death", "label": "late"},
     ]
     typed = {
         "id": "Q1",
@@ -166,8 +156,8 @@ def test_repeated_office_ids_follow_the_start_year():
     }
     wdqs.apply_published(person, typed)
     early, late = person["position held"]
-    assert early["from"] == ["Qearly"] and early["start time"] == "+1483-00-00T00:00:00Z"
-    assert late["from"] == ["Qlate"] and late["start time"] == "+1513-01-01T00:00:00Z"
+    assert early["end cause"] == "abdication" and early["start time"] == "+1483-00-00T00:00:00Z"
+    assert late["end cause"] == "death" and late["start time"] == "+1513-01-01T00:00:00Z"
     assert late["end time"] == "+1517-02-12T00:00:00Z"
     assert early["label"] == "early" and late["label"] == "late"
 
@@ -184,11 +174,27 @@ def _copies(files, qid):
     return found
 
 
-def _same_links(office, expected):
-    return office.get("id") == expected["id"] and office.get("from") == expected.get("from") and office.get("to") == expected.get("to")
+def test_merge_person_keeps_end_cause_on_the_same_office_only():
+    legacy = {"id": "Q1", "position held": [
+        {"id": "Qreign", "start time": "+1100-00-00T00:00:00Z", "end time": "+1110-00-00T00:00:00Z",
+         "from": ["Qa"], "to": ["Qb"], "end cause": "death"},
+        {"id": "Qmoved", "start time": "+1090-00-00T00:00:00Z", "end cause": "abdication"},
+        {"id": "Qgone", "start time": "+1080-00-00T00:00:00Z", "end cause": "deposed"},
+    ]}
+    typed = {"id": "Q1", "position held": [
+        _office("Qreign", start="1100-01-01T00:00:00Z", end="1110-01-01T00:00:00Z"),
+        _office("Qmoved", start="1095-01-01T00:00:00Z"),
+    ]}
+    reign, moved = wdqs.merge_person(typed, legacy)["position held"]
+    assert reign == {"id": "Qreign", "end cause": "death",
+                     "start time": _when("1100-01-01T00:00:00Z"), "end time": _when("1110-01-01T00:00:00Z")}
+    # Different years: not clearly the same office. A dropped office stays dropped.
+    assert "end cause" not in moved
+    # A legacy row alone publishes no predecessor/successor links either.
+    assert "from" not in wdqs.merge_person(None, legacy)["position held"][0]
 
 
-def test_typed_refresh_keeps_pins_and_succession_links():
+def test_published_pins_and_end_causes():
     files = validate.load_dir(validate.PUBLIC_DIR)
     for qid, mother in PINS.items():
         copies = _copies(files, qid)
@@ -198,18 +204,15 @@ def test_typed_refresh_keeps_pins_and_succession_links():
                 assert "mother" not in person
             else:
                 assert person["mother"] == mother
-
-    with gzip.open(FIXTURE, "rt", encoding="utf-8") as handle:
-        expected = json.load(handle)
-    for name, sections in expected.items():
-        payload = files[name]
-        for section, people in sections.items():
-            block = payload[section]
-            for qid, offices in people.items():
-                held = block[qid].get("position held") or []
-                used = set()
-                for want in offices:
-                    match = next((i for i, office in enumerate(held)
-                                  if i not in used and _same_links(office, want)), None)
-                    assert match is not None, (name, section, qid, want)
-                    used.add(match)
+    causes = links = 0
+    for payload in files.values():
+        if not isinstance(payload, dict):
+            continue
+        for section in ("nodes", "extendedNodes"):
+            for person in (payload.get(section) or {}).values():
+                for office in person.get("position held") or []:
+                    causes += "end cause" in office
+                    links += "from" in office or "to" in office
+    # 3,842 office copies on 2026-12-23; the 2026-11-19 rebuild had left 6.
+    assert causes >= 3800
+    assert links == 0
