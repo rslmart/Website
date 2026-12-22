@@ -26,8 +26,8 @@ or deleted, need no invalidation, and stay apart from the core's polygons/.
 
 Nothing is published when the download fails, is cut short, is under
 MIN_SOURCE_BYTES or is not a NetCDF4 file, or when the converted file has
-fewer than MIN_SEASON_STORMS storms in fromSeason, runs through an earlier date than the published
-data, or does not reach back to the start of fromSeason.
+fewer than MIN_SEASON_STORMS storms in fromSeason or none in the next season,
+runs through an earlier date than the published data, or does not reach back to the start of fromSeason.
 
 Local run, with a folder standing in for the bucket (it must already hold
 hurricane/meta.json) and CloudFront invalidations printed:
@@ -97,8 +97,8 @@ def check_source(body):
 def convert(body):
     """Convert source bytes as the manual build does. Returns a dict with the
     latest.json.gz bytes, {object key: polygon gzip bytes} for its storms, the
-    file's earliest track point, fromSeason with its storm count, and the
-    read_storms summary.
+    file's earliest track point, fromSeason, the storm counts of that season
+    and the next, and the read_storms summary.
     """
     import convertIbtracsToJson as conv  # numpy and netCDF4 load only here
 
@@ -125,7 +125,7 @@ def convert(body):
         "storms": len(document["storms"]),
         "earliest": min(entry["points"]["date_time"][0] for entry in entries),
         "fromSeason": document["fromSeason"],
-        "fromSeasonStorms": sum(e["season"] == document["fromSeason"] for e in entries),
+        "seasonStorms": [sum(e["season"] == document["fromSeason"] + n for e in entries) for n in (0, 1)],
         "summary": summary,
     }
 
@@ -143,8 +143,9 @@ def run(store, invalidate, fetch=download, build=convert, force=False, now=None)
     built = build(body)
     summary = built["summary"]
     data_through = summary["latest_time"].split(" ")[0]
-    if built["fromSeasonStorms"] < MIN_SEASON_STORMS:
-        raise RefreshError(f"only {built['fromSeasonStorms']} storms in season {built['fromSeason']}")
+    completed, current = built["seasonStorms"]
+    if completed < MIN_SEASON_STORMS or not current:
+        raise RefreshError(f"only {completed} and {current} storms in seasons from {built['fromSeason']}")
     if data_through < published.get("dataThrough", ""):
         raise RefreshError(f"source runs through {data_through}, before the published {published['dataThrough']}")
     # The page takes fromSeason on from this file alone, so the file must

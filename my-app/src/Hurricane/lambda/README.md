@@ -42,8 +42,8 @@ It converts with the manual build's own code (`read_storms`, `split_storms`,
    (body length equals `Content-Length`), at least 500 KB, and starts with
    the NetCDF4/HDF5 signature.
 3. If its SHA-256 equals `latestSourceSha256` in `meta.json`, writes nothing.
-4. Converts it and stops if the file has fewer than 60 storms in `fromSeason`, runs through
-   an earlier date than the published `dataThrough`, or does not reach back
+4. Converts it and stops if the file has fewer than 60 storms in `fromSeason` or none in
+   the next season, runs through an earlier date than the published `dataThrough`, or does not reach back
    to 1 July of the year before `fromSeason` (where a southern season starts).
 5. Puts the polygon files, then `latest.json.gz`, then `meta.json`, each as
    `application/json` with `Cache-Control: public, max-age=3600` (what
