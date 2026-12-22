@@ -30,7 +30,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# large source data (23MB); regenerate public/hurricane/storms.json with
+# large source data (23MB); regenerate public/hurricane/core.json.gz with
 # src/Hurricane/data/convertIbtracsToJson.py. Download from:
 # https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/v04r01/access/netcdf/
 src/Hurricane/IBTrACS.ALL.v04r01.nc
