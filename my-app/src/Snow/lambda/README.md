@@ -1,9 +1,10 @@
-# WA Snowfall Lambda (not deployed)
+# WA Snowfall Lambda
 
-`template.yaml` is an AWS SAM stack for the in-season snowfall publisher. It
-has not been deployed, so no schedule is refreshing the site yet. Until it
-is, local updates are `npm run snow:refresh` from `my-app`, which writes
-`public/snow/`. See the [Snow README](../README.md).
+`template.yaml` is an AWS SAM stack that refreshes the live snowfall data once
+a day at 15:00 UTC, October through May. It is the only writer of
+`snow/pass_snowfall_data.json` and `snow/meta.json` on the live site;
+`deploy.sh` skips both. If it breaks, the page's "Data through" date stops
+moving. See the [Snow README](../README.md).
 
 ## What the function runs
 
@@ -25,7 +26,7 @@ flow as `python -m Snow.pipeline.snow --upload`:
   `s3:ListBucket`, AWS answers a missing `meta.json` with 403, so a 403 on
   that key alone counts as missing.
 - Refuses to publish a non-finite number (`Infinity`/`NaN` is not JSON).
-- Raises on any failure, so the invocation counts in the `Errors` metric.
+- Raises on any failure.
   Error messages name the object key and AWS error code, never the bucket.
   Async retries are 0; the next scheduled run retries.
 - Logs to stdout (CloudWatch Logs) and returns the per-pass result
@@ -38,43 +39,22 @@ no put and no invalidation. `metaRepaired` then says whether an unchanged run
 would rewrite `meta.json`. A scheduled event has no
 `dryRun` and publishes.
 
-## Template
+## Deploy
 
-- `CodeUri: ../pipeline`, `Handler: snow.handler`. Standard library only;
-  boto3 comes from the Lambda runtime.
-- IAM: `s3:GetObject`/`s3:PutObject` on the two object ARNs and
-  `cloudfront:CreateInvalidation` on the one distribution, plus the
-  CloudWatch Logs permissions SAM adds to every function. No `s3:ListBucket`.
-- Schedule `cron(0 15 * 10-12,1-5 ? *)` (15:00 UTC, October-May). Its state
-  is the `ScheduleEnabled` parameter, default `false`; pass it on every
-  deploy so a redeploy never silently flips the rule.
-- A CloudWatch alarm on `Errors` (timeouts included) emails `AlarmEmail`
-  through SNS once the subscription is confirmed.
-- Timeout 900 s covers five passes with retries.
-- `BucketName`, `DistributionId` and `AlarmEmail` have no defaults and are
-  `NoEcho`. Pass them with `--parameter-overrides` from the local
-  environment without printing them. Do not use `sam deploy --guided`:
-  `samconfig.toml` and `.aws-sam/` are ignored and never committed.
-
-## Offline checks
-
-No AWS account or network. From `my-app/`:
+From this directory, with the deploy variables loaded as `deploy.sh` loads them:
 
 ```bash
-npm run test:pipelines
+SAM_CLI_TELEMETRY=0 sam deploy --template-file template.yaml \
+  --stack-name wa-snowfall-updater --region us-east-1 --resolve-s3 \
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides "BucketName=$S3_BUCKET" "DistributionId=$CLOUDFRONT_DISTRIBUTION_ID"
 ```
 
-`src/Snow/tests/test_handler.py` drives the handler on moto S3; the merge
-and failure cases are in `test_snow_updater.py`. Template checks, from this
-directory, with credentials and telemetry off:
+No `sam build` is needed: the code is standard library plus the runtime's
+boto3. To remove everything, delete the `wa-snowfall-updater` stack and drop
+the two excludes from `deploy.sh`.
 
-```bash
-SAM_CLI_TELEMETRY=0 env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY \
-  -u AWS_SESSION_TOKEN AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
-  sam validate --lint
-# Same prefix, then: sam build   (needs python3.12 on PATH)
-```
+## Tests
 
-Plain `sam validate` (without `--lint`) may call AWS. Deploying, invoking
-and enabling the schedule are separate, approved steps; none is described
-here.
+From `my-app/`, offline: `npm run test:pipelines`. The handler tests are in
+`src/Snow/tests/test_handler.py`.

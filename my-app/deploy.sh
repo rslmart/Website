@@ -117,11 +117,15 @@ aws s3 sync "$BUILD_DIR/assets" "s3://$S3_BUCKET/assets" \
 #    externally-managed content that is not produced by the build (e.g. the
 #    hurricane-ir/ satellite imagery uploaded by the data pipeline). A root-level
 #    deletion would erase all of it, so we only ever add/update at the root.
+#    The Snow Lambda owns the two excluded snow/ data files; the repo copies are
+#    older and must not overwrite them.
 echo "Uploading remaining non-HTML files (short cache)..."
 aws s3 sync "$BUILD_DIR" "s3://$S3_BUCKET" \
     --exclude "assets/*" \
     --exclude "*.html" \
     --exclude "snow/snow-update.log" \
+    --exclude "snow/pass_snowfall_data.json" \
+    --exclude "snow/meta.json" \
     --cache-control "public, max-age=3600" \
     "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
 

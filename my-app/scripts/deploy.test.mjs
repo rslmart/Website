@@ -24,6 +24,8 @@ test("normal publication retains old assets and uploads every HTML shell last wi
     const nonHtmlBlock = commandBlock(nonHtml);
     assert.match(nonHtmlBlock, /--exclude "assets\/\*"/);
     assert.match(nonHtmlBlock, /--exclude "\*\.html"/);
+    assert.match(nonHtmlBlock, /--exclude "snow\/pass_snowfall_data\.json"/);
+    assert.match(nonHtmlBlock, /--exclude "snow\/meta\.json"/);
     assert.match(nonHtmlBlock, /--cache-control "public, max-age=3600"/);
 
     const htmlBlock = commandBlock(html);

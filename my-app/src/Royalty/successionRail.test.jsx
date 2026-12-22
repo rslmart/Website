@@ -64,18 +64,22 @@ describe('reign lanes', () => {
   const segment = (lane, label, start) => lane.monarchs.find((monarch) => monarch.label === label)
     .segments.find((part) => part.start === start);
 
-  it('lists England’s 108 accepted monarchs in order, with open ends flagged', () => {
-    expect(englandLane.monarchs.map((monarch) => monarch.id)).toEqual(england.monarchList);
-    expect(englandLane.monarchs).toHaveLength(108);
+  it('lists England’s 65 English and British monarchs in order, with open ends flagged', () => {
+    const ids = englandLane.monarchs.map((monarch) => monarch.id);
+    expect(ids).toEqual(england.monarchList.filter((id) => ids.includes(id)));
+    expect(ids).toHaveLength(65);
+    const labels = englandLane.monarchs.map((monarch) => monarch.label);
+    expect(labels[labels.indexOf('James VI and I') - 1]).toBe('Elizabeth I of England');
+    expect(labels).not.toContain('Mary, Queen of Scots');
+    expect(scotlandLane.monarchs.map((monarch) => monarch.label)).toContain('Mary, Queen of Scots');
     const coverage = laneCoverage(englandLane);
-    expect(coverage.withStartAndEnd).toBeGreaterThanOrEqual(102);
+    expect(coverage.withStartAndEnd).toBeGreaterThanOrEqual(60);
     expect(coverage.withStartAndEnd / coverage.total).toBeGreaterThanOrEqual(0.9);
     expect(coverage.missing.map((monarch) => monarch.label)).toEqual([
       'Ælfweard of Wessex',
       'Edgar Ætheling',
       'Henry the Young King',
       'Louis VIII of France',
-      'Amlaíb',
     ]);
     const charles = englandLane.monarchs.find((monarch) => monarch.label === 'Charles III');
     expect(charles.segments).toEqual([{ start: 2022, end: null, openEnded: true }]);
@@ -186,11 +190,6 @@ describe('reign lanes', () => {
       'Edmund II of England',
       'Harold Harefoot',
       'Henry II of England',
-      'Edgar',
-      'John of Scotland',
-      'Robert I of Scotland',
-      'Robert II of Scotland',
-      'James VI and I',
       'Charles II of England',
       'Anne of Great Britain',
     ]);

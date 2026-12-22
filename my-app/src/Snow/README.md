@@ -55,8 +55,9 @@ history rebuild is the same updater with `--backfill` on those paths.
 The updater writes `public/snow/snow-update.log`. Leave that file
 uncommitted. `deploy.sh` already skips it on upload.
 
-`src/Snow/lambda/` is an undeployed SAM sketch. No schedule is refreshing the
-bucket. See [`lambda/README.md`](lambda/README.md).
+On the live site, a daily Lambda owns `pass_snowfall_data.json` and `meta.json`,
+and `deploy.sh` skips both. The repo copies are for local preview; ENSO and ONI
+still publish through a deploy. See [`lambda/README.md`](lambda/README.md).
 
 ## Data sources
 

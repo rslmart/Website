@@ -5,7 +5,7 @@ Description: >
   snow/pass_snowfall_data.json and snow/meta.json pair, writes both only on a
   change or a meta repair, and invalidates those two CloudFront paths.
 
-# Pass the three deployment values with --parameter-overrides from the local
+# Pass the two deployment values with --parameter-overrides from the local
 # environment. They have no defaults on purpose and are never committed.
 Parameters:
   BucketName:
@@ -18,21 +18,6 @@ Parameters:
     NoEcho: true
     AllowedPattern: '^[A-Z0-9]+$'
     Description: CloudFront distribution that serves the bucket.
-  AlarmEmail:
-    Type: String
-    NoEcho: true
-    AllowedPattern: '^[^@\s]+@[^@\s]+$'
-    Description: Address subscribed to the failure alarm (confirm the SNS email).
-  ScheduleEnabled:
-    Type: String
-    AllowedValues: ['true', 'false']
-    Default: 'false'
-    Description: >
-      State of the daily schedule. Pass it on every deploy so a redeploy never
-      silently enables or disables the rule.
-
-Conditions:
-  ScheduleOn: !Equals [!Ref ScheduleEnabled, 'true']
 
 Resources:
   SnowUpdaterFunction:
@@ -78,32 +63,6 @@ Resources:
             # 15:00 UTC daily (07:00 PST / 08:00 PDT), October through May.
             Schedule: cron(0 15 * 10-12,1-5 ? *)
             Description: Daily WA snowfall refresh, October-May
-            State: !If [ScheduleOn, ENABLED, DISABLED]
-
-  FailureTopic:
-    Type: AWS::SNS::Topic
-    Properties:
-      Subscription:
-        - Protocol: email
-          Endpoint: !Ref AlarmEmail
-
-  FailureAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: The WA snowfall publisher failed (Errors includes timeouts).
-      Namespace: AWS/Lambda
-      MetricName: Errors
-      Dimensions:
-        - Name: FunctionName
-          Value: !Ref SnowUpdaterFunction
-      Statistic: Sum
-      Period: 3600
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref FailureTopic
 
 Outputs:
   FunctionName:

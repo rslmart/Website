@@ -81,8 +81,7 @@ const KEPT_TITLES = {
 };
 
 // Rebuilt payloads omit from/to links. When no office scores, use the lane's
-// crown titles in this order: England's own reign wins over the same person's
-// Scottish reign on the England lane.
+// crown titles in this order.
 const FALLBACK_TITLES = {
   england: [
     'monarch of england',
@@ -91,7 +90,6 @@ const FALLBACK_TITLES = {
     'monarch of great britain',
     'king of england (jure uxoris)',
     'monarch',
-    'monarch of scotland',
   ],
   scotland: [
     'monarch of scotland', 'king of scotland (jure uxoris)', 'monarch', 'queen regnant',
@@ -232,8 +230,22 @@ function assignRows(bars) {
   return Math.max(1, rowEnds.length);
 }
 
-function buildLane(name, index, payload) {
+// England's list comes from a combined English, Scottish and British navbox.
+// The Scottish-only run, Kenneth MacAlpin to Mary, Queen of Scots, sits just
+// before James VI and I and belongs on the Scotland lane.
+const KENNETH_MACALPIN = 'Q298263';
+const JAMES_VI_AND_I = 'Q79972';
+
+function laneIds(name, payload) {
   const ids = Array.isArray(payload?.monarchList) ? payload.monarchList : [];
+  if (monarchyKey(name) !== 'england') return ids;
+  const start = ids.indexOf(KENNETH_MACALPIN);
+  const end = ids.indexOf(JAMES_VI_AND_I);
+  return start >= 0 && end > start ? [...ids.slice(0, start), ...ids.slice(end)] : ids;
+}
+
+function buildLane(name, index, payload) {
+  const ids = laneIds(name, payload);
   const nodes = payload?.nodes || {};
   const monarchs = ids.map((id, order) => {
     const person = nodes[id] || {};
