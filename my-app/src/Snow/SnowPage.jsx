@@ -211,9 +211,12 @@ const describeComparison = (snapshot) => {
         if (comparison.reason === 'no-total') return 'No snowfall total in this report, so no comparison with other winters.';
         return `Too few earlier winters reported on this date to compare (${comparison.peers} of ${MIN_SNAPSHOT_PEERS} needed).`;
     }
+    // Early in the season the mean can be a fraction of an inch; never show it as 0.
+    const { mean } = comparison;
+    const usualInches = mean < 1 ? Number(mean.toPrecision(2)) : Math.round(mean);
     const usual = comparison.percent === null
         ? 'earlier winters averaged 0 in'
-        : `${Math.round(comparison.percent)}% of the usual ${formatInches(Math.round(comparison.mean))}`;
+        : `${Math.round(comparison.percent)}% of the usual ${usualInches} in`;
     const tied = comparison.tiedWith
         ? ` (tied with ${comparison.tiedWith} other${comparison.tiedWith === 1 ? '' : 's'})`
         : '';

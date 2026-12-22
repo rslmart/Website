@@ -209,5 +209,13 @@ describe("Snow page", () => {
             await userEvent.selectOptions(screen.getByRole("combobox", { name: "Mountain pass" }), "White_Pass_US-12");
             expect(screen.getByTestId("pass-snapshot")).toHaveTextContent("No reports from this pass yet.");
         });
+
+        it("never shows a small average as zero", async () => {
+            const totals = [0, 0, 0, 1, 1];
+            const seasons = Object.fromEntries(totals.map((total, i) => [2022 + i, [day("Nov", 3, total, 0)]]));
+            mockSnow({ lastDate: { "Stevens_Pass_US-2": "2026-11-03" }, "Stevens_Pass_US-2": seasons });
+            render(<MemoryRouter><Snow /></MemoryRouter>);
+            expect(await screen.findByTestId("pass-snapshot")).toHaveTextContent("400% of the usual 0.25 in");
+        });
     });
 });
