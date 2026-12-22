@@ -68,7 +68,7 @@ from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "..", "..", "..", "public", "hurricane", "gridsat")
-STORMS_PATH = os.path.join(HERE, "..", "..", "..", "public", "hurricane", "storms.json.gz")
+STORMS_PATH = os.path.join(HERE, "..", "..", "..", "public", "hurricane", "core.json.gz")
 
 ACCESS_URL = (
     "https://www.ncei.noaa.gov/data/"
@@ -95,7 +95,6 @@ NLON = 5143
 R_M = 6378137.0
 
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}$")
-JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
 TRACK_INDEX = "tracks.sqlite3"
 VERSION = "v02r01"
 
@@ -260,64 +259,19 @@ def _check_day(text):
     return text
 
 
-MAX_STORM_JSON_CHARS = 8 * 1024 * 1024
-
-
 def _iter_storms(fp):
-    """Decode the members of the top-level JSON object one storm at a time."""
-    decoder = json.JSONDecoder()
-    chunk_size = 64 * 1024
-    buf, pos = "", 0
+    """Each storm in core.json.gz as (storm key, storm with track_points).
 
-    def peek():
-        nonlocal buf, pos
-        while True:
-            pos = JSON_WHITESPACE.match(buf, pos).end()
-            if pos < len(buf):
-                return buf[pos]
-            buf, pos = fp.read(chunk_size), 0
-            if not buf:
-                return ""
-
-    def consume(token):
-        nonlocal pos
-        if peek() != token:
-            raise ValueError(f"expected {token!r} in storm track JSON")
-        pos += 1
-
-    def decode():
-        nonlocal buf, pos
-        read_size = chunk_size
-        while True:
-            try:
-                value, pos = decoder.raw_decode(buf, pos)
-                return value
-            except json.JSONDecodeError as error:
-                remaining = MAX_STORM_JSON_CHARS - (len(buf) - pos)
-                if remaining <= 0:
-                    raise ValueError("storm track JSON member exceeds the decode limit") from error
-                more = fp.read(min(read_size, remaining))
-                if not more:
-                    raise
-                buf, pos = buf[pos:] + more, 0
-                read_size *= 2
-
-    consume("{")
-    if peek() != "}":
-        while True:
-            if peek() != '"':
-                raise ValueError("expected a storm ID in storm track JSON")
-            sid = decode()
-            consume(":")
-            if peek() != "{":
-                raise ValueError("expected a storm object in storm track JSON")
-            yield sid, decode()
-            if peek() == "}":
-                break
-            consume(",")
-    consume("}")
-    if peek():
-        raise ValueError("extra data after storm track JSON")
+    Only date_time, latitude and longitude are rebuilt from the columns;
+    nothing here reads another track-point field.
+    """
+    for storm in json.load(fp)["storms"]:
+        columns = storm["points"]
+        points = [
+            {"date_time": when, "latitude": lat, "longitude": lon}
+            for when, lat, lon in zip(columns["date_time"], columns["latitude"], columns["longitude"])
+        ]
+        yield storm.get("key", storm["id"]), {**storm, "track_points": points}
 
 
 def _selected_fixes(sid, storm, dates, start, end):
@@ -345,7 +299,7 @@ def _selected_fixes(sid, storm, dates, start, end):
 def _collect_hours(storms_path, dates, start, end):
     """Select hours with the same duplicate-SID policy as the track index.
 
-    A repeated storm id replaces the earlier member, as in json.load. Returns
+    A repeated storm id replaces the earlier storm. Returns
     a mapping of hour name to its selected fixes. Invalid members raise the
     same way build_track_index does.
     """
@@ -355,7 +309,7 @@ def _collect_hours(storms_path, dates, start, end):
     with gzip.open(storms_path, "rt") as fp:
         for sid, storm in _iter_storms(fp):
             if sid in seen_storms:
-                # As with json.load, a repeated object member replaces the earlier storm.
+                # A repeated storm id replaces the earlier storm.
                 for name in list(hours):
                     hours[name] = [fix for fix in hours[name] if fix["sid"] != sid]
                     if not hours[name]:

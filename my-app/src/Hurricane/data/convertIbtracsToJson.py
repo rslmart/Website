@@ -3,10 +3,14 @@
 Run with uv (no persistent venv needed):
     uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py
 
-Output, both fetched at runtime by Hurricane.jsx:
-    ../../../public/hurricane/storms.json.gz
-    ../../../public/hurricane/meta.json  (source, version, generatedAt,
-    dataThrough, minSeason, maxSeason, latestTrackPoint)
+Output in ../../../public/hurricane/, fetched at runtime by Hurricane.jsx:
+    core.json.gz  every storm with its track points as parallel arrays, no
+                  wind polygons (loaded before the page shows anything)
+    polygons/<sid>.json.gz  one file per storm with wind radii, loaded when
+                  that storm is opened
+    meta.json     (source, version, generatedAt, dataThrough, minSeason,
+                  maxSeason, latestTrackPoint)
+Both gzip files are byte-identical across runs on the same input (mtime 0).
 
 Field mapping notes:
 - Position/time come from the always-present `lat`/`lon`/`iso_time`.
@@ -35,10 +39,17 @@ import netCDF4 as nc
 import geopy.distance
 
 NC_PATH = "../IBTrACS.ALL.v04r01.nc"
-# Gzipped because the raw JSON is ~185 MB; the frontend decompresses it in the
-# browser via DecompressionStream. Keeps the repo and the transfer small.
-OUT_PATH = "../../../public/hurricane/storms.json.gz"
+# Gzipped; the frontend decompresses in the browser via DecompressionStream.
+OUT_DIR = "../../../public/hurricane"
+CORE_NAME = "core.json.gz"
+POLYGON_DIR = "polygons"
 META_NAME = "meta.json"
+# Track-point columns in core.json.gz. The optional ones are null where a
+# point has no value, and left out for a storm that never has one.
+POINT_COLUMNS = ["date_time", "status", "record_type", "latitude", "longitude", "wind"]
+OPTIONAL_COLUMNS = ["wind_source", "pressure", "max_wind_radius"]
+# year, month, hours, minutes and id are derived from date_time and the storm
+# on load, so they are not stored.
 # The file the converter reads. meta.json records this URL as `source`.
 SOURCE_URL = (
     "https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-stewardship-ibtracs/"
@@ -122,14 +133,58 @@ def upstream_version(ds):
     return "v04r01"
 
 
-def write_meta(out_path, meta):
-    """Write meta.json beside the storm file. Key order matches the conventions."""
-    directory = os.path.dirname(out_path)
-    path = os.path.join(directory, META_NAME) if directory else META_NAME
+def write_meta(out_dir, meta):
+    """Write meta.json beside the storm files. Key order matches the conventions."""
+    path = os.path.join(out_dir, META_NAME)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(meta, handle, indent=2)
         handle.write("\n")
     return path
+
+
+def write_gzip_json(path, value):
+    """Compact JSON, gzip level 9, mtime 0 and no file name: same bytes every run."""
+    payload = json.dumps(value, separators=(",", ":")).encode("utf-8")
+    with open(path, "wb") as handle:
+        handle.write(gzip.compress(payload, compresslevel=9, mtime=0))
+    return len(payload)
+
+
+def write_storm_files(storms, out_dir):
+    """Split the storms (keyed as the page keys them, track points with their
+    polygons) into core.json.gz and one polygons/<key>.json.gz per storm with
+    wind radii. Such a storm carries polygon_key, its file name. A polygon file
+    is a list aligned with the storm's track points: null, or that point's
+    *_poly fields. Returns (core raw bytes, file count).
+    """
+    polygon_dir = os.path.join(out_dir, POLYGON_DIR)
+    os.makedirs(polygon_dir, exist_ok=True)
+    # A storm dropped by a later IBTrACS release must not leave its file behind.
+    for name in os.listdir(polygon_dir):
+        if name.endswith(".json.gz"):
+            os.remove(os.path.join(polygon_dir, name))
+
+    core = []
+    polygon_files = 0
+    for key, storm in storms.items():
+        points = storm["track_points"]
+        entry = {k: v for k, v in storm.items() if k != "track_points"}
+        if key != storm["id"]:
+            entry["key"] = key
+        columns = {name: [point.get(name) for point in points] for name in POINT_COLUMNS}
+        for name in OPTIONAL_COLUMNS:
+            values = [point.get(name) for point in points]
+            if any(v is not None for v in values):
+                columns[name] = values
+        polygons = [{k: v for k, v in point.items() if k.endswith("_poly")} or None for point in points]
+        if any(polygons):
+            entry["polygon_key"] = key
+            write_gzip_json(os.path.join(polygon_dir, f"{key}.json.gz"), polygons)
+            polygon_files += 1
+        entry["points"] = columns
+        core.append(entry)
+    raw = write_gzip_json(os.path.join(out_dir, CORE_NAME), {"storms": core})
+    return raw, polygon_files
 
 
 def cell(value):
@@ -141,10 +196,10 @@ def cell(value):
     return value.item() if hasattr(value, "item") else value
 
 
-def main(nc_path=None, out_path=None):
-    """Write storms.json.gz. Defaults are the module path constants."""
+def main(nc_path=None, out_dir=None):
+    """Write the storm files and meta.json. Defaults are the module path constants."""
     nc_path = NC_PATH if nc_path is None else nc_path
-    out_path = OUT_PATH if out_path is None else out_path
+    out_dir = OUT_DIR if out_dir is None else out_dir
     ds = nc.Dataset(nc_path)
     n_storms = ds.dimensions["storm"].size
 
@@ -311,12 +366,8 @@ def main(nc_path=None, out_path=None):
     if not latest_time:
         raise RuntimeError(f"No track points written from {nc_path}")
 
-    out_dir = os.path.dirname(out_path)
-    if out_dir:
-        os.makedirs(out_dir, exist_ok=True)
-    payload = json.dumps(storms, separators=(",", ":")).encode("utf-8")
-    with gzip.open(out_path, "wb", compresslevel=9) as fp:
-        fp.write(payload)
+    os.makedirs(out_dir, exist_ok=True)
+    raw, polygon_files = write_storm_files(storms, out_dir)
 
     # dataThrough is the latest track-point date. latestTrackPoint keeps the time.
     meta = {
@@ -328,11 +379,13 @@ def main(nc_path=None, out_path=None):
         "maxSeason": max_season,
         "latestTrackPoint": latest_time,
     }
-    meta_path = write_meta(out_path, meta)
+    meta_path = write_meta(out_dir, meta)
 
-    size_mb = os.path.getsize(out_path) / (1024 * 1024)
-    raw_mb = len(payload) / (1024 * 1024)
-    print(f"Wrote {len(storms)} storms to {out_path} ({size_mb:.1f} MB gzipped, {raw_mb:.1f} MB raw)")
+    core_path = os.path.join(out_dir, CORE_NAME)
+    size_mb = os.path.getsize(core_path) / (1024 * 1024)
+    raw_mb = raw / (1024 * 1024)
+    print(f"Wrote {len(storms)} storms to {core_path} ({size_mb:.1f} MB gzipped, {raw_mb:.1f} MB raw)")
+    print(f"Wrote {polygon_files} wind polygon files to {os.path.join(out_dir, POLYGON_DIR)}")
     print(f"Seasons: {min_season}-{max_season}")
     print(f"Data through {meta['dataThrough']} ({meta['latestTrackPoint']})")
     print(f"Wrote {meta_path}")

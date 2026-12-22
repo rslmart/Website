@@ -28,7 +28,7 @@ import pytest
 HURRICANE_DIR = Path(__file__).resolve().parents[1]
 PUBLIC_HURRICANE = HURRICANE_DIR.parents[1] / "public" / "hurricane"
 FRAMES_PATH = PUBLIC_HURRICANE / "gridsat" / "frames.json"
-STORMS_PATH = PUBLIC_HURRICANE / "storms.json.gz"
+STORMS_PATH = PUBLIC_HURRICANE / "core.json.gz"
 SCRIPT = HURRICANE_DIR / "data" / "buildGridsatWindow.py"
 
 SLICE_DAYS = ("2023-10-20", "1992-09-25")
@@ -177,10 +177,24 @@ def is_gridsat_hour(date_time: str) -> bool:
     return second == 0 and minute == 0 and hour % 3 == 0
 
 
+def published_storms():
+    """The published storms keyed by id, track points rebuilt from columns."""
+    with gzip.open(STORMS_PATH, "rt") as fp:
+        core = json.load(fp)
+    storms = {}
+    for storm in core["storms"]:
+        columns = storm["points"]
+        storm["track_points"] = [
+            {"date_time": when, "latitude": lat, "longitude": lon}
+            for when, lat, lon in zip(columns["date_time"], columns["latitude"], columns["longitude"])
+        ]
+        storms[storm.get("key", storm["id"])] = storm
+    return storms
+
+
 def three_hour_points():
     """Distinct GridSat hours on the four published tracks."""
-    with gzip.open(STORMS_PATH, "rt") as fp:
-        storms = json.load(fp)
+    storms = published_storms()
     points = []
     for sid in SIDS:
         for point in storms[sid]["track_points"]:
@@ -278,8 +292,7 @@ def gridsat():
 
 
 def _storms():
-    with gzip.open(STORMS_PATH, "rt") as fp:
-        return json.load(fp)
+    return published_storms()
 
 
 def _exact_points(storms, day):
@@ -292,9 +305,24 @@ def _exact_points(storms, day):
     return found
 
 
+def core_payload(storms):
+    """core.json.gz layout for storms written as {sid: {..., track_points}}."""
+    entries = []
+    for sid, storm in storms.items():
+        entry = {key: value for key, value in storm.items() if key != "track_points"}
+        entry.setdefault("id", sid)
+        points = storm.get("track_points", [])
+        entry["points"] = {
+            name: [point.get(name) for point in points]
+            for name in ("date_time", "latitude", "longitude")
+        }
+        entries.append(entry)
+    return {"storms": entries}
+
+
 def _write_storms(path: Path, payload):
     with gzip.open(path, "wb") as handle:
-        handle.write(json.dumps(payload).encode("utf-8"))
+        handle.write(json.dumps(core_payload(payload)).encode("utf-8"))
 
 
 def test_track_index_keeps_first_exact_fix_and_sorts_storms(tmp_path, gridsat):
@@ -305,7 +333,6 @@ def test_track_index_keeps_first_exact_fix_and_sorts_storms(tmp_path, gridsat):
     late = "1992-09-26 21:00:00"
     storms = {
         "Z": {
-            # Force a storm to span multiple input chunks, with JSON syntax in a string.
             "name": ('é"}:{\\' * 20_000),
             "track_points": [
                 point("1992-09-23 00:00:00", 0, 0),
@@ -322,10 +349,10 @@ def test_track_index_keeps_first_exact_fix_and_sorts_storms(tmp_path, gridsat):
         "A": {"track_points": [point(early, 21.7, 87.7)]},
     }
     path = tmp_path / "storms.json.gz"
+    # The later A replaces this earlier, invalid storm with the same id.
+    first = core_payload({"A": {"track_points": [point(late, 2, 3), {}]}})
     with gzip.open(path, "wt", encoding="utf-8") as fp:
-        # The later A replaces this earlier object member, as in json.load.
-        first = {"A": {"track_points": [point(late, 2, 3), {}]}}
-        fp.write(json.dumps(first)[:-1] + ",\n" + json.dumps(storms, ensure_ascii=False)[1:])
+        json.dump({"storms": first["storms"] + core_payload(storms)["storms"]}, fp, ensure_ascii=False)
 
     names = gridsat.build_track_index(
         tmp_path, path, {"1992-09-23", "1992-09-24", "1992-09-26", "1992-09-27"},
@@ -867,22 +894,13 @@ def test_bad_tracks_discard_index_before_starting_workers(tmp_path, gridsat, mon
     monkeypatch.setattr(gridsat.tempfile, "tempdir", str(tmp_path))
     _forbid_popen(gridsat, monkeypatch)
 
-    with pytest.raises(ValueError, match="extra data after storm track JSON"):
+    with pytest.raises(ValueError, match="Extra data"):
         gridsat.main([
             "--dates", "1992-09-25", "--out", str(out), "--storms", str(storms_path),
             "--source-dir", str(source), "--workers", "2",
         ])
 
     assert not list(tmp_path.glob("gridsat-claim-*"))
-
-
-def test_large_malformed_track_member_stops_at_decode_limit(gridsat):
-    from io import StringIO
-
-    text = StringIO('{"A": {!' + ' ' * (gridsat.MAX_STORM_JSON_CHARS + 1024))
-    with pytest.raises(ValueError, match="exceeds the decode limit"):
-        list(gridsat._iter_storms(text))
-    assert text.tell() < len(text.getvalue())
 
 
 def test_invalid_year_is_rejected_before_processing(tmp_path, gridsat, monkeypatch):
@@ -1241,7 +1259,13 @@ def test_date_line_join_and_fill(tmp_path):
         }
         storms_path = os.path.join(work, "storms.json.gz")
         with gzip.open(storms_path, "wb") as handle:
-            handle.write(json.dumps(storms).encode("utf-8"))
+            handle.write(json.dumps({"storms": [
+                {**storm, "points": {
+                    name: [point[name] for point in storm["track_points"]]
+                    for name in ("date_time", "latitude", "longitude")
+                }}
+                for storm in storms.values()
+            ]}).encode("utf-8"))
         out = os.path.join(work, "out")
         calls = []
 

@@ -17,7 +17,7 @@ import pytest
 
 HURRICANE_DIR = Path(__file__).resolve().parents[1]
 PUBLIC_HURRICANE = HURRICANE_DIR.parents[1] / "public" / "hurricane"
-STORMS_PATH = PUBLIC_HURRICANE / "storms.json.gz"
+STORMS_PATH = PUBLIC_HURRICANE / "core.json.gz"
 SCRIPT = HURRICANE_DIR / "data" / "buildGridsatWindow.py"
 
 
@@ -30,8 +30,16 @@ def gridsat():
 
 
 def _write_storms(path: Path, payload):
+    """Write {sid: {..., track_points}} in the core.json.gz layout."""
+    storms = [
+        {**storm, "points": {
+            name: [point[name] for point in storm["track_points"]]
+            for name in ("date_time", "latitude", "longitude")
+        }}
+        for storm in payload.values()
+    ]
     with gzip.open(path, "wb") as handle:
-        handle.write(json.dumps(payload).encode("utf-8"))
+        handle.write(json.dumps({"storms": storms}).encode("utf-8"))
 
 
 def _one_storm(sid, when, lat, lon):
@@ -197,12 +205,13 @@ def test_rebuild_repeated_sid(tmp_path, gridsat, monkeypatch):
     out = tmp_path / "out"
     out.mkdir()
     sid = "REPEATSID"
-    # repeated member in JSON: first croppable, later polar
-    first = {sid: {"track_points": [{"date_time": "1992-09-25 00:00:00", "latitude": -5.0, "longitude": 88.0}]}}
-    later = {sid: {"track_points": [{"date_time": "1992-09-25 00:00:00", "latitude": 80.0, "longitude": 88.0}]}}
+    # repeated storm id: first croppable, later polar
+    point = {"date_time": ["1992-09-25 00:00:00"], "longitude": [88.0]}
+    first = {"id": sid, "points": {**point, "latitude": [-5.0]}}
+    later = {"id": sid, "points": {**point, "latitude": [80.0]}}
     storms = tmp_path / "storms.json.gz"
     with gzip.open(storms, "wt") as fp:
-        fp.write(json.dumps(first)[:-1] + "," + json.dumps(later)[1:])
+        json.dump({"storms": [first, later]}, fp)
     # publish the croppable frame path (should not matter because later member wins)
     rel = f"{sid}/199209250000.jpg"
     pages = [{"Contents": [{"Key": _published_key(rel)}]}]

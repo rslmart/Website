@@ -67,7 +67,7 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                 <li style={li}><strong>Filter by Pressure</strong> — enable, then set a min / max central pressure (mb). Storm mode uses the storm minimum. In the other modes, points without pressure are dropped.</li>
                 <li style={li}><strong>System Status</strong> — Storm mode keeps storms that reached that status. The other modes keep points with that status.</li>
                 <li style={li}><strong>Show spur tracks</strong> (Storm mode, off by default) — spur tracks duplicate another track. Heatmap, Grid, Max Wind Grid, and Scatter leave them out.</li>
-                <li style={li}><strong>Show Max Wind Radii</strong> / <strong>Show 34/50/64 Wind Radii</strong> (Storm mode) — overlay the wind-field polygons.</li>
+                <li style={li}><strong>Show Max Wind Radii</strong> / <strong>Show 34/50/64 Wind Radii</strong> (Storm mode) — overlay the open storm's wind-field polygons.</li>
                 <li style={li}><strong>Only 6 Hour Points</strong> (Scatter mode) — drop fixes that are not at 00:00, 06:00, 12:00, or 18:00. Heatmap and Grid always use those 6-hour points.</li>
             </ul>
 

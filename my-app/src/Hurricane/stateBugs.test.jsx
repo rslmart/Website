@@ -74,6 +74,17 @@ const storms = {
     },
 };
 
+// The page fetches core.json.gz: each storm's points as parallel columns.
+function core(byId) {
+    const columns = ["date_time", "status", "record_type", "latitude", "longitude", "wind", "pressure"];
+    return {
+        storms: Object.values(byId).map(({ track_points: points, ...storm }) => ({
+            ...storm,
+            points: Object.fromEntries(columns.map(name => [name, points.map(point => point[name] ?? null)])),
+        })),
+    };
+}
+
 const movedView = { longitude: 140, latitude: -12, zoom: 5, pitch: 0, bearing: 0 };
 
 function renderFilters(props) {
@@ -205,7 +216,7 @@ describe("filter checkbox binding", () => {
 describe("hurricane resize, hover, and track pick", () => {
     beforeEach(() => {
         server.use(
-            http.get("*/hurricane/storms.json.gz", () => HttpResponse.json(storms)),
+            http.get("*/hurricane/core.json.gz", () => HttpResponse.json(core(storms))),
             http.get("*/hurricane/meta.json", () => HttpResponse.json({
                 minSeason: 1900,
                 maxSeason: 1900,
@@ -303,9 +314,9 @@ describe("hurricane resize, hover, and track pick", () => {
             hours: 12,
         };
         server.use(
-            http.get("*/hurricane/storms.json.gz", () => HttpResponse.json({
+            http.get("*/hurricane/core.json.gz", () => HttpResponse.json(core({
                 [SID]: { ...storms[SID], track_points: [firstPoint, secondPoint, thirdPoint] },
-            })),
+            }))),
         );
         await renderMap();
         const line = deckLayers().find((layer) => layer.id === "line-layer");
@@ -360,7 +371,7 @@ describe("hurricane first load", () => {
         let release;
         const held = new Promise(resolve => { release = resolve; });
         server.use(
-            http.get("*/hurricane/storms.json.gz", async () => { await held; return HttpResponse.json(storms); }),
+            http.get("*/hurricane/core.json.gz", async () => { await held; return HttpResponse.json(core(storms)); }),
             http.get("*/hurricane/meta.json", () => HttpResponse.json({ minSeason: 1900, maxSeason: 2027, dataThrough: "2026-11-17" })),
             http.get("*/hurricane/gridsat/frames.json", () => HttpResponse.json({ frames: [] })),
         );
@@ -383,7 +394,7 @@ describe("hurricane first load", () => {
 describe("hurricane keyboard shortcuts", () => {
     beforeEach(() => {
         server.use(
-            http.get("*/hurricane/storms.json.gz", () => HttpResponse.json(storms)),
+            http.get("*/hurricane/core.json.gz", () => HttpResponse.json(core(storms))),
             http.get("*/hurricane/meta.json", () => HttpResponse.json({
                 minSeason: 1900,
                 maxSeason: 1900,

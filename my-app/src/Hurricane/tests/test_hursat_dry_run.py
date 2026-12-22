@@ -32,15 +32,13 @@ def hursat():
 def _stage(tmp_path, hursat, monkeypatch, extra_args):
     storms_path = tmp_path / "storms.json.gz"
     manifest_path = tmp_path / "hursat_manifest.json"
-    payload = {
-        SID: {
-            "id": SID,
-            "name": "TEST",
-            "season": 1990,
-            "max_wind": 120,
-            "record_type_list": ["L"],
-        }
-    }
+    payload = {"storms": [{
+        "id": SID,
+        "name": "TEST",
+        "season": 1990,
+        "max_wind": 120,
+        "record_type_list": ["L"],
+    }]}
     with gzip.open(storms_path, "wb") as handle:
         handle.write(json.dumps(payload).encode("utf-8"))
     original = {"kept": {"count": 3, "ts": 1}}

@@ -64,7 +64,7 @@ conv.main(sys.argv[2], sys.argv[3])
 """
 
 
-def run_converter(nc_path: Path, out_path: Path) -> None:
+def run_converter(nc_path: Path, out_dir: Path) -> None:
     command = [
         "uv",
         "run",
@@ -83,7 +83,7 @@ def run_converter(nc_path: Path, out_path: Path) -> None:
         _RUNNER,
         str(DATA_DIR),
         str(nc_path),
-        str(out_path),
+        str(out_dir),
     ]
     result = subprocess.run(command, cwd=DATA_DIR, capture_output=True, text=True)
     if result.returncode != 0:
@@ -92,10 +92,44 @@ def run_converter(nc_path: Path, out_path: Path) -> None:
         )
 
 
-def zero_gzip_mtime(blob: bytes) -> bytes:
-    """Drop the 4-byte gzip mtime. It sits at offset 4, before any filename."""
-    assert blob[:2] == b"\x1f\x8b"
-    return blob[:4] + b"\x00\x00\x00\x00" + blob[8:]
+def read_storms(out_dir: Path) -> dict:
+    """Rebuild the storms object the page uses (stormData.js expandCore) from
+    core.json.gz, with each storm's polygons put back on its track points."""
+    core = json.loads(gzip.decompress((out_dir / "core.json.gz").read_bytes()))
+    storms = {}
+    for entry in core["storms"]:
+        columns = entry.pop("points")
+        key = entry.pop("key", entry["id"])
+        polygons = None
+        if "polygon_key" in entry:
+            path = out_dir / "polygons" / f"{entry['polygon_key']}.json.gz"
+            polygons = json.loads(gzip.decompress(path.read_bytes()))
+        points = []
+        for i, date_time in enumerate(columns["date_time"]):
+            date, clock = date_time.split(" ")
+            point = {
+                "id": entry["id"],
+                "year": int(date[0:4]),
+                "month": int(date[5:7]),
+                "hours": int(clock[0:2]),
+                "minutes": int(clock[3:5]),
+            }
+            for name, values in columns.items():
+                if values[i] is not None or name == "wind":
+                    point[name] = values[i]
+            if polygons and polygons[i]:
+                point.update(polygons[i])
+            points.append(point)
+        entry["track_points"] = points
+        storms[key] = entry
+    return storms
+
+
+def output_files(out_dir: Path) -> dict:
+    return {
+        str(path.relative_to(out_dir)): path.read_bytes()
+        for path in sorted(out_dir.rglob("*.json.gz"))
+    }
 
 
 def expected_status(point: dict) -> str:
@@ -165,10 +199,8 @@ def source():
 @pytest.fixture(scope="module")
 def conversion(tmp_path_factory):
     out_dir = tmp_path_factory.mktemp("ibtracs")
-    out_path = out_dir / "storms.json.gz"
-    run_converter(FIXTURE_NC, out_path)
-    with gzip.open(out_path, "rb") as handle:
-        storms = json.loads(handle.read().decode("utf-8"))
+    run_converter(FIXTURE_NC, out_dir)
+    storms = read_storms(out_dir)
     meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
     return storms, meta
 
@@ -284,21 +316,28 @@ def test_output_schema_and_values(converted, source):
             assert "min_pressure" not in storm
 
 
-def test_gzip_is_deterministic(tmp_path):
-    # gzip.open stores the basename. Same name, two directories: only mtime moves.
-    first = tmp_path / "one" / "storms.json.gz"
-    second = tmp_path / "two" / "storms.json.gz"
-    first.parent.mkdir()
-    second.parent.mkdir()
+def test_output_is_byte_identical_across_runs(tmp_path):
+    first = tmp_path / "one"
+    second = tmp_path / "two"
     run_converter(FIXTURE_NC, first)
     run_converter(FIXTURE_NC, second)
-    first_bytes = first.read_bytes()
-    second_bytes = second.read_bytes()
-    assert gzip.decompress(first_bytes) == gzip.decompress(second_bytes)
-    assert zero_gzip_mtime(first_bytes) == zero_gzip_mtime(second_bytes)
-    # The compressed body and the rest of the header match. Only mtime moves.
-    assert first_bytes[:4] == second_bytes[:4]
-    assert first_bytes[8:] == second_bytes[8:]
+    first_files = output_files(first)
+    assert "core.json.gz" in first_files
+    assert any(name.startswith("polygons/") for name in first_files)
+    assert first_files == output_files(second)
+
+
+def test_polygons_are_split_from_the_core(conversion, tmp_path_factory):
+    storms, _meta = conversion
+    with_radii = {key for key, storm in storms.items() if any(
+        name.endswith("_poly") for point in storm["track_points"] for name in point)}
+    assert with_radii
+    assert {key for key, storm in storms.items() if "polygon_key" in storm} == with_radii
+    out_dir = tmp_path_factory.mktemp("split")
+    run_converter(FIXTURE_NC, out_dir)
+    core = gzip.decompress((out_dir / "core.json.gz").read_bytes()).decode("utf-8")
+    assert "_poly" not in core
+    assert sorted(p.name for p in (out_dir / "polygons").iterdir()) == sorted(f"{key}.json.gz" for key in with_radii)
 
 
 def test_landfall_is_not_marked_for_points_already_over_land(converted, source):
@@ -424,6 +463,7 @@ def test_year_cap_follows_dataset_metadata(conversion, source):
     frozen = [
         path.name
         for path in sorted(HURRICANE_DIR.glob("*.jsx"))
-        if cap.search(path.read_text(encoding="utf-8"))
+        # Test fixtures pass fixed seasons on purpose.
+        if not path.name.endswith(".test.jsx") and cap.search(path.read_text(encoding="utf-8"))
     ]
     assert not frozen

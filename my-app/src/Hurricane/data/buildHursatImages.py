@@ -39,7 +39,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STORMS_PATH = os.path.join(HERE, "..", "..", "..", "public", "hurricane", "storms.json.gz")
+STORMS_PATH = os.path.join(HERE, "..", "..", "..", "public", "hurricane", "core.json.gz")
 MANIFEST_PATH = os.path.join(HERE, "hursat_manifest.json")
 
 ARCHIVE_BASE = "https://www.ncei.noaa.gov/data/hurricane-satellite-hursat-b1/archive/v06"
@@ -103,8 +103,10 @@ def log(msg):
 
 
 def load_storms():
+    """Storms from core.json.gz keyed by id. Track points are not needed here."""
     with gzip.open(STORMS_PATH, "rb") as fp:
-        return json.loads(fp.read().decode("utf-8"))
+        core = json.loads(fp.read().decode("utf-8"))
+    return {storm.get("key", storm["id"]): storm for storm in core["storms"]}
 
 
 def qualifies(storm):

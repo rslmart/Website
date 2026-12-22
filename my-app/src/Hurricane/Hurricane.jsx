@@ -18,6 +18,7 @@ import { isolateMapControls } from "../hooks/mapControls";
 import CategoryLegend, { DENSITY_COLORS } from "./category-legend";
 import { colorForWind, formatKnots, formatMillibars, statusName } from "./trackSemantics";
 import { SYSTEM_STATUSES, filteredStormData, patchFilterState } from "./filterState";
+import { expandCore, fetchJsonGz, polygonPoints } from "./stormData";
 
 const HELP_SEEN_KEY = "hurricaneHelpSeen";
 
@@ -101,8 +102,9 @@ export const BASINS = {
 
 // The storm dataset is IBTrACS, converted to JSON by
 // src/Hurricane/data/convertIbtracsToJson.py and served gzipped from public/.
-// Fetched and gunzipped at runtime so the ~185MB dataset never enters the JS bundle.
-const STORMS_URL = process.env.PUBLIC_URL + "/hurricane/storms.json.gz";
+// The core (about 5 MB) loads first. A storm's wind polygons load when it opens.
+const CORE_URL = process.env.PUBLIC_URL + "/hurricane/core.json.gz";
+const POLYGON_URL = process.env.PUBLIC_URL + "/hurricane/polygons/";
 const META_URL = process.env.PUBLIC_URL + "/hurricane/meta.json";
 const GRIDSAT_URL = process.env.PUBLIC_URL + "/hurricane/gridsat/frames.json";
 
@@ -197,36 +199,8 @@ function exactFixForStamp(storm, stamp) {
     return null;
 }
 
-// 21 MB, so report the share received. A length only counts these bytes when
-// the server did not compress the response again.
-const loadStorms = async (onProgress) => {
-    const response = await fetch(STORMS_URL);
-    if (!response.ok) {
-        throw new Error(`Failed to load storm data (${response.status})`);
-    }
-    const total = response.headers.get("content-encoding") ? 0 : Number(response.headers.get("content-length"));
-    let received = 0;
-    const counted = total && response.body ? new Response(response.body.pipeThrough(new TransformStream({
-        transform(chunk, controller) {
-            received += chunk.byteLength;
-            onProgress(Math.min(100, Math.floor(100 * received / total)));
-            controller.enqueue(chunk);
-        },
-    }))) : response;
-    const buffer = await counted.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    // Decompress ourselves unless the server already did (Content-Encoding).
-    // Gzip magic bytes are 0x1f 0x8b.
-    const isGzip = bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
-    let text;
-    if (isGzip && typeof DecompressionStream !== "undefined") {
-        const stream = new Response(buffer).body.pipeThrough(new DecompressionStream("gzip"));
-        text = await new Response(stream).text();
-    } else {
-        text = new TextDecoder().decode(bytes);
-    }
-    return JSON.parse(text);
-};
+// About 5 MB, so report the share received.
+const loadStorms = async (onProgress) => expandCore(await fetchJsonGz(CORE_URL, onProgress));
 
 // Season bounds and the data-through date. The page does not hard-code a year.
 const loadMeta = async () => {
@@ -453,7 +427,7 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPerce
     });
 };
 
-const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWindPoly, stormInfo, selectedPoint, scatterplotSettings, lineSettings, gridsatFrames, catalog, gridsatOpacity) => {
+const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWindPoly, stormInfo, selectedPoint, scatterplotSettings, lineSettings, gridsatFrames, catalog, gridsatOpacity, polygons) => {
     const track_points = Object.values(storms).flatMap(storm => storm["track_points"]);
     const selectedPointActual = stormInfo ? stormInfo.track_points[selectedPoint] : null;
     const layers = [];
@@ -465,14 +439,17 @@ const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWin
         getStormLineLayer(storms, lineSettings, onChange),
         getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual, scatterplotSettings)
     );
+    // Polygons are drawn for the open storm only, while its track is shown.
+    const shown = stormInfo && Object.values(storms).includes(stormInfo);
+    const shapes = shown ? polygonPoints(stormInfo, polygons) : [];
     if (showMaxWindPoly) {
         layers.push(
-            getMaxWindAreaLayer(track_points.filter(track_point => track_point.max_wind_poly))
+            getMaxWindAreaLayer(shapes.filter(point => point.max_wind_poly))
         )
     }
     if (showWindPoly) {
         layers.push(
-            getWindAreaLayers(track_points, selectedPointActual)
+            getWindAreaLayers(shapes, selectedPointActual)
         )
     }
     return layers;
@@ -509,6 +486,8 @@ export function desktopStormPadding(width, filterPanelOpen) {
 
 class Hurricane extends Component {
     gridsatMissed = {};
+    // polygon_key -> pending or settled fetch, so reopening a storm is free.
+    polygonFetches = {};
 
     state = {
         height: 0,
@@ -587,6 +566,9 @@ class Hurricane extends Component {
         gridsatFrames: [],
         gridsatMiss: {},
         stormInfo: null,
+        // { key, points } for the last polygon file that arrived. Drawn only
+        // while that storm is the open one.
+        polygons: null,
         stormSheetCollapsed: false,
         selectedPoint: 0,
         filterPanelOpen: true,
@@ -674,7 +656,7 @@ class Hurricane extends Component {
                 view.showMaxWindPoly, view.showWindPoly, view.stormInfo, view.selectedPoint, view.scatterplotSettings, view.lineSettings, view.gridsatFrames, {
                     miss: view.gridsatMiss || {},
                     report: (url) => this.noteGridsatMiss(url),
-                }, view.gridsatSettings && view.gridsatSettings.opacity);
+                }, view.gridsatSettings && view.gridsatSettings.opacity, view.polygons);
         } else if (view.plotType === PLOT_TYPES.HEATMAP) {
             layers = getHeatmapLayer(data, view.heatmapSettings);
         } else if (view.plotType === PLOT_TYPES.GRID) {
@@ -855,6 +837,34 @@ class Hurricane extends Component {
             console.error(error);
             this.setState({ loading: false, loadError: error.message });
         }
+    }
+
+    componentDidUpdate(prevProps, prevState) {
+        const storm = this.state.stormInfo;
+        if (storm && storm !== prevState.stormInfo && storm.polygon_key) {
+            this.loadPolygons(storm.polygon_key);
+        }
+    }
+
+    // One file for the opened storm. A late answer for a storm that is no
+    // longer open is kept for later and not drawn. A failure only leaves the
+    // radii off; the storm panel does not depend on it.
+    loadPolygons(key) {
+        let pending = this.polygonFetches[key];
+        if (!pending) {
+            pending = fetchJsonGz(POLYGON_URL + key + ".json.gz");
+            this.polygonFetches[key] = pending;
+            pending.catch(() => { delete this.polygonFetches[key]; });
+        }
+        pending.then(points => {
+            if (this._unmounted) return;
+            this.setState(prev => {
+                if (!prev.stormInfo || prev.stormInfo.polygon_key !== key) return null;
+                if (prev.polygons && prev.polygons.key === key) return null;
+                const polygons = { key, points };
+                return { polygons, ...this.layersFor({ ...prev, polygons }) };
+            });
+        }, error => console.warn(`Wind radii for ${key} did not load`, error));
     }
 
     noteProgress = (loadPercent) => {
@@ -1049,6 +1059,7 @@ class Hurricane extends Component {
                         showSpurs={this.state.showSpurs}
                         showMaxWindPoly={this.state.showMaxWindPoly}
                         showWindPoly={this.state.showWindPoly}
+                        stormOpen={!!this.state.stormInfo}
                         only6Hour={this.state.only6Hour}
                         onChange={evt => this.onChange(evt)}
                         toggleFilterPanel={evt => {this.setState(prevState => ({ filterPanelOpen: !prevState.filterPanelOpen}))}}
@@ -1123,6 +1134,7 @@ class Hurricane extends Component {
                             showSpurs={this.state.showSpurs}
                             showMaxWindPoly={this.state.showMaxWindPoly}
                             showWindPoly={this.state.showWindPoly}
+                            stormOpen={!!this.state.stormInfo}
                             only6Hour={this.state.only6Hour}
                             onChange={evt => this.onChange(evt)}
                         />

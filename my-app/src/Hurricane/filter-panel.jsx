@@ -4,7 +4,7 @@ function FilterPanel(props) {
     const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, systemStatus, systemStatusOptions,
         minYear, maxYear, seasonMin, seasonMax, minMonth, maxMonth, minWind, maxWind,
         filterByPressure, minPressure, maxPressure, landfall, showSpurs, showMaxWindPoly, showWindPoly,
-        only6Hour, onChange, toggleFilterPanel, embedded} = props;
+        stormOpen, only6Hour, onChange, toggleFilterPanel, embedded} = props;
 
     const PLOT_TYPE_DESCRIPTIONS = {
         STORM: "Showing the entire tracks of storm systems.",
@@ -239,6 +239,9 @@ function FilterPanel(props) {
                                     onChange={evt => onChange(evt)}
                                 />
                             </div>
+                            {(showMaxWindPoly || showWindPoly) && !stormOpen && (
+                                <div role="status">Open a storm to see its wind radii.</div>
+                            )}
                         </div>
                         }
 

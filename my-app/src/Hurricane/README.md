@@ -6,7 +6,8 @@ basemap.
 
 - Page component: [`Hurricane.jsx`](Hurricane.jsx)
 - Storm detail + IR imagery: [`storm-info.jsx`](storm-info.jsx)
-- Processed dataset: [`../../public/hurricane/storms.json.gz`](../../public/hurricane/storms.json.gz)
+- Storm data: [`../../public/hurricane/core.json.gz`](../../public/hurricane/core.json.gz) (every storm and track point, about 5 MB) and [`../../public/hurricane/polygons/`](../../public/hurricane/polygons/) (one wind-polygon file per storm with radii)
+- Loading and expanding them: [`stormData.js`](stormData.js)
 - Dataset metadata: [`../../public/hurricane/meta.json`](../../public/hurricane/meta.json) (`source`, `version`, `generatedAt`, `dataThrough`, `minSeason`, `maxSeason`, `latestTrackPoint`)
 
 ## Data sources
@@ -37,7 +38,8 @@ gzipped JSON the site serves:
 ```bash
 cd src/Hurricane/data
 uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py
-# → ../../../public/hurricane/storms.json.gz
+# → ../../../public/hurricane/core.json.gz
+# → ../../../public/hurricane/polygons/<sid>.json.gz
 # → ../../../public/hurricane/meta.json  (season range and data-through date)
 ```
 
@@ -52,46 +54,64 @@ What the converter does:
    geodesics.
 4. Aggregates per-storm peak wind, minimum pressure, status list, track type,
    and the US ATCF id (used later to build RAMMB image URLs).
-5. Writes a compact JSON object keyed by IBTrACS storm id, gzipped at level 9.
+5. Writes `core.json.gz`: every storm with its track points as parallel
+   arrays and no polygons. Each storm with wind radii also gets
+   `polygons/<sid>.json.gz`. Both are gzipped at level 9 with mtime 0 and no
+   file name, so two runs on the same input give byte-identical files.
 6. Writes `meta.json` beside it. `dataThrough` is the date of the latest
    track point. `minSeason` and `maxSeason` are the seasons in the file.
    The page uses those as the limits of the year inputs,
    and the Sources panel shows `dataThrough`.
 
-### Output schema (`storms.json.gz`)
+### Output schema
 
-Top level is an object keyed by IBTrACS storm id (e.g. `2005236N23285`):
+`core.json.gz` is about 42 MB raw and 5 MB gzipped. Storms are in an array.
+Each storm's track points are parallel arrays under `points`:
 
 ```jsonc
 {
-  "<sid>": {
-    "name": "KATRINA",
-    "basin": "NA",
-    "number": 12,
-    "season": 2005,
-    "id": "2005236N23285",
-    "max_wind": 150,               // kt; null when the storm reported no wind
-    "min_pressure": 902,           // mb (optional)
-    "track_type": "main",          // IBTrACS: main, spur-*, PROVISIONAL, …
-    "status_list": ["HU", "TS"],
-    "record_type_list": ["L"],     // "L" = sea-to-land crossing
-    "atcf_id": "AL122005",         // optional; drives RAMMB imagery
-    "track_points": [
-      {
-        "id": "2005236N23285",
-        "date_time": "2005-08-25 18:00:00",
-        "year": 2005, "month": 8, "hours": 18, "minutes": 0,
-        "latitude": 26.1, "longitude": -80.4,
-        "wind": 70, "wind_source": "usa", "pressure": 984,
-        "status": "HU", "record_type": "L",
-        "max_wind_radius": 15,                 // nm (optional)
-        "max_wind_poly": [[lon,lat], ...],     // optional
-        "64_ne_poly": [[lon,lat], ...]         // 34/50/64 kt × NE/SE/SW/NW (optional)
+  "storms": [
+    {
+      "name": "KATRINA",
+      "basin": "NA",
+      "number": 12,
+      "season": 2005,
+      "id": "2005236N23285",
+      "max_wind": 150,               // kt; null when the storm reported no wind
+      "min_pressure": 902,           // mb (optional)
+      "track_type": "main",          // IBTrACS: main, spur-*, PROVISIONAL, …
+      "status_list": ["HU", "TS"],
+      "record_type_list": ["L"],     // "L" = sea-to-land crossing
+      "atcf_id": "AL122005",         // optional; drives RAMMB imagery
+      "polygon_key": "2005236N23285", // optional; names polygons/<key>.json.gz
+      "points": {
+        "date_time": ["2005-08-25 18:00:00", ...],
+        "status": ["HU", ...],
+        "record_type": ["L", ...],
+        "latitude": [26.1, ...],
+        "longitude": [-80.4, ...],
+        "wind": [70, ...],           // null where missing
+        "wind_source": ["usa", ...], // optional column, null where missing
+        "pressure": [984, ...],      // optional column, null where missing
+        "max_wind_radius": [15, ...] // optional column (nm), null where missing
       }
-    ]
-  }
+    }
+  ]
 }
 ```
+
+An optional column is left out when the storm never has a value. A storm
+gets `"key"` only if its id repeats in IBTrACS (the page keys it by that).
+
+[`stormData.js`](stormData.js) turns this back into the object the page uses:
+keyed by storm id, each storm with `track_points` objects that also carry
+`id`, `year`, `month`, `hours` and `minutes` (derived from `date_time`) and
+leave out an optional field whose value is null.
+
+`polygons/<key>.json.gz` is a list aligned with the storm's track points:
+`null`, or that point's polygons as `[[lon, lat], ...]` rings under
+`max_wind_poly` and `34_ne_poly` … `64_nw_poly` (34/50/64 kt × NE/SE/SW/NW).
+The largest file is about 40 KB gzipped, the median about 3 KB.
 
 `record_type` `"L"` is a coastline crossing: the USA record is `L`, or
 `landfall == 0` while `dist2land > 0`. A point already over land
@@ -222,13 +242,16 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
 
 ## How the frontend uses it
 
-- On mount, `Hurricane.jsx` fetches `storms.json.gz` and `meta.json`. It
-  decompresses the storm file in-browser and keeps it out of the JS bundle.
+- On mount, `Hurricane.jsx` fetches `core.json.gz` and `meta.json`. It
+  decompresses the core in-browser (production serves it as
+  `application/json` without `Content-Encoding`; `vite preview` adds
+  `Content-Encoding: gzip`, so the gzip bytes are checked) and keeps it out
+  of the JS bundle.
   The year inputs run from `minSeason` to `maxSeason`. The map opens on the
   year of `dataThrough` and later; a name search widens to every season unless
   the years were chosen. The Sources panel shows `dataThrough`, the latest track-point date.
 - Five plot modes render via deck.gl: **Storm** (tracks + points + optional wind
-  polygons), **Scatter**, **Heatmap**, **Grid** (point counts per cell), and
+  polygons for the open storm), **Scatter**, **Heatmap**, **Grid** (point counts per cell), and
   **Max Wind Grid** (max wind per cell).
 - Points and tracks are colored by the **Saffir–Simpson** scale. The same
   bins are drawn on the map (`category-legend.jsx`) and in
@@ -239,6 +262,11 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
   Scatter mode can keep only the 6-hour fixes. Storm view has a **Show spur tracks** toggle, off by
   default.
 - Selecting a point opens a wind/pressure chart plus the IR frame described above.
+- Opening a storm with `polygon_key` fetches its one polygon file. The two
+  wind radii checkboxes draw that storm's polygons only; with no storm open
+  the filter panel asks the visitor to open one. A late file for a storm that
+  is no longer open is not drawn, and a failed fetch leaves the radii off
+  without touching the storm panel.
 
 The map requires `VITE_MAPBOX_TOKEN` (see the root README).
 
@@ -266,7 +294,8 @@ This refresh is manual. There is no script and no schedule.
    uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py
    ```
 
-   That rewrites `public/hurricane/storms.json.gz` and `public/hurricane/meta.json`.
+   That rewrites `public/hurricane/core.json.gz`, `public/hurricane/polygons/`
+   (stale files are removed) and `public/hurricane/meta.json`.
 
 3. Run the checks from `my-app/`:
 
@@ -274,7 +303,7 @@ This refresh is manual. There is no script and no schedule.
    bash test-pipelines.sh
    ```
 
-4. Hand `public/hurricane/` (`storms.json.gz` and `meta.json`) to the Conductor. Publishing it is a separate, user-approved deploy. This procedure does not deploy.
+4. Hand `public/hurricane/` (`core.json.gz`, `polygons/` and `meta.json`) to the Conductor. Publishing it is a separate, user-approved deploy. This procedure does not deploy.
 
 HURSAT imagery is a different batch job (`data/buildHursatImages.py`, above). It is not part of this track refresh.
 
