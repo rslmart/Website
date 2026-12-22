@@ -1,5 +1,6 @@
 // Storm files written by data/convertIbtracsToJson.py. core.json.gz holds
 // every storm with its track points as parallel arrays and no wind polygons.
+// latest.json.gz holds the opening seasons in the same format and loads first.
 // polygons/<key>.json.gz holds one storm's polygons and loads when that storm
 // is opened.
 

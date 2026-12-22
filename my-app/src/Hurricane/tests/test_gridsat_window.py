@@ -1260,7 +1260,7 @@ def test_date_line_join_and_fill(tmp_path):
         storms_path = os.path.join(work, "storms.json.gz")
         with gzip.open(storms_path, "wb") as handle:
             handle.write(json.dumps({"storms": [
-                {**storm, "points": {
+                {**{k: v for k, v in storm.items() if k != "track_points"}, "points": {
                     name: [point[name] for point in storm["track_points"]]
                     for name in ("date_time", "latitude", "longitude")
                 }}

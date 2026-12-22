@@ -102,7 +102,10 @@ export const BASINS = {
 
 // The storm dataset is IBTrACS, converted to JSON by
 // src/Hurricane/data/convertIbtracsToJson.py and served gzipped from public/.
-// The core (about 5 MB) loads first. A storm's wind polygons load when it opens.
+// latest.json.gz (about 50 KB, the seasons the page opens on) loads first and
+// draws the opening map. The core (about 5 MB, every season) follows; where
+// both hold a storm the latest file wins. A storm's wind polygons load when it opens.
+const LATEST_URL = process.env.PUBLIC_URL + "/hurricane/latest.json.gz";
 const CORE_URL = process.env.PUBLIC_URL + "/hurricane/core.json.gz";
 const POLYGON_URL = process.env.PUBLIC_URL + "/hurricane/polygons/";
 const META_URL = process.env.PUBLIC_URL + "/hurricane/meta.json";
@@ -201,6 +204,7 @@ function exactFixForStamp(storm, stamp) {
 
 // About 5 MB, so report the share received.
 const loadStorms = async (onProgress) => expandCore(await fetchJsonGz(CORE_URL, onProgress));
+const loadLatest = async () => expandCore(await fetchJsonGz(LATEST_URL));
 
 // Season bounds and the data-through date. The page does not hard-code a year.
 const loadMeta = async () => {
@@ -536,8 +540,12 @@ class Hurricane extends Component {
         storms: {},
         dataSource: {},
         data: {},
+        // loading: nothing to draw yet. coreLoading: the older seasons are
+        // still on their way (the latest ones may already be drawn).
         loading: true,
+        coreLoading: true,
         loadError: null,
+        coreError: null,
         loadPercent: null,
         name: "",
         // Filled from meta.json once it loads. Empty until then so the
@@ -702,7 +710,14 @@ class Hurricane extends Component {
 
     matchCount() {
         const { name, plotType, stormInfo, loading, data } = this.state;
-        return name && plotType === PLOT_TYPES.STORM && !stormInfo && !loading ? Object.keys(data).length : null;
+        return name && plotType === PLOT_TYPES.STORM && !stormInfo && !loading && !this.olderPending()
+            ? Object.keys(data).length : null;
+    }
+
+    // The filters reach seasons the core has not delivered yet.
+    olderPending() {
+        const { loading, coreLoading, minYear, openingSeason } = this.state;
+        return !loading && coreLoading && Number(minYear) < Number(openingSeason);
     }
 
     onSettingsChange = (evt, settings) => {
@@ -808,35 +823,69 @@ class Hurricane extends Component {
         window.addEventListener('resize', this.handleResize);
         window.addEventListener('keydown', this.handleKeyDown, true);
         this.updateDimensions();
+        // The core starts now; the latest file draws the map while it arrives.
+        const corePromise = loadStorms(this.noteProgress);
+        corePromise.catch(() => {});
+        const latestPromise = loadLatest().catch(error => {
+            console.warn("Latest seasons did not load; waiting for the core", error);
+            return null;
+        });
+        let meta, gridsatFrames;
         try {
-            const [storms, meta, gridsatFrames] = await Promise.all([
-                loadStorms(this.noteProgress), loadMeta(), loadGridsatFrames()
-            ]);
-            // Open on the year the data runs through, plus the southern season
-            // that has already started. Run the initial filter only after that
-            // state is committed.
-            const openingSeason = Math.min(parseInt(meta.dataThrough, 10) || meta.maxSeason, meta.maxSeason);
-            this.setState(prev => ({
-                storms,
-                dataSource: storms,
-                data: storms,
-                openingSeason,
-                // Years typed during the download stay.
-                minYear: prev.minYear || (prev.yearsChosen ? meta.minSeason : openingSeason),
-                maxYear: prev.maxYear || meta.maxSeason,
-                seasonMin: meta.minSeason,
-                seasonMax: meta.maxSeason,
-                dataThrough: meta.dataThrough,
-                gridsatFrames,
-                loading: false,
-            }), () => {
-                // Runs the first filter, and any name typed during the download.
-                this.onChange({ target: { name: "name", value: this.state.name } });
-            });
+            [meta, gridsatFrames] = await Promise.all([loadMeta(), loadGridsatFrames()]);
         } catch (error) {
             console.error(error);
-            this.setState({ loading: false, loadError: error.message });
+            this.setState({ loading: false, coreLoading: false, loadError: error.message });
+            return;
         }
+        const latest = await latestPromise;
+        if (this._unmounted) return;
+        if (latest) this.receiveStorms(latest, meta, gridsatFrames, true);
+        try {
+            const core = await corePromise;
+            if (this._unmounted) return;
+            this.receiveStorms(latest ? { ...core, ...latest } : core, meta, gridsatFrames, false);
+        } catch (error) {
+            console.error(error);
+            if (this._unmounted) return;
+            this.setState(latest
+                ? { coreLoading: false, coreError: error.message }
+                : { loading: false, coreLoading: false, loadError: error.message });
+        }
+    }
+
+    // The first arrival sets the seasons and runs the first filter. The
+    // second (the core) only swaps the storms and filters again: the name,
+    // years, filters, open storm, selected point and map stay as they are.
+    // The open storm came from the latest file, which wins the merge, so it
+    // is the same object afterwards.
+    receiveStorms(storms, meta, gridsatFrames, coreLoading) {
+        if (!this.state.loading) {
+            this.setState(prev => ({ storms, coreLoading, ...this.layersFor({ ...prev, storms }) }));
+            return;
+        }
+        // Open on the year the data runs through, plus the southern season
+        // that has already started. Run the initial filter only after that
+        // state is committed.
+        const openingSeason = Math.min(parseInt(meta.dataThrough, 10) || meta.maxSeason, meta.maxSeason);
+        this.setState(prev => ({
+            storms,
+            dataSource: storms,
+            data: storms,
+            openingSeason,
+            // Years typed during the download stay.
+            minYear: prev.minYear || (prev.yearsChosen ? meta.minSeason : openingSeason),
+            maxYear: prev.maxYear || meta.maxSeason,
+            seasonMin: meta.minSeason,
+            seasonMax: meta.maxSeason,
+            dataThrough: meta.dataThrough,
+            gridsatFrames,
+            loading: false,
+            coreLoading,
+        }), () => {
+            // Runs the first filter, and any name typed during the download.
+            this.onChange({ target: { name: "name", value: this.state.name } });
+        });
     }
 
     componentDidUpdate(prevProps, prevState) {
@@ -1003,6 +1052,25 @@ class Hurricane extends Component {
                             : `Loading global storm data…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
                     </div>
                 )}
+                {!this.state.loading && (this.state.coreLoading || this.state.coreError) && (
+                    <div role="status" style={{
+                        position: 'absolute',
+                        bottom: '8px',
+                        left: '50%',
+                        transform: 'translateX(-50%)',
+                        backgroundColor: 'var(--color-surface)',
+                        boxShadow: 'var(--shadow-panel)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: '4px 10px',
+                        fontSize: '12px',
+                        color: this.state.coreError ? 'var(--color-danger)' : 'var(--color-text-muted)',
+                        zIndex: 9999,
+                    }}>
+                        {this.state.coreError
+                            ? `Seasons before ${this.state.openingSeason} could not load. Showing ${this.state.openingSeason} on.`
+                            : `Loading seasons before ${this.state.openingSeason}…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
+                    </div>
+                )}
                 {this.state.stormInfo && (
                     isMobile ? (
                         <div
@@ -1042,6 +1110,7 @@ class Hurricane extends Component {
                         basinOptions={BASINS}
                         name={this.state.name}
                         matchCount={this.matchCount()}
+                        olderPending={this.olderPending()}
                         systemStatus={this.state.systemStatus}
                         systemStatusOptions={SYSTEM_STATUSES}
                         minYear={this.state.minYear}
@@ -1117,6 +1186,7 @@ class Hurricane extends Component {
                             basinOptions={BASINS}
                             name={this.state.name}
                         matchCount={this.matchCount()}
+                        olderPending={this.olderPending()}
                             systemStatus={this.state.systemStatus}
                             systemStatusOptions={SYSTEM_STATUSES}
                             minYear={this.state.minYear}

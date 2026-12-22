@@ -1,7 +1,7 @@
 import * as React from 'react';
 
 function FilterPanel(props) {
-    const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, systemStatus, systemStatusOptions,
+    const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, olderPending, systemStatus, systemStatusOptions,
         minYear, maxYear, seasonMin, seasonMax, minMonth, maxMonth, minWind, maxWind,
         filterByPressure, minPressure, maxPressure, landfall, showSpurs, showMaxWindPoly, showWindPoly,
         stormOpen, only6Hour, onChange, toggleFilterPanel, embedded} = props;
@@ -61,7 +61,7 @@ function FilterPanel(props) {
                                     onChange={evt => onChange(evt)}
                                 />
                                 <div role="status">
-                                    {matchCount == null ? "" : matchCount === 0 ? "No storms match"
+                                    {olderPending && name ? "Searching older seasons…" : matchCount == null ? "" : matchCount === 0 ? "No storms match"
                                         : `${matchCount.toLocaleString("en-US")} ${matchCount === 1 ? "storm" : "storms"}`}
                                 </div>
                             </div>

@@ -216,6 +216,7 @@ describe("filter checkbox binding", () => {
 describe("hurricane resize, hover, and track pick", () => {
     beforeEach(() => {
         server.use(
+            http.get("*/hurricane/latest.json.gz", () => new HttpResponse(null, { status: 404 })),
             http.get("*/hurricane/core.json.gz", () => HttpResponse.json(core(storms))),
             http.get("*/hurricane/meta.json", () => HttpResponse.json({
                 minSeason: 1900,
@@ -314,6 +315,7 @@ describe("hurricane resize, hover, and track pick", () => {
             hours: 12,
         };
         server.use(
+            http.get("*/hurricane/latest.json.gz", () => new HttpResponse(null, { status: 404 })),
             http.get("*/hurricane/core.json.gz", () => HttpResponse.json(core({
                 [SID]: { ...storms[SID], track_points: [firstPoint, secondPoint, thirdPoint] },
             }))),
@@ -371,6 +373,7 @@ describe("hurricane first load", () => {
         let release;
         const held = new Promise(resolve => { release = resolve; });
         server.use(
+            http.get("*/hurricane/latest.json.gz", () => new HttpResponse(null, { status: 404 })),
             http.get("*/hurricane/core.json.gz", async () => { await held; return HttpResponse.json(core(storms)); }),
             http.get("*/hurricane/meta.json", () => HttpResponse.json({ minSeason: 1900, maxSeason: 2027, dataThrough: "2026-11-17" })),
             http.get("*/hurricane/gridsat/frames.json", () => HttpResponse.json({ frames: [] })),
@@ -394,6 +397,7 @@ describe("hurricane first load", () => {
 describe("hurricane keyboard shortcuts", () => {
     beforeEach(() => {
         server.use(
+            http.get("*/hurricane/latest.json.gz", () => new HttpResponse(null, { status: 404 })),
             http.get("*/hurricane/core.json.gz", () => HttpResponse.json(core(storms))),
             http.get("*/hurricane/meta.json", () => HttpResponse.json({
                 minSeason: 1900,

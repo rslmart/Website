@@ -6,7 +6,7 @@ basemap.
 
 - Page component: [`Hurricane.jsx`](Hurricane.jsx)
 - Storm detail + IR imagery: [`storm-info.jsx`](storm-info.jsx)
-- Storm data: [`../../public/hurricane/core.json.gz`](../../public/hurricane/core.json.gz) (every storm and track point, about 5 MB) and [`../../public/hurricane/polygons/`](../../public/hurricane/polygons/) (one wind-polygon file per storm with radii)
+- Storm data: [`../../public/hurricane/core.json.gz`](../../public/hurricane/core.json.gz) (every storm and track point, about 5 MB), [`../../public/hurricane/latest.json.gz`](../../public/hurricane/latest.json.gz) (the opening seasons, about 54 KB, loaded first) and [`../../public/hurricane/polygons/`](../../public/hurricane/polygons/) (one wind-polygon file per storm with radii)
 - Loading and expanding them: [`stormData.js`](stormData.js)
 - Dataset metadata: [`../../public/hurricane/meta.json`](../../public/hurricane/meta.json) (`source`, `version`, `generatedAt`, `dataThrough`, `minSeason`, `maxSeason`, `latestTrackPoint`)
 
@@ -39,6 +39,7 @@ gzipped JSON the site serves:
 cd src/Hurricane/data
 uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py
 # → ../../../public/hurricane/core.json.gz
+# → ../../../public/hurricane/latest.json.gz  (the seasons the page opens on)
 # → ../../../public/hurricane/polygons/<sid>.json.gz
 # → ../../../public/hurricane/meta.json  (season range and data-through date)
 ```
@@ -58,7 +59,13 @@ What the converter does:
    arrays and no polygons. Each storm with wind radii also gets
    `polygons/<sid>.json.gz`. Both are gzipped at level 9 with mtime 0 and no
    file name, so two runs on the same input give byte-identical files.
-6. Writes `meta.json` beside it. `dataThrough` is the date of the latest
+6. Writes `latest.json.gz`: the core entries whose `season` is the year of
+   `dataThrough` or later, unchanged, in the same format and with the same
+   writer (109 storms and 6,650 points, 54 KB, for data through 2026-11-17).
+   To rebuild only this file from the published `core.json.gz` and
+   `meta.json`, without the NetCDF, run
+   `uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py --latest-only`.
+7. Writes `meta.json` beside it. `dataThrough` is the date of the latest
    track point. `minSeason` and `maxSeason` are the seasons in the file.
    The page uses those as the limits of the year inputs,
    and the Sources panel shows `dataThrough`.
@@ -242,10 +249,22 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
 
 ## How the frontend uses it
 
-- On mount, `Hurricane.jsx` fetches `core.json.gz` and `meta.json`. It
-  decompresses the core in-browser (production serves it as
+- On mount, `Hurricane.jsx` fetches `latest.json.gz`, `core.json.gz` and
+  `meta.json` together. The latest file draws the opening map, and storm
+  clicks and the storm panel work, while the core is still arriving; a small
+  status at the bottom of the map shows the core's load percentage. A name
+  search or a year range reaching before the opening season says "Searching
+  older seasons…" instead of "No storms match" until the core arrives. The
+  core is then merged by storm key, the latest file winning for its storms
+  (so a future updater can rewrite only `latest.json.gz` and the polygon
+  files, including storms or seasons the core lacks). The merge keeps the
+  name, years, filters, open storm, selected point and map position. If
+  `latest.json.gz` fails, the page waits for the core as before. If the
+  core fails, the opening seasons stay usable with a message saying the
+  older seasons did not load.
+- Both files are decompressed in-browser (production serves them as
   `application/json` without `Content-Encoding`; `vite preview` adds
-  `Content-Encoding: gzip`, so the gzip bytes are checked) and keeps it out
+  `Content-Encoding: gzip`, so the gzip bytes are checked) and stay out
   of the JS bundle.
   The year inputs run from `minSeason` to `maxSeason`. The map opens on the
   year of `dataThrough` and later; a name search widens to every season unless
@@ -294,7 +313,7 @@ This refresh is manual. There is no script and no schedule.
    uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py
    ```
 
-   That rewrites `public/hurricane/core.json.gz`, `public/hurricane/polygons/`
+   That rewrites `public/hurricane/core.json.gz`, `public/hurricane/latest.json.gz`, `public/hurricane/polygons/`
    (stale files are removed) and `public/hurricane/meta.json`.
 
 3. Run the checks from `my-app/`:
@@ -303,7 +322,7 @@ This refresh is manual. There is no script and no schedule.
    bash test-pipelines.sh
    ```
 
-4. Hand `public/hurricane/` (`core.json.gz`, `polygons/` and `meta.json`) to the Conductor. Publishing it is a separate, user-approved deploy. This procedure does not deploy.
+4. Hand `public/hurricane/` (`core.json.gz`, `latest.json.gz`, `polygons/` and `meta.json`) to the Conductor. Publishing it is a separate, user-approved deploy. This procedure does not deploy.
 
 HURSAT imagery is a different batch job (`data/buildHursatImages.py`, above). It is not part of this track refresh.
 

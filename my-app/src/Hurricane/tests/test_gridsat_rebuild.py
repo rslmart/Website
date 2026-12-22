@@ -32,7 +32,7 @@ def gridsat():
 def _write_storms(path: Path, payload):
     """Write {sid: {..., track_points}} in the core.json.gz layout."""
     storms = [
-        {**storm, "points": {
+        {**{k: v for k, v in storm.items() if k != "track_points"}, "points": {
             name: [point[name] for point in storm["track_points"]]
             for name in ("date_time", "latitude", "longitude")
         }}

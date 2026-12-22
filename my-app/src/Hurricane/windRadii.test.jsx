@@ -79,6 +79,7 @@ let polygonRequests;
 beforeEach(() => {
     polygonRequests = [];
     server.use(
+        http.get("*/hurricane/latest.json.gz", () => new HttpResponse(null, { status: 404 })),
         http.get("*/hurricane/core.json.gz", () => HttpResponse.json(CORE)),
         http.get("*/hurricane/meta.json", () => HttpResponse.json({ minSeason: 2000, maxSeason: 2000, dataThrough: "2000-09-01" })),
         http.get("*/hurricane/gridsat/frames.json", () => HttpResponse.json({ frames: [] })),
