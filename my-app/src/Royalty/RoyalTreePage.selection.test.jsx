@@ -78,12 +78,12 @@ function expectSelection(selected) {
     }
 }
 
-function mockFetches(overrides = {}) {
+function mockFetches(overrides = {}, portraits = async () => okJson([])) {
     vi.spyOn(global, "fetch").mockImplementation(async (url) => {
         const name = String(url).split("/").at(-1);
         if (name === "index.json") return okJson({ monarchies: MONARCHIES });
         if (name === "houses.json") return { ok: false, status: 404 };
-        if (name === "portraits.gz") return okJson([]);
+        if (name === "portraits.gz") return portraits();
         const monarchy = name.replace(/\.json\.gz$/, "");
         if (overrides[monarchy]) return overrides[monarchy].promise;
         if (PEOPLE[monarchy]) return okJson(payload(monarchy));
@@ -129,6 +129,25 @@ describe("RoyalTreePage deferred selection", () => {
         await waitFor(() => expect(title()).toBe("England, France, Spain"));
         expectSelection(["England", "France", "Spain"]);
         await expectGraph(["a", "b", "c"]);
+    });
+
+    it("offers no choices until the portrait list settles, and drops an old list when it fails", async () => {
+        const image = () => cytoscape.instances.flatMap((instance) => instance.add.mock.calls).flatMap(([elements]) => elements)
+            .filter((element) => element.data?.id === "a").at(-1)?.data.image;
+        const list = deferred();
+        mockFetches({}, () => list.promise);
+        const first = render(<MemoryRouter><RoyalTreePage /></MemoryRouter>);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+        expect(screen.queryByRole("checkbox", { name: "France" })).not.toBeInTheDocument();
+        await act(async () => list.resolve(okJson(["a"])));
+        await expectGraph(["a"]);
+        expect(image()).toContain("/monarchy-small/a.webp");
+        first.unmount();
+
+        cytoscape.instances.length = 0;
+        mockFetches({}, async () => ({ ok: false, status: 404 }));
+        await renderLoadedA();
+        expect(image()).toBeUndefined();
     });
 
     it("keeps A committed while B loads, then commits B's title, selection and graph", async () => {

@@ -2,7 +2,7 @@ import { test as base, expect } from "@playwright/test";
 
 /* Offline guard for every e2e test: requests to anything but the local
    preview server are aborted (fonts, map tiles, analytics...). Portrait
-   images under /monarchy/ and /hurricane-ir/ are stubbed with a 1×1 PNG
+   images under /monarchy-small/ and /hurricane-ir/ are stubbed with a 1×1 PNG
    instead, so a missing portrait is not a console error. Tests can read
    what was blocked from the `blockedRequests` fixture (stubbed URLs are
    on `blockedRequests.stubbed`). Console errors and uncaught exceptions
@@ -29,7 +29,7 @@ function isLocal(url) {
 function isStubbedImage(url) {
     try {
         const { pathname } = new URL(url);
-        return pathname.includes("/monarchy/") || pathname.includes("/hurricane-ir/");
+        return pathname.includes("/monarchy-small/") || pathname.includes("/hurricane-ir/");
     } catch {
         return false;
     }

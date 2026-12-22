@@ -1279,9 +1279,12 @@ class RoyalTree extends Component {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.onGraphKeyDown);
     this.installMeasureHook();
-    // Portraits are optional: without the list every node keeps its colour.
-    const portraits = loadGzipJson(royaltyUrl('portraits.gz'))
-        .then(setPortraitIds, (e) => console.warn('No portrait list:', e.message));
+    // Portraits are optional: if the list fails or takes over 5 s, every node
+    // keeps its colour.
+    const portraits = Promise.race([
+      loadGzipJson(royaltyUrl('portraits.gz')).catch(() => []),
+      new Promise((resolve) => setTimeout(resolve, 5000, [])),
+    ]);
     try {
       const royaltyIndex = readRoyaltyIndex(await loadGzipJson(royaltyUrl('index.json')));
       const monarchyOptions = royaltyIndex.monarchies;
@@ -1296,8 +1299,10 @@ class RoyalTree extends Component {
       const initial = monarchyOptions.includes(DEFAULT_MONARCHY)
           ? DEFAULT_MONARCHY
           : monarchyOptions[0];
+      const portraitIds = await portraits;
+      if (this.unmounted) return;
+      setPortraitIds(portraitIds);
       this.setState({ monarchyOptions, houseOptions, dataAsOf: dataAsOfText(royaltyIndex) });
-      await portraits;
       await this.loadMonarchies([initial]);
     } catch (error) {
       console.error('Failed to load monarchy index:', error);

@@ -21,7 +21,7 @@ Python **3.11 or newer** is required (the code uses `match`). The version is
 pinned in [`.python-version`](.python-version) (3.11) and
 [`pyproject.toml`](pyproject.toml) (`requires-python >= 3.11`). Dependencies
 are locked in [`uv.lock`](uv.lock): requests and beautifulsoup4 for the
-pipeline, plus pillow for the portrait script (boto3 is no longer used by it). pytest is a dev
+pipeline, plus pillow for the portrait script. pytest is a dev
 dependency (`uv sync` installs it; `requirements.txt` leaves it out).
 
 With [uv](https://docs.astral.sh/uv/) (recommended):
