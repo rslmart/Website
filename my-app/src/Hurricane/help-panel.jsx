@@ -16,7 +16,7 @@ function swatch(color) {
     };
 }
 
-function HelpPanel({ open, onOpen, onClose, fabPosition = { top: 20, left: 70 } }) {
+function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, left: 70 } }) {
     return (
         <HelpModal
             open={open}
@@ -26,6 +26,19 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { top: 20, left: 70 } 
             fabPosition={fabPosition}
             fabTitle="How to use this map"
         >
+            {isMobile ? (
+                <>
+                    <p style={{ marginTop: 8, color: "var(--color-text-muted)" }}>
+                        Every tropical cyclone on record since 1842. The map opens on the latest season.
+                    </p>
+                    <ul style={list}>
+                        <li style={li}>Drag to move the map and pinch to zoom.</li>
+                        <li style={li}><strong>Tap a point</strong> on a track to open that storm, then use the slider to step through it with satellite images.</li>
+                        <li style={li}><strong>Controls</strong> (bottom-right) finds a storm by name, changes the years, and switches to scatter, heatmap or grid views.</li>
+                    </ul>
+                </>
+            ) : (
+                <>
             <p style={{ marginTop: 8, color: "var(--color-text-muted)" }}>
                 Explore every tropical cyclone in the IBTrACS record with track data and
                 infrared satellite imagery. Pan with W, A, S, and D. Scroll or pinch to zoom.
@@ -48,8 +61,8 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { top: 20, left: 70 } 
             <h3 style={sectionTitle}>Filters</h3>
             <ul style={list}>
                 <li style={li}><strong>Basin</strong> — limit to one of the seven ocean basins, or All.</li>
-                <li style={li}><strong>Name</strong> (Storm mode) — type to filter by storm name, e.g. <em>KATRINA</em>.</li>
-                <li style={li}><strong>Min / Max Year</strong> and <strong>Min / Max Month</strong> — restrict the time window. The year bounds come from the loaded storm file. Month bounds are an inclusive window (min ≤ max, no wrap); in Storm mode a storm is kept only when every fix's month is in range.</li>
+                <li style={li}><strong>Name</strong> (Storm mode) — type to filter by storm name, e.g. <em>KATRINA</em>. A search looks through every season unless you have set the years.</li>
+                <li style={li}><strong>Min / Max Year</strong> and <strong>Min / Max Month</strong> — restrict the time window. The map opens on the latest season; <strong>Show all years</strong> opens the whole record. Month bounds are an inclusive window (min ≤ max, no wrap); in Storm mode a storm is kept only when every fix's month is in range.</li>
                 <li style={li}><strong>Min / Max Wind</strong> — knots. Storm mode keeps storms whose peak wind is in range. The other modes keep individual points in range. A point with no reported wind is left out.</li>
                 <li style={li}><strong>Filter by Pressure</strong> — enable, then set a min / max central pressure (mb). Storm mode uses the storm minimum. In the other modes, points without pressure are dropped.</li>
                 <li style={li}><strong>System Status</strong> — Storm mode keeps storms that reached that status. The other modes keep points with that status.</li>
@@ -72,6 +85,8 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { top: 20, left: 70 } 
                 <li style={li}><strong>Settings</strong> changes point size, line width, grid cell size, and heatmap radius for the current mode. On a wide screen it is the <em>Settings +</em> button at the bottom-right, beside Data &amp; imagery sources. On a phone it is the Rendering section of the Controls drawer.</li>
                 <li style={li}><strong>Data &amp; imagery sources</strong> — attribution and links. It sits beside Settings on a wide screen, and in the Controls drawer on a phone.</li>
             </ul>
+                </>
+            )}
 
             <h3 style={sectionTitle}>Color scale (by wind speed)</h3>
             <p style={{ margin: "0 0 6px" }}>The same scale is drawn on the map. Lightness rises from tropical depression to Category 5.</p>

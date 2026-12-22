@@ -65,6 +65,11 @@ describe('zoom tiers', () => {
       ],
     })).toBe('1483–1485');
 
+    // An heir's title names the Kingdom, but it is not a reign.
+    expect(reignYears({ 'position held': [
+      { label: 'Heir Apparent of the United Kingdom', 'start time': '1952-01-01', 'end time': '2022-09-08' },
+      { label: 'monarch of the United Kingdom', 'start time': '2022-09-08' },
+    ] })).toBe('2022–');
     expect(monarchShortLabel({ label: 'Someone\nwith a date line' })).toBe('♔ Someone');
   });
 

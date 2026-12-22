@@ -198,7 +198,8 @@ LineLayer shaft plus an IconLayer head at the tip; length scales with speed
 and zoom (`kmPerKnot`), colour with speed (0–6+ kn ramp). Stations flowing
 under 0.05 kn are hidden (slack). The UTC control: a `datetime-local` input
 (read/written as UTC), ±1 h steppers, a "Now" button, and play/pause at 15
-min/s, 1 h/s or 3 h/s. The tide-phase readout (M2 argument) is display only.
+min/s, 1 h/s or 3 h/s. On phones the exaggeration
+slider and credits fold under "More".
 CO-OPS and complete FES2022 attribution render in the control panel, together
 with the surface visibility checkbox, exaggeration slider and separate meter
 and knot legends.

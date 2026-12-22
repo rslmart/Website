@@ -613,7 +613,7 @@ class RoyalTree extends Component {
     } finally {
       if (!stale()) {
         mark('fit');
-        if (complete && elements.length) this.fitView();
+        if (complete && elements.length) this.fitView({ opening: true });
         this.revealCanvas();
         mark(null);
         this.applying = false;
@@ -628,7 +628,7 @@ class RoyalTree extends Component {
         if (this.relayoutMode) {
           this.relayoutMode = false;
           this.applyStoredLayoutMode();
-          if (complete && elements.length) this.fitView();
+          if (complete && elements.length) this.fitView({ opening: true });
         }
       }
     }
@@ -780,7 +780,9 @@ class RoyalTree extends Component {
 
   // Fit, then clamp with defaultZoomLevel. That clamp is the default zoom
   // criteria 5–7 measure at (DEFAULT_MIN_ZOOM in zoomTier.js).
-  fitView = () => {
+  // A tree too big to fit opens on the latest ruler of the monarchy chosen
+  // last, because the middle of the whole tree is often empty.
+  fitView = ({ opening = false } = {}) => {
     const cy = this.cy;
     if (!cy) return;
     cy.resize();
@@ -791,6 +793,15 @@ class RoyalTree extends Component {
         level,
         renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 },
       });
+      if (opening) {
+        const rulers = this.state.monarchOrder.at(-1)?.monarchs ?? [];
+        const latest = rulers.findLast(({ id }) => cy.getElementById(id).nonempty());
+        if (latest) {
+          cy.center(cy.getElementById(latest.id));
+          // Below the middle, because the ancestors are above.
+          cy.panBy({ x: 0, y: cy.height() * 0.18 });
+        }
+      }
     }
     this.applyZoomTier();
     if (this.state.showNodeToolTip && this.state.tooltipData?.id) {

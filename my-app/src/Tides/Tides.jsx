@@ -6,6 +6,7 @@ import { AttributionControl, Map } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
+import { useViewport } from "../hooks/useViewport";
 import { prepareFrame, predictStation } from "./harmonics.mjs";
 import { colorForElevation, elevationStates } from "./elevation.mjs";
 import TideSurfaceLayer from "./TideSurfaceLayer";
@@ -146,6 +147,7 @@ export default function Tides() {
     const [result, setResult] = useState(null); // {stations, meta} | {error}
     const [viewState, setViewState] = useState(INITIAL_VIEW);
     const [hovered, setHovered] = useState(null);
+    const { isMobile } = useViewport();
     const rafRef = useRef(null);
     const lastTickRef = useRef(null);
 
@@ -288,8 +290,7 @@ export default function Tides() {
                 {result?.error && <p>Could not load current-station data.</p>}
                 <>
                         <p className="tides-phase">
-                            {formatUtc(timeMs)} · M2 argument {frame.m2Argument.toFixed(0)}°
-                            <span className="tides-note"> (display only)</span>
+                            {formatUtc(timeMs)}
                         </p>
                         <div className="tides-time">
                             <button type="button" onClick={() => setTimeMs(Date.now())}>Now</button>
@@ -341,17 +342,6 @@ export default function Tides() {
                             />
                             Global tide-height surface
                         </label>
-                        <label className="tides-input">
-                            Vertical exaggeration: {verticalExaggeration}×
-                            <input
-                                type="range"
-                                min="0"
-                                max="10000"
-                                step="250"
-                                value={verticalExaggeration}
-                                onChange={(e) => setVerticalExaggeration(Number(e.target.value))}
-                            />
-                        </label>
                         <div className="tides-legend" aria-label="Tide height legend in meters">
                             <span>−2 m</span>
                             <span
@@ -371,13 +361,28 @@ export default function Tides() {
                             />
                             <span>6+ kn</span>
                         </div>
+                        <div className="tides-legend-title">Current speed (knots)</div>
                         <p className="tides-hover" role="status">
                             {hoveredArrow
                                 ? `${hoveredArrow.name}: ${hoveredArrow.speedKn.toFixed(2)} kn toward ${hoveredArrow.direction.toFixed(0)}°`
-                                : "Hover a station for its predicted current."}
+                                : `${isMobile ? "Tap" : "Hover over"} a station for its predicted current.`}
                         </p>
+                        {/* Folded on phones, so the panel leaves room for the map. */}
+                        <details className="tides-more" open={!isMobile}>
+                        <summary>More</summary>
+                        <label className="tides-input">
+                            Vertical exaggeration: {verticalExaggeration}×
+                            <input
+                                type="range"
+                                min="0"
+                                max="10000"
+                                step="250"
+                                value={verticalExaggeration}
+                                onChange={(e) => setVerticalExaggeration(Number(e.target.value))}
+                            />
+                        </label>
                         <p className="tides-count">
-                            {arrows.length ? `${stations.length} CO-OPS current stations` : "Loading stations…"}
+                            {stations.length ? `${stations.length} CO-OPS current stations` : "Loading stations…"}
                         </p>
                         <p className="tides-attribution">
                             The FES2022 Tide product was funded by CNES, produced by LEGOS, NOVELTIS and CLS and made freely available by AVISO.{" "}
@@ -398,6 +403,7 @@ export default function Tides() {
                             . Arrows are computed in your browser from the published constituents
                             {result?.meta ? ` (data fetched ${result.meta.fetched.slice(0, 10)})` : ""}.
                         </p>
+                        </details>
                 </>
             </aside>
         </main>

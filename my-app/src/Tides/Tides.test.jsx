@@ -143,7 +143,7 @@ describe("Tides page", () => {
                 expect(screen.getByRole("status").textContent).toBe(expected);
             }
             expect(removed).toBe(true);
-            expect(screen.getByRole("status").textContent).toBe("Hover a station for its predicted current.");
+            expect(screen.getByRole("status").textContent).toBe("Hover over a station for its predicted current.");
         } finally {
             vi.useRealTimers();
         }

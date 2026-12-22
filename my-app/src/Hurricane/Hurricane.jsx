@@ -197,12 +197,23 @@ function exactFixForStamp(storm, stamp) {
     return null;
 }
 
-const loadStorms = async () => {
+// 21 MB, so report the share received. A length only counts these bytes when
+// the server did not compress the response again.
+const loadStorms = async (onProgress) => {
     const response = await fetch(STORMS_URL);
     if (!response.ok) {
         throw new Error(`Failed to load storm data (${response.status})`);
     }
-    const buffer = await response.arrayBuffer();
+    const total = response.headers.get("content-encoding") ? 0 : Number(response.headers.get("content-length"));
+    let received = 0;
+    const counted = total && response.body ? new Response(response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+            received += chunk.byteLength;
+            onProgress(Math.min(100, Math.floor(100 * received / total)));
+            controller.enqueue(chunk);
+        },
+    }))) : response;
+    const buffer = await counted.arrayBuffer();
     const bytes = new Uint8Array(buffer);
     // Decompress ourselves unless the server already did (Content-Encoding).
     // Gzip magic bytes are 0x1f 0x8b.
@@ -540,6 +551,7 @@ class Hurricane extends Component {
         data: {},
         loading: true,
         loadError: null,
+        loadPercent: null,
         name: "",
         // Filled from meta.json once it loads. Empty until then so the
         // season range is not a literal year in this file.
@@ -547,6 +559,8 @@ class Hurricane extends Component {
         maxYear: "",
         seasonMin: "",
         seasonMax: "",
+        openingSeason: "",
+        yearsChosen: false,
         dataThrough: "",
         minMonth: 1,
         maxMonth: 12,
@@ -623,11 +637,17 @@ class Hurricane extends Component {
                 collapsed,
                 height: h,
             })
-            : 80;
+            : {
+                top: 80,
+                bottom: 80,
+                // The storm panel and the filter panel cover the sides.
+                left: w >= 900 ? 380 : 80,
+                right: w >= 1200 && this.state.filterPanelOpen ? 380 : 80,
+            };
         if (padding && typeof padding === "object" && (padding.top + padding.bottom >= h - 40)) {
             padding = 16;
         }
-        const fitted = viewport.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding });
+        const fitted = viewport.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding, maxZoom: 8 });
         return {
             longitude: fitted.longitude,
             latitude: fitted.latitude,
@@ -682,13 +702,24 @@ class Hurricane extends Component {
                     : -1;
                 partial.selectedPoint = index >= 0 ? index : 0;
             }
+            const layers = this.layersFor({ ...prev, ...partial });
+            // One storm left by the name search: bring it into view.
+            if (name === "name" && partial.name && prev.plotType === PLOT_TYPES.STORM) {
+                const found = Object.values(layers.data);
+                if (found.length === 1) partial.viewState = this.viewStateForStorm(found[0], true);
+            }
             // Hover is written by the layer and otherwise stays put.
             if (name === "exitStorm" || name === "plotType") {
                 partial.hoverInfo = {};
             }
-            return { ...partial, ...this.layersFor({ ...prev, ...partial }) };
+            return { ...partial, ...layers };
         });
     };
+
+    matchCount() {
+        const { name, plotType, stormInfo, loading, data } = this.state;
+        return name && plotType === PLOT_TYPES.STORM && !stormInfo && !loading ? Object.keys(data).length : null;
+    }
 
     onSettingsChange = (evt, settings) => {
         this.setState(prev => {
@@ -795,15 +826,18 @@ class Hurricane extends Component {
         this.updateDimensions();
         try {
             const [storms, meta, gridsatFrames] = await Promise.all([
-                loadStorms(), loadMeta(), loadGridsatFrames()
+                loadStorms(this.noteProgress), loadMeta(), loadGridsatFrames()
             ]);
-            // Default and maximum season come from the storm file. Run the
-            // initial filter only after that state is committed.
+            // Open on the year the data runs through, plus the southern season
+            // that has already started. Run the initial filter only after that
+            // state is committed.
+            const openingSeason = Math.min(parseInt(meta.dataThrough, 10) || meta.maxSeason, meta.maxSeason);
             this.setState({
                 storms,
                 dataSource: storms,
                 data: storms,
-                minYear: meta.minSeason,
+                openingSeason,
+                minYear: openingSeason,
                 maxYear: meta.maxSeason,
                 seasonMin: meta.minSeason,
                 seasonMax: meta.maxSeason,
@@ -818,6 +852,11 @@ class Hurricane extends Component {
             this.setState({ loading: false, loadError: error.message });
         }
     }
+
+    noteProgress = (loadPercent) => {
+        if (this._unmounted) return;
+        this.setState(prev => (prev.loadPercent === loadPercent ? null : { loadPercent }));
+    };
 
     noteGridsatMiss = (url) => {
         if (this._unmounted || this.gridsatMissed[url]) return;
@@ -947,7 +986,7 @@ class Hurricane extends Component {
                     }}>
                         {this.state.loadError
                             ? `Could not load storm data: ${this.state.loadError}`
-                            : 'Loading global storm data…'}
+                            : `Loading global storm data…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
                     </div>
                 )}
                 {this.state.stormInfo && (
@@ -988,6 +1027,7 @@ class Hurricane extends Component {
                         basin={this.state.basin}
                         basinOptions={BASINS}
                         name={this.state.name}
+                        matchCount={this.matchCount()}
                         systemStatus={this.state.systemStatus}
                         systemStatusOptions={SYSTEM_STATUSES}
                         minYear={this.state.minYear}
@@ -1061,6 +1101,7 @@ class Hurricane extends Component {
                             basin={this.state.basin}
                             basinOptions={BASINS}
                             name={this.state.name}
+                        matchCount={this.matchCount()}
                             systemStatus={this.state.systemStatus}
                             systemStatusOptions={SYSTEM_STATUSES}
                             minYear={this.state.minYear}
@@ -1098,6 +1139,7 @@ class Hurricane extends Component {
                 )}
                 <CategoryLegend isMobile={!!isMobile} plotType={this.state.plotType} />
                 <HelpPanel
+                    isMobile={!!isMobile}
                     open={this.state.helpOpen}
                     onOpen={() => this.setState({ helpOpen: true })}
                     onClose={this.closeHelp}

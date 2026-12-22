@@ -3,8 +3,8 @@
 
 // Pseudo-season keys for the computed baselines.
 export const AVERAGE_SEASON = 'Average';
-export const LA_NINA_AVG = 'La Nina avg';
-export const EL_NINO_AVG = 'El Nino avg';
+export const LA_NINA_AVG = 'La Niña avg';
+export const EL_NINO_AVG = 'El Niño avg';
 
 // September and June stay on the chart so early and late readings are not
 // dropped. Many passes recorded only a few of those days.

@@ -203,12 +203,12 @@ export default function Population() {
                 </header>
                 <div className="population-settings">
                     <label className="population-range">
-                        <span>Requested equal-area grid width</span>
+                        <span>Grid size</span>
                         <output>{requestedSize} km</output>
                         <input
                             type="range" min="0" max={GRID_SIZES.length - 1} step="1"
-                            value={sizeIndex} aria-label="Equal-area grid width"
-                            aria-valuetext={`${requestedSize} km requested`} onChange={event => {
+                            value={sizeIndex} aria-label="Grid size"
+                            aria-valuetext={`${requestedSize} km`} onChange={event => {
                                 setSizeIndex(Number(event.target.value));
                                 setSelected(null);
                             }}
@@ -218,17 +218,17 @@ export default function Population() {
                         <input
                             type="checkbox"
                             checked={anyZoom}
-                            aria-label="Requested grid at any zoom"
+                            aria-label="Show this size sooner as you zoom in"
                             onChange={event => {
                                 setAnyZoom(event.target.checked);
                                 setSelected(null);
                             }}
                         />
-                        <span>Requested grid at any zoom</span>
+                        <span>Show this size sooner as you zoom in</span>
                     </label>
                     {current?.size && requestedSize !== current.size && (
                         <p className="population-resolution" role="status">
-                            Requested {requestedSize} km · displaying {current.size} km at this zoom.
+                            Showing {current.size} km squares. Zoom in for smaller squares.
                         </p>
                     )}
                     <fieldset className="population-views">

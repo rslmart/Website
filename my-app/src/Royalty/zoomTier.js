@@ -67,7 +67,8 @@ function formatReignYear(year) {
 // Years only, so a day-precision reign stays "1066–1087".
 // An object with precision is passed through whole, so a century does not
 // become the year on its timestamp.
-const CROWN_OFFICE = /monarch|king|queen|emperor|empress|kaiser|tsar|sultan|shah|pharaoh/i;
+// "king(?!dom)" leaves out the Heir Apparent of the United Kingdom.
+const CROWN_OFFICE = /monarch|king(?!dom)|queen|emperor|empress|kaiser|tsar|sultan|shah|pharaoh/i;
 
 export function reignYears(person) {
   const positions = Array.isArray(person?.['position held']) ? person['position held'] : [];

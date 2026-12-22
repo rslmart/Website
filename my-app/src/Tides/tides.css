@@ -54,11 +54,6 @@
     font-weight: 600;
 }
 
-.tides-note {
-    font-weight: 400;
-    opacity: 0.75;
-}
-
 .tides-time {
     display: flex;
     gap: 0.4rem;
@@ -163,6 +158,19 @@
 .tides-attribution {
     font-size: 0.75rem;
     opacity: 0.85;
+}
+
+.tides-more summary {
+    display: none;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+@media (max-width: 768px), (max-width: 900px) and (max-height: 480px) {
+    .tides-more summary {
+        display: list-item;
+        padding: 0.4rem 0;
+    }
 }
 
 @media (max-width: 768px) {

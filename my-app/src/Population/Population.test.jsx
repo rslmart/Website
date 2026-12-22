@@ -29,7 +29,7 @@ it("loads the world overview, inspects cells, and fetches bounded detail on zoom
     render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
 
     await screen.findByText("Select a cell to inspect it.");
-    expect(screen.getByText("Requested 5 km · displaying 200 km at this zoom.")).toBeVisible();
+    expect(screen.getByText("Showing 200 km squares. Zoom in for smaller squares.")).toBeVisible();
     const readout = screen.getByRole("region", { name: /population.*map/ });
     const populated = layer().data[0].cell;
     expect(populated.density).toBe(125.25 / 200 ** 2);
@@ -70,9 +70,9 @@ it("loads the world overview, inspects cells, and fetches bounded detail on zoom
     expect(Number(document.querySelector(".population-readout").dataset.requestCount)).toBeLessThanOrEqual(8);
     expect(requested).toEqual(expect.arrayContaining([expect.stringMatching(/^5/)]));
 
-    const size = screen.getByRole("slider", { name: "Equal-area grid width" });
+    const size = screen.getByRole("slider", { name: "Grid size" });
     fireEvent.change(size, { target: { value: "1" } });
-    expect(size).toHaveAttribute("aria-valuetext", "2 km requested");
+    expect(size).toHaveAttribute("aria-valuetext", "2 km");
     await waitFor(() => expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "2"));
     expect(requested.some(name => name.startsWith("2km/"))).toBe(true);
 });
@@ -103,11 +103,11 @@ it("toggles requested grid at any zoom and restores minZoom gating", async () =>
         expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "5");
     });
 
-    const toggle = screen.getByRole("checkbox", { name: "Requested grid at any zoom" });
+    const toggle = screen.getByRole("checkbox", { name: "Show this size sooner as you zoom in" });
     expect(toggle).toBeChecked();
     await user.click(toggle);
     await waitFor(() => {
         expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "10");
     });
-    expect(screen.getByText("Requested 5 km · displaying 10 km at this zoom.")).toBeVisible();
+    expect(screen.getByText("Showing 10 km squares. Zoom in for smaller squares.")).toBeVisible();
 });

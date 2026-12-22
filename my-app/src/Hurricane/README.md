@@ -55,7 +55,7 @@ What the converter does:
 5. Writes a compact JSON object keyed by IBTrACS storm id, gzipped at level 9.
 6. Writes `meta.json` beside it. `dataThrough` is the date of the latest
    track point. `minSeason` and `maxSeason` are the seasons in the file.
-   The page uses those for the default year filter and the year-input maximum,
+   The page uses those as the limits of the year inputs,
    and the Sources panel shows `dataThrough`.
 
 ### Output schema (`storms.json.gz`)
@@ -224,8 +224,9 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
 
 - On mount, `Hurricane.jsx` fetches `storms.json.gz` and `meta.json`. It
   decompresses the storm file in-browser and keeps it out of the JS bundle.
-  The default year range and the year-input maximum come from `minSeason` and
-  `maxSeason`. The Sources panel shows `dataThrough`, the latest track-point date.
+  The year inputs run from `minSeason` to `maxSeason`. The map opens on the
+  year of `dataThrough` and later; a name search widens to every season unless
+  the years were chosen. The Sources panel shows `dataThrough`, the latest track-point date.
 - Five plot modes render via deck.gl: **Storm** (tracks + points + optional wind
   polygons), **Scatter**, **Heatmap**, **Grid** (point counts per cell), and
   **Max Wind Grid** (max wind per cell).

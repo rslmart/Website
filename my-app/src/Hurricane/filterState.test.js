@@ -86,9 +86,9 @@ function view(overrides = {}) {
 describe("hurricane control state", () => {
     it("copies each filter control into the next patch", () => {
         const state = view();
-        expect(patchFilterState(state, { target: { name: "name", value: "kat" } })).toEqual({ name: "kat" });
-        expect(patchFilterState(state, { target: { name: "minYear", value: "2000" } })).toEqual({ minYear: "2000" });
-        expect(patchFilterState(state, { target: { name: "maxYear", value: "2005" } })).toEqual({ maxYear: "2005" });
+        expect(patchFilterState(state, { target: { name: "name", value: "kat" } })).toMatchObject({ name: "kat" });
+        expect(patchFilterState(state, { target: { name: "minYear", value: "2000" } })).toEqual({ minYear: "2000", yearsChosen: true });
+        expect(patchFilterState(state, { target: { name: "maxYear", value: "2005" } })).toEqual({ maxYear: "2005", yearsChosen: true });
         expect(patchFilterState(state, { target: { name: "minMonth", value: "6" } })).toEqual({ minMonth: "6" });
         expect(patchFilterState(state, { target: { name: "maxMonth", value: "11" } })).toEqual({ maxMonth: "11" });
         expect(patchFilterState(state, { target: { name: "minWind", value: "64" } })).toEqual({ minWind: "64" });
@@ -306,5 +306,21 @@ describe("BOLAVEN cross-year month filter", () => {
     it("point mode: 1-12 shows all points", () => {
         const out = filteredStormData(base({ plotType: PLOT_TYPES.SCATTER_PLOT, minMonth: 1, maxMonth: 12 }));
         expect(out.data.length).toBe(45);
+    });
+});
+
+describe("name search and years", () => {
+    const state = { seasonMin: 1842, seasonMax: 2027, openingSeason: 2026, minYear: 2026, maxYear: 2027, yearsChosen: false, stormInfo: { id: "x" } };
+    const change = (from, name, value) => ({ ...from, ...patchFilterState(from, { target: { name, value } }) });
+
+    it("searches every season, closes the open storm, and returns to the opening season", () => {
+        const searched = change(state, "name", "KAT");
+        expect(searched).toMatchObject({ name: "KAT", minYear: 1842, stormInfo: null });
+        expect(change(searched, "name", "").minYear).toBe(2026);
+    });
+
+    it("keeps years the user chose", () => {
+        expect(change(change(state, "minYear", "2000"), "name", "KAT").minYear).toBe("2000");
+        expect(change(state, "allYears")).toMatchObject({ minYear: 1842, maxYear: 2027, yearsChosen: true });
     });
 });

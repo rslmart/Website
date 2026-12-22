@@ -1,6 +1,6 @@
 # Global population density
 
-`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and explicitly labels the requested and displayed sizes. A "Requested grid at any zoom" toggle (on by default) lets the requested width render below its usual minimum zoom whenever it fits within eight viewport requests; the eight-request cap still applies. One-kilometer cells are on-demand detail, never a world download.
+`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and says which size it is showing ("Showing 200 km squares. Zoom in for smaller squares."). A "Show this size sooner as you zoom in" toggle (on by default) lets the requested width render below its usual minimum zoom whenever it fits within eight viewport requests; the eight-request cap still applies. One-kilometer cells are on-demand detail, never a world download.
 
 ## Source and method
 
@@ -79,7 +79,7 @@ Build hardware was an Apple M4 Pro with 24 GiB RAM. Acquisition downloaded 360 t
 
 `verification.json` reports PASS for every binary chunk and nine independent direct-source checks. All seven widths conserve 1,583,987.2044166347 residents on the same complete Puget Sound 100 km square within 10⁻⁶ person. Checks include a valid zero, a partial coastal NoData cell, the R4_C18/C19 seam, Tokyo, Lisbon, Svalbard at 80°N, Fiji on both dateline sides, and NZ on both dateline sides. Overlap examples preserve ID, count and density, with union population counted once. NZ west has 149 unique cells and four shared cells; Fiji west has 24 shared cells, including `5km_-3400_-334` at 65.83928871154785 people and 2.633571548461914 people/km² from either side.
 
-Offline trial-window budgets are Tokyo 34,255 bytes/one request at 5 km, Lisbon 37,883/one at 5 km, and NZ 12,264/eight at 10 km when 5 km is too broad. The page labels that requested/displayed difference.
+Offline trial-window budgets are Tokyo 34,255 bytes/one request at 5 km, Lisbon 37,883/one at 5 km, and NZ 12,264/eight at 10 km when 5 km is too broad. The page says which size it is showing.
 
 Chromium 159.0.8154.6 measured three fresh production-preview contexts per size over the local dark background:
 

@@ -49,6 +49,9 @@ const ensoPhase = (anom) => {
     return 'Neutral';
 }
 
+// The phase keys match enso.json and the CSS; this is how they are shown.
+const spellPhase = (text) => text.replace('Nino', 'Niño').replace('Nina', 'Niña');
+
 const ensoStrength = (anom) => {
     const a = Math.abs(anom);
     if (a < 0.5) return '';
@@ -84,12 +87,12 @@ const formatFetchedAt = (value) => {
     return match ? formatWeek(match[1]) : '';
 };
 
-// Finished-winter label, e.g. "La Nina, moderate (ONI -1.47)".
+// Finished-winter label, e.g. "La Niña, moderate (ONI -1.47)".
 const describeAnomaly = (anom) => {
     const phase = ensoPhase(anom);
     if (!phase) return null;
     if (phase === 'Neutral') return `Neutral (ONI ${formatOni(anom)})`;
-    return `${phase}, ${ensoStrength(anom)} (ONI ${formatOni(anom)})`;
+    return `${spellPhase(phase)}, ${ensoStrength(anom)} (ONI ${formatOni(anom)})`;
 };
 
 // Current badge: the CPC alert plus the latest overlapping ONI season.
@@ -103,7 +106,7 @@ const describeCurrentStatus = (oni, enso) => {
     const phase = hasValue ? ensoPhase(value) : (enso && enso.phase);
     const head = alertName || phase;
     if (!head) return null;
-    if (!hasValue) return head;
+    if (!hasValue) return spellPhase(head);
     const seasonLabel = latest.season && latest.year != null
         ? `${latest.season} ${latest.year}`
         : '';
@@ -111,7 +114,7 @@ const describeCurrentStatus = (oni, enso) => {
     const bits = [`ONI ${formatOni(value)}`];
     if (seasonLabel) bits.push(seasonLabel);
     if (asOf) bits.push(`as of ${asOf}`);
-    return `${head} (${bits.join(', ')})`;
+    return `${spellPhase(head)} (${bits.join(', ')})`;
 };
 
 const statusPhase = (oni, enso) => {
@@ -441,9 +444,9 @@ class Snow extends Component {
                     height={32}
                 />
                 <YAxis
-                    width={52}
+                    width={56}
                     tick={{ fontSize: 12 }}
-                    label={{ value: 'Inches', angle: -90, dx: -8 }}
+                    label={{ value: 'Inches', angle: -90, position: 'insideLeft', style: { textAnchor: 'middle' } }}
                 />
                 <Tooltip
                     formatter={this.tooltipFormatter}
@@ -636,7 +639,7 @@ class Snow extends Component {
             const anom = anomalyOf(this.state.oni, season);
             return (
                 <option key={season} value={season}>
-                    {seasonRange(season)}: {ensoPhase(anom) || '?'} ({formatOni(anom)})
+                    {seasonRange(season)}{anom === undefined ? '' : `: ${spellPhase(ensoPhase(anom))} (${formatOni(anom)})`}
                 </option>
             );
         });

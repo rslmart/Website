@@ -18,9 +18,19 @@ export const SYSTEM_STATUSES = {
 // when a storm is opened; every other control is data only.
 export function patchFilterState(state, evt, frameStorm) {
     const name = evt.target.name;
-    if (name === "name") return { name: evt.target.value };
-    if (name === "minYear") return { minYear: evt.target.value };
-    if (name === "maxYear") return { maxYear: evt.target.value };
+    // A name searches every season unless the user chose the years, and closes
+    // an open storm, which would otherwise be the only one searched.
+    if (name === "name") {
+        return {
+            name: evt.target.value,
+            stormInfo: null,
+            selectedPoint: 0,
+            ...(state.yearsChosen ? {} : { minYear: evt.target.value ? state.seasonMin : state.openingSeason }),
+        };
+    }
+    if (name === "minYear") return { minYear: evt.target.value, yearsChosen: true };
+    if (name === "maxYear") return { maxYear: evt.target.value, yearsChosen: true };
+    if (name === "allYears") return { minYear: state.seasonMin, maxYear: state.seasonMax, yearsChosen: true };
     if (name === "minMonth") return { minMonth: evt.target.value };
     if (name === "maxMonth") return { maxMonth: evt.target.value };
     if (name === "minWind") return { minWind: evt.target.value };

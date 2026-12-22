@@ -300,6 +300,9 @@
     position: absolute;
     right: 12px;
     bottom: 10px;
+    /* Wrap before reaching the zoom bar in the middle. */
+    max-width: calc(50% - 90px);
+    box-sizing: border-box;
     z-index: 1000;
     background: var(--color-surface-translucent);
     padding: 4px 10px;
@@ -373,6 +376,7 @@
     .royal-tree-attribution {
         left: calc(8px + env(safe-area-inset-left, 0px));
         right: auto;
+        max-width: calc(100% - 88px);
         bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     }
 
@@ -387,15 +391,14 @@
         max-width: calc(100% - 24px);
     }
 
-    /* The credit is one line (~21px) and 8px off the bottom. 16px put the
-       bar through those links. One line higher keeps the bar above the
-       credit without covering it. */
+    /* The credit wraps to as many as three lines, 8px off the bottom. The
+       bar and the layout toggle sit above it. */
     .royal-tree-zoom {
-        bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(66px + env(safe-area-inset-bottom, 0px));
     }
 
     .royal-tree-layout-toggle {
-        bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(118px + env(safe-area-inset-bottom, 0px));
     }
 
     /* Person details stay within 45% of the screen. More specific than the

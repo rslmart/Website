@@ -128,9 +128,9 @@ describe("Snow page", () => {
 
         const season = screen.getByRole("combobox", { name: "Season" });
         await userEvent.selectOptions(season, "1999");
-        expect(screen.getByText("1999–00 season: La Nina, moderate (ONI -1.47)")).toBeInTheDocument();
+        expect(screen.getByText("1999–00 season: La Niña, moderate (ONI -1.47)")).toBeInTheDocument();
         await userEvent.selectOptions(season, "2009");
-        expect(screen.getByText("2009–10 season: El Nino, moderate (ONI +1.47)")).toBeInTheDocument();
+        expect(screen.getByText("2009–10 season: El Niño, moderate (ONI +1.47)")).toBeInTheDocument();
         expect(screen.getByText("El Niño Advisory (ONI +2.46, ASO 2026, as of 20 Nov 2026)")).toBeInTheDocument();
     });
 

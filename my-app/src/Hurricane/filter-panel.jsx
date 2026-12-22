@@ -1,7 +1,7 @@
 import * as React from 'react';
 
 function FilterPanel(props) {
-    const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, systemStatus, systemStatusOptions,
+    const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, systemStatus, systemStatusOptions,
         minYear, maxYear, seasonMin, seasonMax, minMonth, maxMonth, minWind, maxWind,
         filterByPressure, minPressure, maxPressure, landfall, showSpurs, showMaxWindPoly, showWindPoly,
         only6Hour, onChange, toggleFilterPanel, embedded} = props;
@@ -60,6 +60,10 @@ function FilterPanel(props) {
                                     value={name}
                                     onChange={evt => onChange(evt)}
                                 />
+                                <div role="status">
+                                    {matchCount == null ? "" : matchCount === 0 ? "No storms match"
+                                        : `${matchCount.toLocaleString("en-US")} ${matchCount === 1 ? "storm" : "storms"}`}
+                                </div>
                             </div>
                         }
 
@@ -86,6 +90,12 @@ function FilterPanel(props) {
                                 onChange={evt => onChange(evt)}
                             />
                         </div>
+
+                        {(Number(minYear) !== Number(seasonMin) || Number(maxYear) !== Number(seasonMax)) && (
+                            <button type="button" name="allYears" onClick={evt => onChange(evt)}>
+                                Show all years
+                            </button>
+                        )}
 
                         <div key={'minMonth'} className="input">
                             <label htmlFor="minMonth">Min Month: {minMonth}</label>
