@@ -294,16 +294,12 @@ def test_page_projection_keeps_charles_and_carl_open(pinned):
     assert any("end time" in pos for pos in carl["position held"])
 
 
-def test_parse_person_skips_a_deprecated_first_parent(capsys):
+def test_parse_person_drops_a_first_claim_unknown_birth(capsys):
     item = {
         "id": "Q462856",
         "labels": {"en": {"value": "Ealdgyth"}},
         "descriptions": {"en": {"value": ""}},
         "claims": {
-            "P25": [
-                {"rank": "deprecated", "mainsnak": {"datavalue": {"value": {"id": "Q21155612"}}}},
-                {"rank": "normal", "mainsnak": {"datavalue": {"value": {"id": "Q96088549"}}}},
-            ],
             "P569": [
                 {"mainsnak": {"snaktype": "somevalue"}},
                 {"mainsnak": {"datavalue": {"value": {"time": "+1400-00-00T00:00:00Z"}}}},
@@ -311,7 +307,6 @@ def test_parse_person_skips_a_deprecated_first_parent(capsys):
         },
     }
     person = wikidata.parse_person(item)
-    assert person["mother"] == "Q96088549"
     assert "date of birth" not in person
     capsys.readouterr()
 

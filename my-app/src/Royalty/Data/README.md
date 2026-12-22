@@ -415,7 +415,10 @@ lists the 133 such parents that Wikidata marked deprecated or outranked on
 2026-12-22, as `{qid: {field: [was, now]}}` (`now` null: no best-rank
 parent, an unknown value or a tie). `merge_person` applies it to every legacy
 row it merges, only when the row still holds `was`, so a rebuild keeps the
-fix; a typed best-rank parent still wins. `tests/test_parent_ranks.py`
+fix; a typed best-rank parent still wins. The inverse `child` lists follow
+the same file (`fix_children` in `combine`, `stale_child` in the walk): the
+old parent drops the child unless the child still names it in the other
+field, and a corrected parent in the data lists the child. `tests/test_parent_ranks.py`
 checks every published copy and `data/monarchy_data.json` against it.
 
 **Conflicting legacy snapshots.** A person cached by several old trees could

@@ -127,7 +127,7 @@ class Retriever:
             if isinstance(parent, str):
                 self._connect(parent, qid)
         for child in person.get("child") or []:
-            if isinstance(child, str):
+            if isinstance(child, str) and not wdqs.stale_child(qid, child, self.cache.get(child)):
                 self._connect(qid, child)
 
     def _connect(self, parent, child):

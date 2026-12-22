@@ -114,6 +114,7 @@ def combine(store, offline, counters):
                 data[q] = people[q]
             ancestors_map[m] = kept
     data = {q: data[q] for q in sorted(data, key=_qid_key)}
+    wdqs.fix_children(data)
     return data, dict(sorted(family_trees.items())), ancestors_map
 
 

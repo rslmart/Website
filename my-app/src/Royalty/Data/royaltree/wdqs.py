@@ -591,6 +591,42 @@ def fix_legacy_parents(rec, qid):
     return rec
 
 
+_OTHER_PARENT = {"mother": "father", "father": "mother"}
+
+
+def stale_child(parent, child, child_rec):
+    """True when ``parent`` lists ``child`` only through a fixed wrong parent.
+
+    The old parent's inverse child list still names the child. It stays when
+    the child's record still names that parent in either field.
+    """
+    child_rec = child_rec or {}
+    for field, (was, _now) in (parent_fixes().get(child) or {}).items():
+        if was == parent and child_rec.get(field) != parent and child_rec.get(_OTHER_PARENT[field]) != parent:
+            return True
+    return False
+
+
+def fix_children(people):
+    """Child lists on ``{qid: record}`` that agree with ``parent_fixes.json``, in place.
+
+    An old parent drops the child unless the child still names it. A corrected
+    parent in ``people`` gains the child when the child names it.
+    """
+    for child, fields in parent_fixes().items():
+        rec = people.get(child)
+        for field, (was, now) in fields.items():
+            old = people.get(was)
+            if old and child in (old.get("child") or []) and stale_child(was, child, rec):
+                old["child"] = [qid for qid in old["child"] if qid != child]
+                if not old["child"]:
+                    del old["child"]
+            new = people.get(now) if now else None
+            if new is not None and rec and rec.get(field) == now and child not in (new.get("child") or []):
+                new["child"] = [*(new.get("child") or []), child]
+    return people
+
+
 def merge_person(typed, legacy=None):
     """Typed fields win. A typed tie or unknown clears a legacy single value.
 

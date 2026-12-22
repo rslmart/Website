@@ -147,6 +147,20 @@ describe('hourglass subgraph', () => {
   });
 });
 
+describe('focus follows only Wikidata-ranked parents', () => {
+  // These children had a deprecated father; the old father's child list kept them.
+  it.each([
+    ['Germany', 'Q154936', 'Q545011'], // Arnulf of Carinthia -> Glismut
+    ['Sweden', 'Q365103', 'Q75385262'], // Eric X of Sweden -> Helen Eriksdottir
+    ['Scotland', 'Q60843', 'Q19325964'], // Alexander I of Scotland -> Malcolm Macheth
+  ])('%s: %s does not show %s as a child', (tree, parent, child) => {
+    const pool = personPool([loadMonarchy(tree)]);
+    expect(pool[child]).toBeTruthy();
+    expect(buildHourglass(pool, parent).people).not.toContain(child);
+    expect(buildHourglass(pool, child).people).not.toContain(parent);
+  });
+});
+
 describe('focus back stack', () => {
   it('restores zoom and pan in stack order', () => {
     let stack = rememberView([], { zoom: 0.2, pan: { x: 10, y: 20 } });

@@ -62,7 +62,25 @@ def test_published_and_combined_parents_have_every_fix():
         assert qid in combined
         for where, people in copies.items():
             person = people.get(qid)
-            if person is None:
-                continue
-            for field, (_was, now) in fields.items():
-                assert person.get(field) == now, (qid, field, where)
+            if person is not None:
+                for field, (_was, now) in fields.items():
+                    assert person.get(field) == now, (qid, field, where)
+            # Inverse lists agree: the old parent drops the child unless the
+            # child still names it; a corrected parent lists the child.
+            for field, (was, now) in fields.items():
+                old = people.get(was)
+                if old is not None:
+                    names = combined[qid].get("mother") == was or combined[qid].get("father") == was
+                    assert (qid in (old.get("child") or [])) <= names, (was, qid, where)
+                new = people.get(now) if now else None
+                if new is not None:
+                    assert qid in (new.get("child") or []), (now, qid, where)
+
+
+def test_fix_children_keeps_a_parent_the_child_still_names():
+    # Q1230482's mother Q1528 was deprecated, but Q1528 is still the father.
+    people = {"Q1230482": {"father": "Q1528"}, "Q1528": {"child": ["Q1230482"]}}
+    assert wdqs.fix_children(people)["Q1528"]["child"] == ["Q1230482"]
+    # Arnulf of Carinthia is not Glismut's father.
+    people = {"Q545011": {}, "Q154936": {"child": ["Q545011", "Q1"]}}
+    assert wdqs.fix_children(people)["Q154936"]["child"] == ["Q1"]
