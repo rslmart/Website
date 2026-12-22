@@ -104,6 +104,21 @@ describe("latest seasons first", () => {
         expect(lastDeckProps.current.viewState.longitude).toBeCloseTo(-79.5, 1);
     });
 
+    it("takes fromSeason on from the latest file alone, so a re-issued id is not drawn twice", async () => {
+        // NOAA gave the finalized track a new id; the core still has the old one.
+        const reissued = stormEntry("2026245N20299", "NEWBIE", 2026, -61);
+        serve({
+            latest: () => HttpResponse.json({ fromSeason: 2025, storms: [NEW] }),
+            core: () => HttpResponse.json({ storms: [OLD, reissued] }),
+        });
+        await renderOpeningMap();
+        await waitFor(() => expect(coreStatus()).toBeNull());
+        expect(scatter().props.data.map(p => p.id)).toEqual([NEW.id, NEW.id]);
+        // Older seasons still come from the core.
+        fireEvent.change(screen.getByRole("textbox", { name: "Name:" }), { target: { value: "OLD" } });
+        expect(await screen.findByText("1 storm")).toBeInTheDocument();
+    });
+
     it("keeps the latest season usable when the core fails", async () => {
         serve({ core: () => new HttpResponse(null, { status: 500 }) });
         await renderOpeningMap();

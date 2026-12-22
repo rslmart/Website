@@ -340,13 +340,16 @@ def test_polygons_are_split_from_the_core(conversion, tmp_path_factory):
     assert sorted(p.name for p in (out_dir / "polygons").iterdir()) == sorted(f"{key}.json.gz" for key in with_radii)
 
 
-def test_latest_holds_the_opening_seasons_from_the_core(tmp_path_factory):
+def test_latest_holds_the_seasons_from_the_year_before_data_through(tmp_path_factory):
     out_dir = tmp_path_factory.mktemp("latest")
     run_converter(FIXTURE_NC, out_dir)
     core = json.loads(gzip.decompress((out_dir / "core.json.gz").read_bytes()))["storms"]
-    latest = json.loads(gzip.decompress((out_dir / "latest.json.gz").read_bytes()))["storms"]
-    first_season = int(json.loads((out_dir / "meta.json").read_text())["dataThrough"][:4])
-    assert latest == [entry for entry in core if entry["season"] >= first_season]
+    latest = json.loads(gzip.decompress((out_dir / "latest.json.gz").read_bytes()))
+    first_season = int(json.loads((out_dir / "meta.json").read_text())["dataThrough"][:4]) - 1
+    assert latest == {
+        "fromSeason": first_season,
+        "storms": [entry for entry in core if entry["season"] >= first_season],
+    }
 
 
 def test_landfall_is_not_marked_for_points_already_over_land(converted, source):

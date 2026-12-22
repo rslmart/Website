@@ -6,9 +6,9 @@ basemap.
 
 - Page component: [`Hurricane.jsx`](Hurricane.jsx)
 - Storm detail + IR imagery: [`storm-info.jsx`](storm-info.jsx)
-- Storm data: [`../../public/hurricane/core.json.gz`](../../public/hurricane/core.json.gz) (every storm and track point, about 5 MB), [`../../public/hurricane/latest.json.gz`](../../public/hurricane/latest.json.gz) (the opening seasons, about 54 KB, loaded first) and [`../../public/hurricane/polygons/`](../../public/hurricane/polygons/) (one wind-polygon file per storm with radii)
+- Storm data: [`../../public/hurricane/core.json.gz`](../../public/hurricane/core.json.gz) (every storm and track point, about 5 MB), [`../../public/hurricane/latest.json.gz`](../../public/hurricane/latest.json.gz) (the newest seasons, about 60-120 KB, loaded first; refreshed daily on the live site by [`lambda/`](lambda/README.md)) and [`../../public/hurricane/polygons/`](../../public/hurricane/polygons/) (one wind-polygon file per storm with radii)
 - Loading and expanding them: [`stormData.js`](stormData.js)
-- Dataset metadata: [`../../public/hurricane/meta.json`](../../public/hurricane/meta.json) (`source`, `version`, `generatedAt`, `dataThrough`, `minSeason`, `maxSeason`, `latestTrackPoint`)
+- Dataset metadata: [`../../public/hurricane/meta.json`](../../public/hurricane/meta.json) (`source`, `version`, `generatedAt`, `dataThrough`, `minSeason`, `maxSeason`, `latestTrackPoint`; the Lambda adds `latestSource` and `latestSourceSha256`)
 
 ## Data sources
 
@@ -59,9 +59,13 @@ What the converter does:
    arrays and no polygons. Each storm with wind radii also gets
    `polygons/<sid>.json.gz`. Both are gzipped at level 9 with mtime 0 and no
    file name, so two runs on the same input give byte-identical files.
-6. Writes `latest.json.gz`: the core entries whose `season` is the year of
-   `dataThrough` or later, unchanged, in the same format and with the same
-   writer (109 storms and 6,650 points, 54 KB, for data through 2026-11-17).
+6. Writes `latest.json.gz`: `{"fromSeason": N, "storms": [...]}`, the core
+   entries whose `season` is `fromSeason` (the year before `dataThrough`'s
+   year) or later, unchanged, in the same format and with the same writer
+   (226 storms, 107 KB, for data through 2026-11-17). The year before is
+   included so that late-year storms stay in it, and keep getting NOAA's
+   revisions, through the next year. The live copy comes from the daily
+   Lambda ([`lambda/README.md`](lambda/README.md)), which uses the same rule.
    To rebuild only this file from the published `core.json.gz` and
    `meta.json`, without the NetCDF, run
    `uv run --with netCDF4 --with numpy --with geopy python convertIbtracsToJson.py --latest-only`.
@@ -255,9 +259,12 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
   status at the bottom of the map shows the core's load percentage. A name
   search or a year range reaching before the opening season says "Searching
   older seasons…" instead of "No storms match" until the core arrives. The
-  core is then merged by storm key, the latest file winning for its storms
-  (so a future updater can rewrite only `latest.json.gz` and the polygon
-  files, including storms or seasons the core lacks). The merge keeps the
+  core is then merged (`mergeLatest` in `stormData.js`): seasons from the
+  latest file's `fromSeason` on come from the latest file alone, older
+  seasons from the core. Storms are not matched by id because NOAA re-issues
+  a storm's id when it finalizes the track (2025's WUTIP, PITA and MUN, for
+  example), and an id match would draw both copies. A latest file without
+  `fromSeason` wins only where the ids match. The merge keeps the
   name, years, filters, open storm, selected point and map position. If
   `latest.json.gz` fails, the page waits for the core as before. If the
   core fails, the opening seasons stay usable with a message saying the
@@ -300,7 +307,13 @@ site uses (v11's fog/globe properties are rejected; see `MAP_STYLES` in
 
 ## Refreshing the track data
 
-This refresh is manual. There is no script and no schedule.
+On the live site the newest seasons refresh themselves: the daily Lambda in
+[`lambda/`](lambda/README.md) rewrites `latest.json.gz`, `meta.json` and
+`polygons/live/` from IBTrACS last3years. A manual rebuild is still needed for
+older seasons (NOAA's revisions of storms before `fromSeason`) and after a
+converter change. Rebuild about once a year, after the spring best-track
+updates; otherwise a season that drops out of `latest.json.gz` in January
+falls back to the core's older copy.
 
 1. Download `IBTrACS.ALL.v04r01.nc` from NCEI into `src/Hurricane/` (the file is gitignored):
 
@@ -323,6 +336,11 @@ This refresh is manual. There is no script and no schedule.
    ```
 
 4. Hand `public/hurricane/` (`core.json.gz`, `latest.json.gz`, `polygons/` and `meta.json`) to the Conductor. Publishing it is a separate, user-approved deploy. This procedure does not deploy.
+   Once the Lambda has published, `deploy.sh` uploads only `core.json.gz` and
+   `polygons/` (not `polygons/live/`); the Lambda's `latest.json.gz` and
+   `meta.json` stay, and the page still takes the newest seasons from them.
+   If the converter's output format changed, redeploy the Lambda and invoke it
+   once with `{"force": true}` (see [`lambda/README.md`](lambda/README.md)).
 
 HURSAT imagery is a different batch job (`data/buildHursatImages.py`, above). It is not part of this track refresh.
 

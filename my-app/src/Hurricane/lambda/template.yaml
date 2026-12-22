@@ -1,0 +1,74 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Hurricane newest-storms publisher. Once a day, checks IBTrACS last3years and,
+  only when it changed, writes hurricane/polygons/live/*, latest.json.gz and
+  meta.json (in that order), then invalidates latest.json.gz and meta.json.
+
+# Pass the two deployment values with --parameter-overrides from the local
+# environment. They have no defaults on purpose and are never committed.
+Parameters:
+  BucketName:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+    Description: S3 bucket the site is served from.
+  DistributionId:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '^[A-Z0-9]+$'
+    Description: CloudFront distribution that serves the bucket.
+
+Resources:
+  HurricaneRefreshFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: hurricane-latest-daily-updater
+      Description: Publish the newest IBTrACS storms to the served S3 files.
+      # Packages data/ with requirements.txt (netCDF4, numpy, geopy) through
+      # sam build. boto3 comes from the runtime.
+      CodeUri: ../data
+      Handler: refreshLatest.handler
+      Runtime: python3.14
+      # A run reads a 1.5 MB file and takes about 15 s and 300 MB locally.
+      MemorySize: 1024
+      Timeout: 300
+      Environment:
+        Variables:
+          BUCKET_NAME: !Ref BucketName
+          DISTRIBUTION_ID: !Ref DistributionId
+      EventInvokeConfig:
+        # A failed run is not retried; the next scheduled run retries.
+        MaximumRetryAttempts: 0
+      Policies:
+        - Statement:
+            - Sid: ReadPublishedMeta
+              Effect: Allow
+              Action:
+                - s3:GetObject
+              Resource: !Sub arn:aws:s3:::${BucketName}/hurricane/meta.json
+            - Sid: WriteLatestFiles
+              Effect: Allow
+              Action:
+                - s3:PutObject
+              Resource:
+                - !Sub arn:aws:s3:::${BucketName}/hurricane/meta.json
+                - !Sub arn:aws:s3:::${BucketName}/hurricane/latest.json.gz
+                - !Sub arn:aws:s3:::${BucketName}/hurricane/polygons/live/*
+            - Sid: InvalidateLatestFiles
+              Effect: Allow
+              Action:
+                - cloudfront:CreateInvalidation
+              Resource: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistributionId}
+      Events:
+        DailySchedule:
+          Type: Schedule
+          Properties:
+            # 18:00 UTC daily. NOAA updates the file about weekly.
+            Schedule: cron(0 18 * * ? *)
+            Description: Daily IBTrACS last3years check
+
+Outputs:
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref HurricaneRefreshFunction

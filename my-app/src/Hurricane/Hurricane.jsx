@@ -18,7 +18,7 @@ import { isolateMapControls } from "../hooks/mapControls";
 import CategoryLegend, { DENSITY_COLORS } from "./category-legend";
 import { colorForWind, formatKnots, formatMillibars, statusName } from "./trackSemantics";
 import { SYSTEM_STATUSES, filteredStormData, patchFilterState } from "./filterState";
-import { expandCore, fetchJsonGz, polygonPoints } from "./stormData";
+import { expandCore, fetchJsonGz, mergeLatest, polygonPoints } from "./stormData";
 
 const HELP_SEEN_KEY = "hurricaneHelpSeen";
 
@@ -102,9 +102,9 @@ export const BASINS = {
 
 // The storm dataset is IBTrACS, converted to JSON by
 // src/Hurricane/data/convertIbtracsToJson.py and served gzipped from public/.
-// latest.json.gz (about 50 KB, the seasons the page opens on) loads first and
-// draws the opening map. The core (about 5 MB, every season) follows; where
-// both hold a storm the latest file wins. A storm's wind polygons load when it opens.
+// latest.json.gz (about 60-120 KB, the newest seasons, refreshed daily by the
+// lambda/ function) loads first and draws the opening map. The core (about
+// 5 MB, every season) follows; the latest file replaces it for its seasons. A storm's wind polygons load when it opens.
 const LATEST_URL = process.env.PUBLIC_URL + "/hurricane/latest.json.gz";
 const CORE_URL = process.env.PUBLIC_URL + "/hurricane/core.json.gz";
 const POLYGON_URL = process.env.PUBLIC_URL + "/hurricane/polygons/";
@@ -204,7 +204,10 @@ function exactFixForStamp(storm, stamp) {
 
 // About 5 MB, so report the share received.
 const loadStorms = async (onProgress) => expandCore(await fetchJsonGz(CORE_URL, onProgress));
-const loadLatest = async () => expandCore(await fetchJsonGz(LATEST_URL));
+const loadLatest = async () => {
+    const latest = await fetchJsonGz(LATEST_URL);
+    return { storms: expandCore(latest), fromSeason: latest.fromSeason };
+};
 
 // Season bounds and the data-through date. The page does not hard-code a year.
 const loadMeta = async () => {
@@ -842,11 +845,12 @@ class Hurricane extends Component {
         }
         const latest = await latestPromise;
         if (this._unmounted) return;
-        if (latest) this.receiveStorms(latest, meta, gridsatFrames, true);
+        if (latest) this.receiveStorms(latest.storms, meta, gridsatFrames, true);
         try {
             const core = await corePromise;
             if (this._unmounted) return;
-            this.receiveStorms(latest ? { ...core, ...latest } : core, meta, gridsatFrames, false);
+            const storms = latest ? mergeLatest(core, latest.storms, latest.fromSeason) : core;
+            this.receiveStorms(storms, meta, gridsatFrames, false);
         } catch (error) {
             console.error(error);
             if (this._unmounted) return;

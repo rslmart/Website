@@ -121,9 +121,27 @@ aws s3 sync "$BUILD_DIR/assets" "s3://$S3_BUCKET/assets" \
 #    hurricane-ir/ satellite imagery uploaded by the data pipeline). A root-level
 #    deletion would erase all of it, so we only ever add/update at the root.
 #    The Snow Lambda owns the two excluded snow/ data files; the repo copies are
-#    older and must not overwrite them.
+#    older and must not overwrite them. The Hurricane Lambda owns
+#    hurricane/latest.json.gz, hurricane/meta.json and hurricane/polygons/live/
+#    (src/Hurricane/lambda/README.md). Until it has published, the bucket has
+#    no hurricane/latest.json.gz and this deploy seeds both files from the repo.
 #    Never sync the bucket root: that lists every satellite image (470,000+) and
 #    takes minutes. Copy the few root files and sync each built directory.
+# True once hurricane/latest.json.gz is in the bucket. Any error other than
+# "not found" stops the deploy rather than overwrite the Lambda's files.
+hurricane_seeded() {
+    local err
+    if err=$(aws s3api head-object --bucket "$S3_BUCKET" --key hurricane/latest.json.gz \
+            "${AWS_ARGS[@]}" --region "$AWS_REGION" 2>&1 >/dev/null); then
+        return 0
+    fi
+    if [[ "$err" == *"(404)"* || "$err" == *"Not Found"* ]]; then
+        return 1
+    fi
+    echo "Error: could not check hurricane/latest.json.gz in the bucket: $err" >&2
+    exit 1
+}
+
 echo "Uploading remaining non-HTML files (short cache)..."
 aws s3 cp "$BUILD_DIR" "s3://$S3_BUCKET" --recursive \
     --exclude "*/*" \
@@ -135,6 +153,14 @@ for DIR in "$BUILD_DIR"/*/; do
     [[ "$NAME" == assets ]] && continue
     EXCLUDES=(--exclude "*.html")
     [[ "$NAME" == snow ]] && EXCLUDES+=(--exclude "snow-update.log" --exclude "pass_snowfall_data.json" --exclude "meta.json")
+    if [[ "$NAME" == hurricane ]]; then
+        EXCLUDES+=(--exclude "polygons/live/*")
+        if hurricane_seeded; then
+            EXCLUDES+=(--exclude "latest.json.gz" --exclude "meta.json")
+        else
+            echo "No hurricane/latest.json.gz in the bucket yet: seeding it and hurricane/meta.json from the repo."
+        fi
+    fi
     aws s3 sync "$BUILD_DIR/$NAME" "s3://$S3_BUCKET/$NAME" \
         "${EXCLUDES[@]}" \
         --cache-control "public, max-age=3600" \

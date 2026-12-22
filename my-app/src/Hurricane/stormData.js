@@ -1,6 +1,7 @@
 // Storm files written by data/convertIbtracsToJson.py. core.json.gz holds
 // every storm with its track points as parallel arrays and no wind polygons.
-// latest.json.gz holds the opening seasons in the same format and loads first.
+// latest.json.gz holds the newest seasons (fromSeason on) in the same format,
+// loads first and replaces the core for those seasons (see mergeLatest).
 // polygons/<key>.json.gz holds one storm's polygons and loads when that storm
 // is opened.
 
@@ -73,6 +74,19 @@ export function expandCore(core) {
         storms[key || storm.id] = storm;
     }
     return storms;
+}
+
+// The storms once both files are in. NOAA re-issues a storm's id when it
+// finalizes the track, so the latest file replaces the core for its seasons
+// (fromSeason on) instead of matching storms by id. Older seasons come from
+// the core. A latest file without fromSeason only wins where the ids match.
+export function mergeLatest(core, latest, fromSeason) {
+    if (fromSeason == null) return { ...core, ...latest };
+    const merged = {};
+    for (const [key, storm] of Object.entries(core)) {
+        if (storm.season < fromSeason) merged[key] = storm;
+    }
+    return Object.assign(merged, latest);
 }
 
 // The open storm's points that have polygons, with the wind and time the
