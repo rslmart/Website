@@ -122,21 +122,30 @@ aws s3 sync "$BUILD_DIR/assets" "s3://$S3_BUCKET/assets" \
 #    deletion would erase all of it, so we only ever add/update at the root.
 #    The Snow Lambda owns the two excluded snow/ data files; the repo copies are
 #    older and must not overwrite them.
+#    Never sync the bucket root: that lists every satellite image (470,000+) and
+#    takes minutes. Copy the few root files and sync each built directory.
 echo "Uploading remaining non-HTML files (short cache)..."
-aws s3 sync "$BUILD_DIR" "s3://$S3_BUCKET" \
-    --exclude "assets/*" \
+aws s3 cp "$BUILD_DIR" "s3://$S3_BUCKET" --recursive \
+    --exclude "*/*" \
     --exclude "*.html" \
-    --exclude "snow/snow-update.log" \
-    --exclude "snow/pass_snowfall_data.json" \
-    --exclude "snow/meta.json" \
     --cache-control "public, max-age=3600" \
     "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
+for DIR in "$BUILD_DIR"/*/; do
+    NAME="$(basename "$DIR")"
+    [[ "$NAME" == assets ]] && continue
+    EXCLUDES=(--exclude "*.html")
+    [[ "$NAME" == snow ]] && EXCLUDES+=(--exclude "snow-update.log" --exclude "pass_snowfall_data.json" --exclude "meta.json")
+    aws s3 sync "$BUILD_DIR/$NAME" "s3://$S3_BUCKET/$NAME" \
+        "${EXCLUDES[@]}" \
+        --cache-control "public, max-age=3600" \
+        "${DRY_RUN_ARG[@]}" "${AWS_ARGS[@]}" --region "$AWS_REGION"
+done
 
 # 4. Upload every HTML shell last with revalidation. This includes root
 #    index.html, Name.html, and Name/index.html, so none can point at new assets
 #    before those assets exist or keep stale metadata after publication.
 echo "Uploading all HTML shells (no-cache)..."
-aws s3 sync "$BUILD_DIR" "s3://$S3_BUCKET" \
+aws s3 cp "$BUILD_DIR" "s3://$S3_BUCKET" --recursive \
     --exclude "*" \
     --include "*.html" \
     --cache-control "no-cache, must-revalidate" \

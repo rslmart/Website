@@ -11,8 +11,8 @@ function commandBlock(start) {
 
 test("normal publication retains old assets and uploads every HTML shell last with revalidation", () => {
     const assets = script.indexOf('aws s3 sync "$BUILD_DIR/assets"');
-    const nonHtml = script.indexOf('aws s3 sync "$BUILD_DIR"', assets + 1);
-    const html = script.indexOf('aws s3 sync "$BUILD_DIR"', nonHtml + 1);
+    const nonHtml = script.indexOf('aws s3 cp "$BUILD_DIR"', assets + 1);
+    const html = script.indexOf('aws s3 cp "$BUILD_DIR"', nonHtml + 1);
     const invalidation = script.indexOf("aws cloudfront create-invalidation");
     assert.ok(assets >= 0 && nonHtml > assets && html > nonHtml && invalidation > html,
         "expected assets, non-HTML, all HTML, then invalidation");
@@ -26,10 +26,10 @@ test("normal publication retains old assets and uploads every HTML shell last wi
     assert.match(assetBlock, /--cache-control "public, max-age=31536000, immutable"/);
 
     const nonHtmlBlock = commandBlock(nonHtml);
-    assert.match(nonHtmlBlock, /--exclude "assets\/\*"/);
-    assert.match(nonHtmlBlock, /--exclude "\*\.html"/);
-    assert.match(nonHtmlBlock, /--exclude "snow\/pass_snowfall_data\.json"/);
-    assert.match(nonHtmlBlock, /--exclude "snow\/meta\.json"/);
+    assert.match(nonHtmlBlock, /--exclude "\*\/\*"/);
+    assert.match(nonHtmlBlock, /EXCLUDES=\(--exclude "\*\.html"\)/);
+    assert.match(nonHtmlBlock, /"\$NAME" == snow .*"pass_snowfall_data\.json".*"meta\.json"/);
+    assert.ok(!/s3 sync "\$BUILD_DIR" /.test(script), "syncing the bucket root lists every satellite image");
     assert.match(nonHtmlBlock, /--cache-control "public, max-age=3600"/);
 
     const htmlBlock = commandBlock(html);
@@ -42,7 +42,7 @@ test("normal publication retains old assets and uploads every HTML shell last wi
 });
 
 test("colliding route shells use exact-case S3 keys after the HTML sync", () => {
-    const html = script.indexOf('aws s3 sync "$BUILD_DIR"', script.indexOf('aws s3 sync "$BUILD_DIR"') + 1);
+    const html = script.indexOf('--include "*.html"');
     const loop = script.indexOf("for ROUTE in Hurricane Snow Tectonics Tides; do");
     const copy = script.indexOf('aws s3 cp "$BUILD_DIR/$ROUTE/index.html" "s3://$S3_BUCKET/$ROUTE/index.html"', loop);
     const invalidation = script.indexOf("aws cloudfront create-invalidation");
