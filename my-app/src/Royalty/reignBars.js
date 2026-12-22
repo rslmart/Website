@@ -132,8 +132,8 @@ const FALLBACK_TITLES = {
   portugal: ['monarch of portugal'],
   qing: ['emperor of china', 'emperor', 'khan'],
   russia: [
-    'emperor of all the russias', 'tsar of all russia', 'sovereign of all russia', 'prince of moscow',
-    'grand duke of vladimir', 'grand prince of kiev', 'grand prince of novgorod', 'grand prince',
+    'emperor of all the russias', 'tsar of all russia', 'sovereign of all russia',
+    'grand duke of vladimir', 'prince of moscow', 'grand prince',
   ],
   shang: ['chinese king'],
   spain: [

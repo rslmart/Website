@@ -168,6 +168,8 @@ describe('reign lanes', () => {
     expect(segment(laneFor('Japan'), 'Naruhito', 2019)).toMatchObject({ openEnded: true });
     // Not his Danish reign, 1912-1947.
     expect(segment(laneFor('Iceland'), 'Christian X of Denmark', 1918)).toMatchObject({ end: 1944 });
+    // Not his Moscow reign, from 1303.
+    expect(segment(laneFor('Russia'), 'Yury of Moscow', 1318)).toMatchObject({ end: 1322 });
     const most = ['Bohemia', 'Byzantine', 'Hungary', 'Denmark', 'Japan', 'Ottoman', 'Portugal', 'Russia', 'Spain', 'Sweden'];
     most.forEach((name) => {
       const { missing, total } = laneCoverage(laneFor(name));
