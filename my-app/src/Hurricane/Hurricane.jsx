@@ -364,6 +364,7 @@ const getHeatmapLayer = (track_points, settings) => new HeatmapLayer({
     getPosition: d => [d.longitude, d.latitude],
     getWeight: d => 1, // MAYBE ACE/WIND/PRESSURE in the future?
     aggregation: 'SUM',
+    colorRange: DENSITY_COLORS,
     ...settings
 });
 
@@ -497,6 +498,13 @@ const getNewViewPort = (track_points) => {
         }
     })
     return {minLat, maxLat, minLon, maxLon}
+}
+
+// The storm panel covers the left and an open filter panel the right. At least
+// 200px stays between them.
+export function desktopStormPadding(width, filterPanelOpen) {
+    const side = Math.min(380, (width - 200) / 2);
+    return { top: 80, bottom: 80, left: side, right: filterPanelOpen ? side : 80 };
 }
 
 class Hurricane extends Component {
@@ -637,13 +645,7 @@ class Hurricane extends Component {
                 collapsed,
                 height: h,
             })
-            : {
-                top: 80,
-                bottom: 80,
-                // The storm panel and the filter panel cover the sides.
-                left: w >= 900 ? 380 : 80,
-                right: w >= 1200 && this.state.filterPanelOpen ? 380 : 80,
-            };
+            : desktopStormPadding(w, this.state.filterPanelOpen);
         if (padding && typeof padding === "object" && (padding.top + padding.bottom >= h - 40)) {
             padding = 16;
         }
@@ -832,20 +834,22 @@ class Hurricane extends Component {
             // that has already started. Run the initial filter only after that
             // state is committed.
             const openingSeason = Math.min(parseInt(meta.dataThrough, 10) || meta.maxSeason, meta.maxSeason);
-            this.setState({
+            this.setState(prev => ({
                 storms,
                 dataSource: storms,
                 data: storms,
                 openingSeason,
-                minYear: openingSeason,
-                maxYear: meta.maxSeason,
+                // Years typed during the download stay.
+                minYear: prev.minYear || (prev.yearsChosen ? meta.minSeason : openingSeason),
+                maxYear: prev.maxYear || meta.maxSeason,
                 seasonMin: meta.minSeason,
                 seasonMax: meta.maxSeason,
                 dataThrough: meta.dataThrough,
                 gridsatFrames,
                 loading: false,
-            }, () => {
-                this.onChange({target: {name: PLOT_TYPES.STORM}});
+            }), () => {
+                // Runs the first filter, and any name typed during the download.
+                this.onChange({ target: { name: "name", value: this.state.name } });
             });
         } catch (error) {
             console.error(error);

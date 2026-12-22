@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import FilterPanel from "./filter-panel";
-import Hurricane from "./Hurricane";
+import Hurricane, { desktopStormPadding } from "./Hurricane";
 import StormInfo from "./storm-info";
 import { lastDeckProps } from "../test/mocks/deckglReact.jsx";
 import { server } from "../test/networkGuard";
@@ -352,6 +352,31 @@ describe("storm pressure series", () => {
     it("website-prop-hurricane-state-bugs: a missing pressure is absent from the chart series", () => {
         const series = renderSeries();
         expect(series[0].pressure ?? null).toBeNull();
+    });
+});
+
+describe("hurricane first load", () => {
+    it("applies a name typed before the storms arrive, across every season", async () => {
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        server.use(
+            http.get("*/hurricane/storms.json.gz", async () => { await held; return HttpResponse.json(storms); }),
+            http.get("*/hurricane/meta.json", () => HttpResponse.json({ minSeason: 1900, maxSeason: 2027, dataThrough: "2026-11-17" })),
+            http.get("*/hurricane/gridsat/frames.json", () => HttpResponse.json({ frames: [] })),
+        );
+        window.localStorage.setItem("hurricaneHelpSeen", "1");
+        render(<MemoryRouter><Hurricane /></MemoryRouter>);
+        fireEvent.change(screen.getByRole("textbox", { name: "Name:" }), { target: { value: "KAT" } });
+        release();
+        expect(await screen.findByText("1 storm")).toBeInTheDocument();
+        expect(screen.getByRole("spinbutton", { name: "Min Year:" })).toHaveValue(1900);
+        expect(lastDeckProps.current.viewState.zoom).toBe(8);
+    });
+
+    it.each([800, 1024, 1440])("keeps a storm clear of both panels at %ipx", (width) => {
+        const { left, right } = desktopStormPadding(width, true);
+        expect(width - left - right).toBeGreaterThanOrEqual(200);
+        if (width >= 1024) expect(Math.min(left, right)).toBeGreaterThanOrEqual(360);
     });
 });
 
