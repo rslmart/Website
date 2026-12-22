@@ -14,6 +14,12 @@ describe("on-map category legend", () => {
         expect(legend).toHaveTextContent("No wind");
     });
 
+    it.each(["Heatmap", "Grid", "Max Wind Grid"])("shows the low-to-high colours in %s mode", (plotType) => {
+        render(<CategoryLegend plotType={plotType} />);
+        expect(screen.getByRole("region", { name: "Map colour legend" })).toBeInTheDocument();
+        expect(screen.queryByText("No wind")).not.toBeInTheDocument();
+    });
+
     it("stays on screen at phone width and clears the desktop filter column", () => {
         const phone = categoryLegendStyle(true);
         const desktop = categoryLegendStyle(false);

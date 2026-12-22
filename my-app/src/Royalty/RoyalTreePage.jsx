@@ -1473,6 +1473,9 @@ class RoyalTree extends Component {
           peopleList: merged.peopleList,
           sharedList: merged.sharedList,
           rootId: merged.highlightedNodes[0] || '',
+          // The open card stays only if its person is in the new tree.
+          ...(merged.data[this.state.tooltipData?.id] ? {} : { showNodeToolTip: false, tooltipPinned: false }),
+          ...(merged.data[this.state.railHighlightId] ? {} : { railHighlightId: null }),
           ...(this.loadToken === loadAtStart ? { error: null } : {}),
           focusedPersonId: null,
           focusBadges: [],

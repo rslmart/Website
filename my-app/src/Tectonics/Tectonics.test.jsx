@@ -10,11 +10,9 @@ import Tectonics, {
     MAP_CONTROLLER,
     MAP_STYLES,
     MAPBOX_TOKEN_MESSAGE,
-    PHONE_PORTRAIT_LONGITUDE_SPAN,
     PLATE_SHEET_RIGHT_INSET,
     TECTONICS_LAYOUT_CSS,
     defaultViewState,
-    longitudeSpanDegrees,
     mapboxTokenFailed,
     VELOCITY_ARROW_MAX_PX,
     VELOCITY_ARROW_MIN_PX,
@@ -38,23 +36,6 @@ import { fromColumnar } from "./boundaries.mjs";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// Visible longitude from the same Web Mercator viewport deck.gl draws with.
-function spanFromViewport(width, height, viewState) {
-    const viewport = new WebMercatorViewport({
-        width,
-        height,
-        longitude: viewState.longitude,
-        latitude: viewState.latitude,
-        zoom: viewState.zoom,
-        pitch: 0,
-        bearing: 0,
-    });
-    const [west] = viewport.unproject([0, height / 2]);
-    const [east] = viewport.unproject([width, height / 2]);
-    const span = east - west;
-    return span < 0 ? span + 360 : span;
-}
 
 describe("Tectonics basemap", () => {
     beforeEach(() => {
@@ -235,26 +216,19 @@ describe("Tectonics columnar boundaries", () => {
     });
 });
 
-describe("Tectonics phone portrait longitude", () => {
-    it.each([
-        [320, 700],
-        [390, 844],
-        [430, 932],
-        [768, 1024],
-    ])("shows at least 300° across a %ix%i portrait phone", (width, height) => {
+describe("Tectonics opening view", () => {
+    // Mapbox won't zoom out past filling the height, so neither may the plates.
+    it.each([[320, 700], [390, 844], [768, 1024], [2560, 2000]])("fills the height of a %ix%i screen, centred on the equator", (width, height) => {
         const view = defaultViewState(width, height);
-        const analytic = longitudeSpanDegrees(width, view.zoom);
-        const projected = spanFromViewport(width, height, view);
-        expect(analytic).toBeGreaterThanOrEqual(300);
-        expect(projected).toBeGreaterThanOrEqual(300);
-        expect(analytic).toBeCloseTo(PHONE_PORTRAIT_LONGITUDE_SPAN, 5);
-        expect(projected).toBeCloseTo(analytic, 5);
+        expect(512 * 2 ** view.zoom).toBeCloseTo(height, 5);
+        expect(view.latitude).toBe(0);
     });
 
     it("keeps the desktop and landscape zoom", () => {
         expect(defaultViewState(1440, 900).zoom).toBe(DESKTOP_ZOOM);
         expect(defaultViewState(844, 390).zoom).toBe(DESKTOP_ZOOM);
-        expect(MAP_CONTROLLER).toMatchObject({ minZoom: -2, normalize: false });
+        expect(MAP_CONTROLLER.normalize).toBeUndefined();
+        expect(MAP_CONTROLLER.minZoom).toBeUndefined();
     });
 });
 

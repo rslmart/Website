@@ -48,15 +48,12 @@ const loadGz = async (name) => {
 // Desktop and landscape keep this zoom. A 390px-wide phone at zoom 1.6 shows
 // about 90° of longitude (360 × width / (512 × 2^zoom)).
 export const DESKTOP_ZOOM = 1.6;
-// Acceptance is 300°. 330° still clears 300° if the canvas is a few pixels
-// narrower than the window (scrollbar, safe area).
-export const PHONE_PORTRAIT_LONGITUDE_SPAN = 330;
 // deck.gl / mapbox Web Mercator world size at zoom 0.
 export const MERCATOR_TILE_SIZE = 512;
-// MapController defaults minZoom to 0 and, with normalize, raises zoom to
-// log2(height/512) so the map fills a tall screen. Either clamp pulls a
-// portrait phone back under 300°. Relax both; the wide view is the point.
-export const MAP_CONTROLLER = {minZoom: -2, maxZoom: 20, normalize: false};
+// The Mapbox basemap never zooms out past filling the screen's height. The
+// controller's default normalize keeps the plates to the same limit, so the
+// two stay lined up.
+export const MAP_CONTROLLER = {maxZoom: 20};
 
 // .controls-fab is 48×48 and 16px from the right (global.css). This inset
 // leaves that column, plus a 12px gap, clear of the plate sheet.
@@ -93,15 +90,11 @@ export function longitudeSpanDegrees(width, zoom) {
     return (360 * width) / (MERCATOR_TILE_SIZE * 2 ** zoom);
 }
 
-export function zoomForLongitudeSpan(width, spanDegrees) {
-    return Math.log2((360 * width) / (spanDegrees * MERCATOR_TILE_SIZE));
-}
-
 export function defaultViewState(width, height) {
-    const zoom = isPhonePortrait(width, height)
-        ? zoomForLongitudeSpan(width, PHONE_PORTRAIT_LONGITUDE_SPAN)
-        : DESKTOP_ZOOM;
-    return {longitude: 150, latitude: 5, zoom, pitch: 0, bearing: 0};
+    // Widest zoom the basemap allows. Only the equator can be centred there.
+    const fill = height > 0 ? Math.log2(height / MERCATOR_TILE_SIZE) : 0;
+    const widest = isPhonePortrait(width, height) || fill > DESKTOP_ZOOM;
+    return {longitude: 150, latitude: widest ? 0 : 5, zoom: widest ? fill : DESKTOP_ZOOM, pitch: 0, bearing: 0};
 }
 
 // Missing token, or a Mapbox error that is the token being rejected.

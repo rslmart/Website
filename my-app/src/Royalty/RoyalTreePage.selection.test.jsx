@@ -146,6 +146,21 @@ describe("RoyalTreePage deferred selection", () => {
         await expectGraph(["a", "b"]);
     });
 
+    it("clears the found person when the new tree does not have them", async () => {
+        mockFetches();
+        await renderLoadedA();
+        const search = screen.getByRole("combobox", { name: "Search for a person" });
+        fireEvent.change(search, { target: { value: "A Monarch" } });
+        fireEvent.click(screen.getByRole("option", { name: /A Monarch/ }));
+        expect(search).toHaveValue("A Monarch");
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        await expectGraph(["a", "b"]);
+        expect(search).toHaveValue("A Monarch");
+        fireEvent.click(screen.getByRole("checkbox", { name: "England" }));
+        await expectGraph(["b"]);
+        await waitFor(() => expect(search).toHaveValue(""));
+    });
+
     it("keeps a newer load error when an older selection finishes laying out", async () => {
         const b = deferred();
         const c = deferred();

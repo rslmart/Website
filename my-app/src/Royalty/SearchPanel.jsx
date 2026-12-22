@@ -210,6 +210,12 @@ function SearchPanel({ people, sharedPeople, monarchOrder, onZoomTo, embedded, a
         setSharedIndex(0);
     }, [sharedPeople]);
 
+    // A new tree without the person that was found: drop their name.
+    useEffect(() => {
+        setQuery((text) => (people.some((person) => person.label === text) ? text : ''));
+        setOpen(false);
+    }, [people]);
+
     // Close the dropdown when clicking outside the search box.
     useEffect(() => {
         const onDocClick = (e) => {

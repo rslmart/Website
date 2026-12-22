@@ -583,6 +583,7 @@
 
 .succession-rail-track {
     position: relative;
+    isolation: isolate;
     background: #F4F5F2;
 }
 
@@ -617,5 +618,4 @@
 
 .succession-rail-bar.is-active {
     outline: 2px solid #1c1c1c;
-    z-index: 1;
 }

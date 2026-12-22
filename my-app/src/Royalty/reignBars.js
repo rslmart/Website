@@ -13,7 +13,7 @@
 // closed office, or an open office that is not a crown, stays dropped. A dead
 // person's missing end is not an open reign. Nothing here edits the payload.
 
-import { extractYear, monarchyColors } from './RoyalTreeUtils';
+import { extractYear, monarchyColors, successionIds } from './RoyalTreeUtils';
 
 export const RAIL_EXPANDED_MIN_WIDTH = 768;
 const STRONG_SCORE = 6;
@@ -276,25 +276,13 @@ function assignRows(bars) {
   return Math.max(1, rowEnds.length);
 }
 
-// England's list comes from a combined English, Scottish and British navbox.
-// The Scottish-only run, Kenneth MacAlpin to Mary, Queen of Scots, sits just
-// before James VI and I and belongs on the Scotland lane.
-const KENNETH_MACALPIN = 'Q298263';
-const JAMES_VI_AND_I = 'Q79972';
-
-function laneIds(name, payload) {
-  const ids = Array.isArray(payload?.monarchList) ? payload.monarchList : [];
-  if (monarchyKey(name) !== 'england') return ids;
-  const start = ids.indexOf(KENNETH_MACALPIN);
-  const end = ids.indexOf(JAMES_VI_AND_I);
-  return start >= 0 && end > start ? [...ids.slice(0, start), ...ids.slice(end)] : ids;
-}
-
 function buildLane(name, index, payload) {
-  const ids = laneIds(name, payload);
+  const ids = successionIds(name, payload);
   const nodes = payload?.nodes || {};
+  // A few listed rulers have no person record: nothing to name or open.
   const monarchs = ids.map((id, order) => {
-    const person = nodes[id] || {};
+    const person = nodes[id];
+    if (!person) return null;
     return {
       id,
       label: person.label || id,
@@ -302,7 +290,7 @@ function buildLane(name, index, payload) {
       order,
       segments: reignSegments(person, order, ids, name),
     };
-  });
+  }).filter(Boolean);
   const bars = [];
   monarchs.forEach((monarch, order) => {
     if (!monarch.segments.length) {

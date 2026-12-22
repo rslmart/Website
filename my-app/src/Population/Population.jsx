@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import DeckGL from "@deck.gl/react";
+import { MapView } from "@deck.gl/core";
 import { SolidPolygonLayer } from "@deck.gl/layers";
 import { AttributionControl, Map as MapboxMap } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -22,6 +23,7 @@ const INITIAL_VIEW = {
 };
 const MAP_STYLE = "mapbox://styles/mapbox/dark-v9";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+const MAP_VIEW = new MapView({ repeat: true });
 const EMPTY_PARTS = [];
 const HEIGHT_PER_DENSITY = 0.35;
 const LOAD_DELAY_MS = 30;
@@ -153,6 +155,7 @@ export default function Population() {
             <section ref={mapElement} className="population-map" aria-label="Global population density map" onClick={pickTouchCell}>
                 <DeckGL
                     ref={deck}
+                    views={MAP_VIEW}
                     viewState={viewState}
                     onViewStateChange={event => {
                         setViewState(event.viewState);

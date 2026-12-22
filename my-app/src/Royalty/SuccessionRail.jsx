@@ -17,7 +17,9 @@ function barLayout(bar, domain) {
   const end = bar.missing ? year : (bar.openEnded || bar.end == null ? domain.end : bar.end);
   const left = ((year - domain.start) / span) * 100;
   const width = ((end - year) / span) * 100;
-  return { left, width };
+  // Shorter reigns sit on top, so a few months is not hidden by the next reign.
+  const zIndex = bar.missing ? 0 : Math.max(1, 200 - Math.round(end - year));
+  return { left, width, zIndex };
 }
 
 function SuccessionRail({
@@ -88,6 +90,7 @@ function SuccessionRail({
                       left: `${layout.left}%`,
                       width: bar.missing ? '8px' : `${layout.width}%`,
                       top: 2 + bar.row * 16,
+                      zIndex: active ? 201 : layout.zIndex,
                       backgroundColor: bar.missing ? 'transparent' : dynastyColor(bar.family, lane.color),
                       borderColor: bar.missing ? dynastyColor(bar.family, '#1c1c1c') : undefined,
                     }}

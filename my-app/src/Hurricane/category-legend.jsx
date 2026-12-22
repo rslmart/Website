@@ -1,6 +1,19 @@
 import * as React from "react";
 import { MISSING_WIND_COLOR, MISSING_WIND_LABEL, WIND_CATEGORIES } from "./trackSemantics";
 
+// Heatmap and grid colours, low to high.
+export const DENSITY_COLORS = [
+    [255, 255, 204], [255, 237, 160], [254, 217, 118], [254, 178, 76], [253, 141, 60],
+    [252, 78, 42], [227, 26, 28], [189, 0, 38], [128, 0, 38],
+];
+
+// These modes colour by their own scale, not by wind category.
+const DENSITY_KEYS = {
+    "Heatmap": ["Fewer track points", "More"],
+    "Grid": ["Fewer track points", "More"],
+    "Max Wind Grid": ["Lower top wind", "Higher"],
+};
+
 // Sits under the home, theme, and help buttons (those fabs end near 56px)
 // and stays left of the desktop filter column. On a phone the filter column
 // is not on the map, so the legend may use the width.
@@ -59,7 +72,18 @@ function Swatch({ color, label }) {
     );
 }
 
-function CategoryLegend({ isMobile = false }) {
+function CategoryLegend({ isMobile = false, plotType }) {
+    const densityKey = DENSITY_KEYS[plotType];
+    if (densityKey) {
+        const stops = DENSITY_COLORS.map((color) => `rgb(${color.join(", ")})`).join(", ");
+        return (
+            <div role="region" aria-label="Map colour legend" style={{ ...categoryLegendStyle(isMobile), ...itemStyle }}>
+                <span>{densityKey[0]}</span>
+                <span aria-hidden="true" style={{ width: 90, height: 12, background: `linear-gradient(90deg, ${stops})` }} />
+                <span>{densityKey[1]}</span>
+            </div>
+        );
+    }
     return (
         <div role="region" aria-label="Wind category legend" style={categoryLegendStyle(isMobile)}>
             <ul style={listStyle}>

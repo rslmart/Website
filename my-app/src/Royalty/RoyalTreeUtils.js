@@ -491,6 +491,20 @@ function payloadStart(payload, visibleRanks) {
   return { isHouse: false, pool, startIds: Object.keys(payload.nodes || {}) };
 }
 
+// England's list comes from a combined English, Scottish and British navbox.
+// The Scottish-only run, Kenneth MacAlpin to Mary, Queen of Scots, sits just
+// before James VI and I and belongs to Scotland's succession.
+const KENNETH_MACALPIN = 'Q298263';
+const JAMES_VI_AND_I = 'Q79972';
+
+export function successionIds(name, payload) {
+  const ids = Array.isArray(payload?.monarchList) ? payload.monarchList : [];
+  if (String(name).toLowerCase() !== 'england') return ids;
+  const start = ids.indexOf(KENNETH_MACALPIN);
+  const end = ids.indexOf(JAMES_VI_AND_I);
+  return start >= 0 && end > start ? [...ids.slice(0, start), ...ids.slice(end)] : ids;
+}
+
 // Merge several monarchy payloads into a single displayable graph. Returns the
 // display `data`, highlight/shared sets, per-node monarchy index (for shading),
 // counts, and search lists. Single-monarchy input reduces to the original
@@ -603,7 +617,7 @@ export function mergeMonarchies(
   const successionEdges = [];
   payloads.forEach((payload, idx) => {
     if (starts[idx].isHouse) return;
-    const ordered = (payload.monarchList || [])
+    const ordered = successionIds(selected[idx], payload)
         .filter(qid => qid in data)
         .map(qid => ({ id: qid, label: data[qid].label }));
     monarchOrder.push({ monarchy: selected[idx], index: idx, monarchs: ordered });

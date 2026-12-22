@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { extractYear } from './RoyalTreeUtils';
+import { extractYear, mergeMonarchies } from './RoyalTreeUtils';
 import { parseYear } from './royalTreeLayout';
 import SearchPanel from './SearchPanel';
 import SuccessionRail from './SuccessionRail';
@@ -246,6 +246,33 @@ function SyncHarness() {
     </>
   );
 }
+
+describe('rail bars', () => {
+  it('keeps a short reign on top of the longer one beside it', () => {
+    const bar = (id, label, start, end) => ({ id, label, order: 0, start, end, openEnded: false, missing: false, row: 0 });
+    render(<SuccessionRail
+      lanes={[{ monarchy: 'England', color: '#2563eb', rowCount: 1, bars: [bar('Q1', 'Jane', 1553, 1553), bar('Q2', 'Mary', 1553, 1558)] }]}
+      domain={{ start: 1000, end: 2000 }}
+      collapsed={false}
+      onToggle={() => {}}
+      onSelect={() => {}}
+    />);
+    const layer = (name) => Number(screen.getByRole('button', { name }).style.zIndex);
+    expect(layer('Jane, 1553–1553')).toBeGreaterThan(layer('Mary, 1553–1558'));
+  });
+
+  it('leaves out rulers with no person record', () => {
+    const [lane] = buildReignLanes([{ monarchList: ['Q1', 'Q2'], nodes: { Q1: { label: 'Known' } } }], ['Fixture']);
+    expect(lane.monarchs.map((monarch) => monarch.label)).toEqual(['Known']);
+  });
+
+  it('steps from Elizabeth I to James VI and I in England’s succession', () => {
+    const { monarchOrder, successionEdges } = mergeMonarchies([loadMonarchy('England')], ['England']);
+    const labels = monarchOrder[0].monarchs.map((monarch) => monarch.label);
+    expect(labels[labels.indexOf('Elizabeth I of England') + 1]).toBe('James VI and I');
+    expect(successionEdges.some((edge) => edge.source === 'Q7207' && edge.target === JAMES)).toBe(true);
+  });
+});
 
 describe('rail sync', () => {
   it('moves the stepper from a bar and the highlight from the stepper', async () => {

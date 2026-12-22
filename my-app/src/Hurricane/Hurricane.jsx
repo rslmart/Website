@@ -15,7 +15,7 @@ import ControlsFab from "../components/ControlsFab";
 import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
 import { isolateMapControls } from "../hooks/mapControls";
-import CategoryLegend from "./category-legend";
+import CategoryLegend, { DENSITY_COLORS } from "./category-legend";
 import { colorForWind, formatKnots, formatMillibars, statusName } from "./trackSemantics";
 import { SYSTEM_STATUSES, filteredStormData, patchFilterState } from "./filterState";
 
@@ -361,7 +361,7 @@ const getGridLayer = (track_points, settings) => new GridLayer({
     data: track_points,
     pickable: true,
     extruded: true,
-    colorRange: [[255,255,204,128],[255,237,160,128],[254,217,118,128],[254,178,76,128],[253,141,60,128],[252,78,42,128] ,[227,26,28,128],[189,0,38,128],[128,0,38,128]],
+    colorRange: DENSITY_COLORS.map(color => [...color, 128]),
     getPosition: d => [d.longitude, d.latitude],
     ...settings
 });
@@ -372,7 +372,7 @@ const getGridLayerMaxWind = (track_points, settings) => new GridLayer({
     data: track_points,
     pickable: true,
     extruded: true,
-    colorRange: [[255,255,204,128],[255,237,160,128],[254,217,118,128],[254,178,76,128],[253,141,60,128],[252,78,42,128] ,[227,26,28,128],[189,0,38,128],[128,0,38,128]],
+    colorRange: DENSITY_COLORS.map(color => [...color, 128]),
     getPosition: d => [d.longitude, d.latitude],
     getElevationWeight: p => p.wind,
     getColorWeight: p => p.wind,
@@ -1096,7 +1096,7 @@ class Hurricane extends Component {
                         <SourcesPanel embedded dataThrough={this.state.dataThrough} />
                     </MobileDrawer>
                 )}
-                <CategoryLegend isMobile={!!isMobile} />
+                <CategoryLegend isMobile={!!isMobile} plotType={this.state.plotType} />
                 <HelpPanel
                     open={this.state.helpOpen}
                     onOpen={() => this.setState({ helpOpen: true })}
