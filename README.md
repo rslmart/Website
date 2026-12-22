@@ -245,5 +245,5 @@ externally-managed content:
 | `index.html` | `no-cache, no-store, must-revalidate` | n/a |
 
 The root sync deliberately omits `--delete` so it never erases the out-of-band
-content (`hurricane-ir/`, `monarchy/`, the Lambda-written snow JSON). A CloudFront
+content (`hurricane-ir/`, `monarchy/`, the Lambda-written snow and newest-hurricane files). A CloudFront
 `/*` invalidation runs at the end.
