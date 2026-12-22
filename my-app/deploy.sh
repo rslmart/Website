@@ -92,6 +92,9 @@ if $SKIP_BUILD; then
 else
     echo "Building production bundle..."
     npm run build
+    # The build gives copied public/ files a new timestamp, which makes the sync
+    # below re-upload all of them. Restore the originals so it skips unchanged ones.
+    cp -Rp public/. "$BUILD_DIR"/
 fi
 
 if [[ ! -d "$BUILD_DIR" ]]; then

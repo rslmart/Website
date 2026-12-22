@@ -163,6 +163,16 @@ describe('reign lanes', () => {
     expect(segment(france, 'Louis XVIII of France', 1814)).toMatchObject({ end: 1824 });
   });
 
+  it('draws reigns from each country’s own crown title', () => {
+    expect(segment(laneFor('Bohemia'), 'Franz Joseph I of Austria', 1848)).toMatchObject({ end: 1916 });
+    expect(segment(laneFor('Japan'), 'Naruhito', 2019)).toMatchObject({ openEnded: true });
+    const most = ['Bohemia', 'Byzantine', 'Hungary', 'Denmark', 'Japan', 'Ottoman', 'Portugal', 'Russia', 'Spain', 'Sweden'];
+    most.forEach((name) => {
+      const { missing, total } = laneCoverage(laneFor(name));
+      expect(missing.length / total, name).toBeLessThan(0.25);
+    });
+  });
+
   it('keeps Pictish and joint Scottish reigns', () => {
     expect(segment(scotlandLane, 'Bridei II', 635)).toMatchObject({ end: 641 });
     expect(segment(scotlandLane, 'William III of England', 1689)).toMatchObject({ end: 1702 });

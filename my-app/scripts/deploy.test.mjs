@@ -17,6 +17,10 @@ test("normal publication retains old assets and uploads every HTML shell last wi
     assert.ok(assets >= 0 && nonHtml > assets && html > nonHtml && invalidation > html,
         "expected assets, non-HTML, all HTML, then invalidation");
 
+    const restore = script.indexOf('cp -Rp public/. "$BUILD_DIR"/');
+    assert.ok(restore > script.indexOf("npm run build") && restore < assets,
+        "public timestamps are restored so unchanged data is not re-uploaded");
+
     const assetBlock = commandBlock(assets);
     assert.ok(!assetBlock.includes("--delete"), "asset publication must retain previous generations");
     assert.match(assetBlock, /--cache-control "public, max-age=31536000, immutable"/);
