@@ -1,63 +1,69 @@
-"""Fetch monarch portraits from Wikimedia Commons and upload them to S3.
+"""Make the small RoyalTree portraits in a local folder, ready for S3.
 
-The royal-tree charts show a small portrait on each node. Rather than hotlink
-Wikimedia at runtime (discouraged at scale) or commit thousands of images to the
-repo, we mirror the Hurricane page's approach: pre-fetch each portrait once and
-self-host it in the project's S3 bucket, served via CloudFront.
+A person node draws its portrait about 45-60 CSS px wide (85% of the 80x100
+node box), so each portrait is scaled to just cover 128x160 px (enough for a
+2x phone screen at the normal zoom) and saved as WebP at quality 75. England's
+202 portraits come to about 1 MB this way, against 8.2 MB for the old 250 px
+JPEGs under monarchy/.
 
-For each person in data/monarchy_data.json that has an `image` filename we:
-  1. fetch a width-limited thumbnail straight from Commons via the official
-     Special:FilePath endpoint (no HTML scraping, no md5 hashing),
-  2. normalize it to JPEG (RGB) with Pillow, and
-  3. upload it to s3://makoa.link/monarchy/<Qid>.jpg
-     (publicly served via CloudFront at https://makoa.link/monarchy/...).
+For each person with a Commons `image` in the published tree payloads
+(public/royalty/*.json.gz) this writes <out>/<Qid>.webp:
+  1. from the existing full-size copy at https://makoa.link/monarchy/<Qid>.jpg
+     when there is one, otherwise
+  2. from a Commons thumbnail (Special:FilePath at a standard 250 px width),
+     through royaltree.http: the project User-Agent, back-off on 429 and 5xx.
+Work goes England first, then monarchs, then other tree nodes, then the
+extended people that only focus mode shows.
 
-The frontend builds the same key on the fly from the person's Wikidata id
-(RoyalTreeUtils.monarchImageUrl), so no manifest is needed on the client; nodes
-without an uploaded portrait fall back to their solid fill color.
+Resumable: a portrait is done when its file exists. Each file is written to a
+temporary name and renamed only after it encoded, so a failed or interrupted
+fetch leaves nothing behind and is retried on the next run.
 
-The job is resumable: completed Q-IDs are recorded in monarch_images_manifest.json
-and skipped on re-run. Run with the pipeline venv (or uv):
+Finally it writes public/royalty/portraits.gz, the sorted Q-IDs that have
+a file in <out>. The page requests a portrait only for those IDs, so the
+folder must be uploaded before a build with that list is deployed:
 
-    ./.venv/bin/python buildMonarchImages.py
-    uv run python buildMonarchImages.py
+    aws s3 sync <out> s3://makoa.link/monarchy-small/ --exclude "*" \\
+        --include "Q*.webp" --content-type image/webp \\
+        --cache-control "public, max-age=31536000, immutable" --profile makoa
 
-Useful flags: --ids Q102005 (test one), --limit N, --workers N, --dry-run,
---force (ignore manifest), --width PX.
+--dry-run makes no requests and writes nothing. Run with the pipeline venv:
+
+    uv run python buildMonarchImages.py --out ~/scratchpad/royaltree-portraits-small
+
+Other flags: --ids Q102005 (only these), --limit N, --workers N (default 3),
+--max-minutes M (stop starting new portraits after M minutes).
 """
 
 import argparse
+import glob
+import gzip
 import io
 import json
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from urllib.parse import quote
 
-import requests
 from PIL import Image
 
-from royaltree.http import USER_AGENT
+from royaltree import http
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA_PATH = os.path.join(HERE, "data", "monarchy_data.json")
-MANIFEST_PATH = os.path.join(HERE, "monarch_images_manifest.json")
+PUBLIC_DIR = os.path.normpath(os.path.join(HERE, "..", "..", "..", "public", "royalty"))
 
-S3_BUCKET = "makoa.link"
-S3_PREFIX = "monarchy"
-S3_PROFILE = "makoa"
-
-# Portraits render at ~45x70 px on the node; 200 px wide leaves retina headroom
-# while keeping objects tiny.
-THUMB_WIDTH = 200
-JPEG_QUALITY = 82
-
-# Wikimedia requires a descriptive User-Agent; one source: royaltree/http.py.
-HEADERS = {"User-Agent": USER_AGENT}
+# Gzipped JSON, but not named *.json.gz: validate.py and refresh_published.py
+# treat every *.json(.gz) file here as a tree payload.
+LIST_NAME = "portraits.gz"
+BOX = (128, 160)  # scale so the portrait covers this box; never upscale
+WEBP_QUALITY = 75
+EXISTING_BASE = "https://makoa.link/monarchy"
 FILEPATH_BASE = "https://commons.wikimedia.org/wiki/Special:FilePath"
+COMMONS_WIDTH = 250  # a standard thumbnail step, so Commons serves it from cache
+FIRST_TREE = "England"
 
 _print_lock = threading.Lock()
-_manifest_lock = threading.Lock()
 
 
 def log(msg):
@@ -65,131 +71,138 @@ def log(msg):
         print(msg, flush=True)
 
 
-def load_people():
-    with open(DATA_PATH) as fp:
-        return json.load(fp)
+def load_targets():
+    """Return [(qid, commons filename)] for every published person with an
+    image: England first, then monarchs, other nodes, then extended people."""
+    found = {}  # qid -> (rank, filename)
+    for path in sorted(glob.glob(os.path.join(PUBLIC_DIR, "*.json.gz"))):
+        with gzip.open(path) as fp:
+            payload = json.load(fp)
+        england = os.path.basename(path) == FIRST_TREE + ".json.gz"
+        monarchs = {q for row in payload.get("monarchList") or [] for q in
+                    (row if isinstance(row, list) else [row]) if isinstance(q, str)}
+        for part, base in (("nodes", 2), ("extendedNodes", 3)):
+            for person in (payload.get(part) or {}).values():
+                qid, image = person.get("id"), person.get("image")
+                if not qid or not image:
+                    continue
+                rank = 0 if england and part == "nodes" else (1 if qid in monarchs else base)
+                if qid not in found or rank < found[qid][0]:
+                    found[qid] = (rank, image[0])
+    return [(q, f) for q, (r, f) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[0]))]
 
 
-def load_manifest():
-    if os.path.exists(MANIFEST_PATH):
-        with open(MANIFEST_PATH) as fp:
-            return json.load(fp)
-    return {}
+def _image_bytes(resp):
+    """The body if this is a real image response, else None (a 404, or the
+    site's HTML page served in place of a missing key)."""
+    if resp.status_code != 200:
+        return None
+    if not resp.headers.get("Content-Type", "").startswith("image/"):
+        return None
+    return resp.content
 
 
-def save_manifest_entry(manifest, qid, filename):
-    with _manifest_lock:
-        manifest[qid] = {"file": filename, "ts": int(time.time())}
-        tmp = MANIFEST_PATH + ".tmp"
-        with open(tmp, "w") as fp:
-            json.dump(manifest, fp)
-        os.replace(tmp, MANIFEST_PATH)
+def fetch_source(qid, filename):
+    """Return (bytes, source) for the best full-size image, or raise."""
+    data = _image_bytes(http.get(f"{EXISTING_BASE}/{qid}.jpg"))
+    if data:
+        return data, "makoa"
+    name = quote(filename.replace(" ", "_"))
+    resp = http.get(f"{FILEPATH_BASE}/{name}", params={"width": COMMONS_WIDTH})
+    data = _image_bytes(resp)
+    if not data:
+        raise ValueError(f"Commons gave HTTP {resp.status_code} "
+                         f"{resp.headers.get('Content-Type', '')!r}")
+    return data, "commons"
 
 
-def make_s3_client():
-    import boto3
-
-    return boto3.session.Session(profile_name=S3_PROFILE).client("s3")
-
-
-def fetch_jpeg(filename, width):
-    """Fetch a Commons thumbnail and return normalized JPEG bytes, or None."""
-    name = filename.replace(" ", "_")
-    url = f"{FILEPATH_BASE}/{requests.utils.quote(name)}?width={width}"
-    resp = requests.get(url, headers=HEADERS, timeout=60)
-    resp.raise_for_status()
-    with Image.open(io.BytesIO(resp.content)) as img:
-        if img.mode in ("RGBA", "P", "LA"):
-            img = img.convert("RGB")
-        elif img.mode != "RGB":
-            img = img.convert("RGB")
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=JPEG_QUALITY)
-        return buf.getvalue()
+def small_webp(data):
+    """Scale an image so it just covers BOX and encode it as WebP."""
+    with Image.open(io.BytesIO(data)) as img:
+        img.load()
+        img = img.convert("RGBA" if img.mode in ("RGBA", "LA", "P", "PA") else "RGB")
+    scale = min(1.0, max(BOX[0] / img.width, BOX[1] / img.height))
+    if scale < 1.0:
+        size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
+        img = img.resize(size, Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="WEBP", quality=WEBP_QUALITY, method=6)
+    return buf.getvalue()
 
 
-def process_person(person, s3, manifest, width, dry_run):
-    qid = person["id"]
-    filename = person["image"][0]
+def make_portrait(qid, filename, out_dir, deadline=None):
+    if deadline and time.monotonic() > deadline:
+        return "skipped"
     try:
-        jpeg = fetch_jpeg(filename, width)
-    except Exception as exc:  # noqa: BLE001
-        log(f"[{qid}] fetch failed ({filename}): {exc}")
-        return qid, "fetch-error"
-
-    if not jpeg:
-        return qid, "no-image"
-
-    key = f"{S3_PREFIX}/{qid}.jpg"
-    if not dry_run:
-        try:
-            s3.put_object(
-                Bucket=S3_BUCKET,
-                Key=key,
-                Body=jpeg,
-                ContentType="image/jpeg",
-                CacheControl="public, max-age=31536000, immutable",
-            )
-        except Exception as exc:  # noqa: BLE001
-            log(f"[{qid}] upload failed: {exc}")
-            return qid, "upload-error"
-
-    save_manifest_entry(manifest, qid, filename)
-    return qid, "ok"
+        data, source = fetch_source(qid, filename)
+        webp = small_webp(data)
+    except Exception as exc:  # noqa: BLE001 - logged, retried next run
+        log(f"FAILED {qid} ({filename}): {exc}")
+        return "failed"
+    path = os.path.join(out_dir, f"{qid}.webp")
+    tmp = path + ".part"
+    with open(tmp, "wb") as fp:
+        fp.write(webp)
+    os.replace(tmp, path)
+    return source
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--ids", nargs="*", help="Only process these Q-IDs.")
-    ap.add_argument("--limit", type=int, help="Process at most N people.")
-    ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--width", type=int, default=THUMB_WIDTH)
-    ap.add_argument("--dry-run", action="store_true", help="fetch but do not upload")
-    ap.add_argument("--force", action="store_true", help="ignore manifest, reprocess")
-    args = ap.parse_args()
+def write_list(out_dir, targets):
+    """Write the sorted Q-IDs that have a portrait in out_dir."""
+    list_path = os.path.join(PUBLIC_DIR, LIST_NAME)
+    wanted = {q for q, _ in targets}
+    have = sorted(q for q in (os.path.splitext(n)[0] for n in os.listdir(out_dir)
+                              if n.endswith(".webp")) if q in wanted)
+    body = json.dumps(have, separators=(",", ":")).encode()
+    tmp = list_path + ".tmp"
+    with open(tmp, "wb") as fp:
+        fp.write(gzip.compress(body, mtime=0))
+    os.replace(tmp, list_path)
+    return have
 
-    people = load_people()
-    manifest = load_manifest()
 
-    todo = []
-    for person in people.values():
-        qid = person.get("id")
-        if not qid or not person.get("image"):
-            continue
-        if args.ids and qid not in args.ids:
-            continue
-        if not args.force and qid in manifest:
-            continue
-        todo.append(person)
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", required=True, help="folder for <Qid>.webp files")
+    ap.add_argument("--ids", nargs="*", help="only these Q-IDs")
+    ap.add_argument("--limit", type=int, help="at most N new portraits")
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--max-minutes", type=float, help="stop starting new portraits after M minutes")
+    ap.add_argument("--dry-run", action="store_true", help="report only; no requests, no writes")
+    args = ap.parse_args(argv)
 
+    out_dir = os.path.expanduser(args.out)
+    targets = load_targets()
+    have = set()
+    if os.path.isdir(out_dir):
+        have = {os.path.splitext(n)[0] for n in os.listdir(out_dir) if n.endswith(".webp")}
+    todo = [(q, f) for q, f in targets
+            if q not in have and (not args.ids or q in args.ids)]
     if args.limit:
         todo = todo[: args.limit]
+    log(f"{len(targets)} published people with an image, {len(targets) - len(todo)} "
+        f"done or skipped, {len(todo)} to make{' (dry run)' if args.dry_run else ''}")
+    if args.dry_run:
+        for q, f in todo[:20]:
+            log(f"  would make {q} ({f})")
+        return 0
 
-    total = len(people)
-    with_img = sum(1 for p in people.values() if p.get("image"))
-    log(f"{total} people, {with_img} with a portrait, {len(todo)} to fetch"
-        f"{' (dry-run)' if args.dry_run else ''}")
-    if not todo:
-        return
-
-    s3 = None if args.dry_run else make_s3_client()
-
+    os.makedirs(out_dir, exist_ok=True)
+    deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
     counts = {}
-    done = 0
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures = {
-            pool.submit(process_person, p, s3, manifest, args.width, args.dry_run): p
-            for p in todo
-        }
-        for fut in as_completed(futures):
-            _, status = fut.result()
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        futures = [pool.submit(make_portrait, q, f, out_dir, deadline) for q, f in todo]
+        for done, fut in enumerate(as_completed(futures), 1):
+            status = fut.result()
             counts[status] = counts.get(status, 0) + 1
-            done += 1
             if done % 100 == 0:
-                log(f"progress: {done}/{len(todo)}  {counts}")
-
-    log(f"DONE: {done} processed  {counts}")
+                log(f"progress: {done}/{len(todo)} {counts}")
+    listed = write_list(out_dir, targets)
+    log(f"DONE: {counts}; {len(listed)} portraits listed in public/royalty/{LIST_NAME}")
+    log(f"HTTP: {http.STATS.as_dict()}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

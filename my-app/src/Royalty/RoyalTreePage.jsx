@@ -9,7 +9,7 @@ import HomeButton from "../components/HomeButton";
 import ControlsFab from "../components/ControlsFab";
 import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
-import { convertToChart, mergeMonarchies, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
+import { convertToChart, mergeMonarchies, setPortraitIds, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
 import SuccessionRail from './SuccessionRail';
 import { buildReignLanes, railCollapsedForWidth, sharedDomain } from './reignBars';
 import {
@@ -1279,6 +1279,9 @@ class RoyalTree extends Component {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.onGraphKeyDown);
     this.installMeasureHook();
+    // Portraits are optional: without the list every node keeps its colour.
+    const portraits = loadGzipJson(royaltyUrl('portraits.gz'))
+        .then(setPortraitIds, (e) => console.warn('No portrait list:', e.message));
     try {
       const royaltyIndex = readRoyaltyIndex(await loadGzipJson(royaltyUrl('index.json')));
       const monarchyOptions = royaltyIndex.monarchies;
@@ -1294,6 +1297,7 @@ class RoyalTree extends Component {
           ? DEFAULT_MONARCHY
           : monarchyOptions[0];
       this.setState({ monarchyOptions, houseOptions, dataAsOf: dataAsOfText(royaltyIndex) });
+      await portraits;
       await this.loadMonarchies([initial]);
     } catch (error) {
       console.error('Failed to load monarchy index:', error);

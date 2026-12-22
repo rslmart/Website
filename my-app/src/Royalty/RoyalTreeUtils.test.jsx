@@ -10,6 +10,7 @@ import {
     monarchyColors,
     readRoyaltyIndex,
     searchDates,
+    setPortraitIds,
 } from "./RoyalTreeUtils";
 
 function person(id, label, extra = {}) {
@@ -46,7 +47,7 @@ describe("RoyalTree labels, search dates, and BCE tooltips", () => {
         expect(createLabel(caesar)).toBe("Julius Caesar\n101 BCE-45 BCE");
         expect(searchDates(caesar)).toBe("101 BCE–45 BCE");
         expect(searchDates({ label: "Unknown" })).toBe("");
-        expect(monarchImageUrl("Q1048")).toBe("https://makoa.link/monarchy/Q1048.jpg");
+        expect(monarchImageUrl("Q1048")).toBe("https://makoa.link/monarchy-small/Q1048.webp");
         expect(monarchyColors(6)).toBe(monarchyColors(0));
         expect(monarchyColors(-1)).toBe(monarchyColors(5));
     });
@@ -81,7 +82,8 @@ describe("convertToChart", () => {
             family: "Tudor",
             image: ["portrait"],
         }),
-        sib: person("sib", "Sib", { father: "dad", mother: "mom", sibling: ["child"] }),
+        // Has a Commons image but no small portrait was made.
+        sib: person("sib", "Sib", { father: "dad", mother: "mom", sibling: ["child"], image: ["missing.jpg"] }),
         onlyMother: person("onlyMother", "Only mother", { mother: "mom", father: "" }),
         onlyFather: person("onlyFather", "Only father", { father: "dad" }),
         a: person("a", "Ada", { sibling: ["b"] }),
@@ -90,6 +92,7 @@ describe("convertToChart", () => {
     };
 
     it("links spouses, parents, and siblings that the chart does not already connect", () => {
+        setPortraitIds(["child"]);
         const chart = convertToChart(
             data,
             ["child"],
@@ -113,6 +116,8 @@ describe("convertToChart", () => {
         const child = chart.nodes.find(node => node.id === "child");
         expect(child.monarch).toBe(true);
         expect(child.icon.img).toBe(monarchImageUrl("child"));
+        // Only listed portraits are requested; the rest keep their colour.
+        expect(chart.nodes.find(node => node.id === "sib").icon).toBeUndefined();
         expect(child.band).toBe(1);
         const orphan = chart.nodes.find(node => node.id === "orphan");
         expect(orphan.isBridge).toBe(true);

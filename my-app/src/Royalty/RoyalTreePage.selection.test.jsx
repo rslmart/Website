@@ -83,6 +83,7 @@ function mockFetches(overrides = {}) {
         const name = String(url).split("/").at(-1);
         if (name === "index.json") return okJson({ monarchies: MONARCHIES });
         if (name === "houses.json") return { ok: false, status: 404 };
+        if (name === "portraits.gz") return okJson([]);
         const monarchy = name.replace(/\.json\.gz$/, "");
         if (overrides[monarchy]) return overrides[monarchy].promise;
         if (PEOPLE[monarchy]) return okJson(payload(monarchy));

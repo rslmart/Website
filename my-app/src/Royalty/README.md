@@ -89,15 +89,18 @@ A person node looks like:
 ## Portraits
 
 [`Data/buildMonarchImages.py`](Data/buildMonarchImages.py) (run standalone, not
-part of the `royaltree` CLI) takes each person's first Commons image, downloads a 200px
-thumbnail from `commons.wikimedia.org/wiki/Special:FilePath/…`, converts to JPEG,
-and uploads to `s3://makoa.link/monarchy/<Qid>.jpg` (boto3, AWS profile `makoa`).
-Progress is tracked in `Data/monarch_images_manifest.json`. Portraits reach S3
-directly, not through `deploy.sh`.
+part of the `royaltree` CLI) makes a small WebP portrait (covering 128x160 px,
+quality 75, about 5 KB) for each published person with a Commons image. It
+resizes the older full-size copy at `https://makoa.link/monarchy/<Qid>.jpg`
+when there is one and otherwise fetches a Commons thumbnail. Files go to a
+local folder (`--out`), and the script writes `public/royalty/portraits.gz`,
+the Q-IDs that have one. The folder is uploaded to
+`s3://makoa.link/monarchy-small/` by hand (command in the script's docstring),
+**before** a build with the new list is deployed.
 
-The frontend derives the portrait URL purely from the Q-id
-(`https://makoa.link/monarchy/<Qid>.jpg`) — there is no client-side manifest.
-People without an uploaded portrait render as a solid colored node.
+The page loads `portraits.gz` first and requests
+`https://makoa.link/monarchy-small/<Qid>.webp` only for listed people.
+Everyone else renders as a solid coloured node.
 
 ## How the frontend uses it
 
@@ -130,7 +133,7 @@ uv run python -m royaltree build Thailand            # fetch only what the store
 uv run python -m royaltree fetch England --refresh   # refetch people whose Wikidata revision changed
 uv run python -m royaltree split                     # offline, no store needed: houses + all payloads
 uv run python -m royaltree check && uv run python -m royaltree diff   # validate vs HEAD
-uv run python buildMonarchImages.py --dry-run   # (separate) portraits → s3://makoa.link/monarchy/
+uv run python buildMonarchImages.py --out DIR --dry-run   # (separate) small portraits into DIR
 ```
 
 Wikidata entities and labels live in one git-ignored store,

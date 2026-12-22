@@ -82,16 +82,21 @@ export function monarchyColors(index) {
   return MONARCHY_COLORS[((index % MONARCHY_COLORS.length) + MONARCHY_COLORS.length) % MONARCHY_COLORS.length];
 }
 
-// Monarch portraits are pre-fetched from Wikimedia Commons and self-hosted in
-// the project's S3 bucket (served via CloudFront at makoa.link), mirroring the
-// Hurricane page's IR imagery. The object key is just the person's Wikidata id,
-// so the client builds the URL with no manifest; buildMonarchImages.py fetches
-// the Commons thumbnail and uploads it as monarchy/<Qid>.jpg. Nodes without an
-// uploaded portrait simply fall back to their solid fill color.
-const MONARCH_IMAGE_BASE = 'https://makoa.link/monarchy';
+// Portraits are small WebP copies of Wikimedia Commons images, self-hosted in
+// the project's S3 bucket (served via CloudFront at makoa.link) under
+// monarchy-small/<Qid>.webp. Data/buildMonarchImages.py makes them and writes
+// public/royalty/portraits.gz, the Q-IDs that have one. The page loads
+// that list with setPortraitIds before the first chart, and only listed people
+// get a portrait; everyone else keeps their solid fill colour.
+const MONARCH_IMAGE_BASE = 'https://makoa.link/monarchy-small';
+let portraitIds = new Set();
+
+export function setPortraitIds(ids) {
+  portraitIds = new Set(Array.isArray(ids) ? ids : []);
+}
 
 export function monarchImageUrl(id) {
-  return `${MONARCH_IMAGE_BASE}/${id}.jpg`;
+  return `${MONARCH_IMAGE_BASE}/${id}.webp`;
 }
 
 // Stroke for succession ("crown passed") edges - a regal gold, distinct from
@@ -143,7 +148,7 @@ export function convertToChart(
       }
     };
 
-    if (Array.isArray(person.image) && person.image.length > 0) {
+    if (portraitIds.has(person.id)) {
       node.icon = {
         img: monarchImageUrl(person.id),
         width: 45,

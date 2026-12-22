@@ -21,7 +21,7 @@ Python **3.11 or newer** is required (the code uses `match`). The version is
 pinned in [`.python-version`](.python-version) (3.11) and
 [`pyproject.toml`](pyproject.toml) (`requires-python >= 3.11`). Dependencies
 are locked in [`uv.lock`](uv.lock): requests and beautifulsoup4 for the
-pipeline, plus pillow and boto3 for the portrait script. pytest is a dev
+pipeline, plus pillow for the portrait script (boto3 is no longer used by it). pytest is a dev
 dependency (`uv sync` installs it; `requirements.txt` leaves it out).
 
 With [uv](https://docs.astral.sh/uv/) (recommended):
@@ -374,7 +374,6 @@ Committed (inputs to the offline `split`):
   (written sorted by Q-ID).
 - `data/monarchy_family_trees.json`: succession paths per monarchy.
 - `data/monarchy_ancestors.json`: monarchy -> ancestor Q-IDs (feeds `extendedNodes`).
-- `monarch_images_manifest.json`: Q-IDs whose portraits are already uploaded.
 - `../../../public/royalty/*`: the payloads the app fetches.
 
 Git-ignored: `data/royaltree.sqlite*` (the store) and `data/houses.json` (about
@@ -424,21 +423,35 @@ relatives the fresh records newly reference.
 ## Portraits
 
 `buildMonarchImages.py` is a standalone script and not part of the `royaltree` CLI.
-For every person in `data/monarchy_data.json` with a Commons `image`, it
-downloads a 200 px thumbnail from `commons.wikimedia.org/wiki/Special:FilePath/`,
-re-encodes it as JPEG (quality 82) with Pillow, and uploads it with boto3
-(AWS profile `makoa`) to `s3://makoa.link/monarchy/<Qid>.jpg`. Finished Q-IDs
-are recorded in `monarch_images_manifest.json`, so re-runs resume where they
-stopped. `--dry-run` fetches without uploading. `--ids`, `--limit`, `--workers`,
-`--width` and `--force` narrow or override a run.
+For every person with a Commons `image` in the published payloads
+(`public/royalty/*.json.gz`), it writes `<out>/<Qid>.webp`: scaled to just
+cover 128x160 px (a node draws it about 45-60 CSS px wide, so this stays sharp
+on a 2x screen) and saved as WebP quality 75, about 5 KB each. The source is
+the older full-size copy at `https://makoa.link/monarchy/<Qid>.jpg` when one
+exists, otherwise a 250 px Commons thumbnail fetched through `royaltree.http`
+(project User-Agent, back-off on 429 and 5xx). England comes first, then
+monarchs, other nodes, and the extended people that only focus mode shows.
+
+A portrait is done when its file exists. Files are renamed into place only
+after they encode, so a failed fetch is logged (`FAILED ...`) and retried on the
+next run. At the end the script writes `public/royalty/portraits.gz` (gzipped
+JSON, named so `validate.py` does not read it as a payload): the sorted Q-IDs
+with a file in `<out>`. The page requests portraits only for those IDs.
+`--dry-run` makes no requests and writes nothing. `--ids`, `--limit`,
+`--workers` (default 3) and `--max-minutes` narrow a run.
 
 ```bash
-uv run python buildMonarchImages.py --dry-run --limit 5
+uv run python buildMonarchImages.py --out ~/scratchpad/royaltree-portraits-small --dry-run
 ```
 
-The real run writes to the production bucket and needs AWS credentials.
-Run it only deliberately. The manifest currently lags the dataset: it has far
-fewer entries than there are people with images.
+The script never touches AWS. Upload the folder, with approval, **before**
+deploying a build whose `portraits.gz` lists the new files:
+
+```bash
+aws s3 sync ~/scratchpad/royaltree-portraits-small s3://makoa.link/monarchy-small/ \
+    --exclude "*" --include "Q*.webp" --content-type image/webp \
+    --cache-control "public, max-age=31536000, immutable" --profile makoa
+```
 
 ## How the data reaches the site
 
@@ -454,5 +467,7 @@ The pipeline writes only local files. Publishing works like this:
    CloudFront. The root sync runs **without** `--delete`, so payloads removed
    locally stay in the bucket until they are removed by hand.
 
-Portraits bypass `deploy.sh` entirely. `buildMonarchImages.py` uploads them
-straight to `s3://makoa.link/monarchy/`.
+Portraits bypass `deploy.sh` entirely: the folder `buildMonarchImages.py`
+writes is uploaded to `s3://makoa.link/monarchy-small/` by hand (see
+[Portraits](#portraits)). The old 250 px JPEGs under `monarchy/` are no longer
+requested by the page.
