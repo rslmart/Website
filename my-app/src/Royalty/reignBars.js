@@ -10,7 +10,7 @@
 // A dead person's missing end is not an open reign. Nothing here edits the
 // payload.
 
-import { extractYear, monarchyColors, successionIds } from './RoyalTreeUtils';
+import { extractYear, monarchyColors } from './RoyalTreeUtils';
 
 export const RAIL_EXPANDED_MIN_WIDTH = 768;
 const CROWN_OFFICE = /monarch|king|queen|emperor|empress|kaiser|tsar|sultan|shah|pharaoh/i;
@@ -239,7 +239,7 @@ function assignRows(bars) {
 }
 
 function buildLane(name, index, payload) {
-  const ids = successionIds(name, payload);
+  const ids = payload?.monarchList || [];
   const nodes = payload?.nodes || {};
   // A few listed rulers have no person record: nothing to name or open.
   const monarchs = ids.map((id, order) => {

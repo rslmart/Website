@@ -68,6 +68,8 @@ describe('reign lanes', () => {
     const ids = englandLane.monarchs.map((monarch) => monarch.id);
     expect(ids).toEqual(england.monarchList.filter((id) => ids.includes(id)));
     expect(ids).toHaveLength(65);
+    // The source navbox also lists the Scottish-only rulers; none may be an English monarch.
+    expect(england.monarchList).toHaveLength(65);
     const labels = englandLane.monarchs.map((monarch) => monarch.label);
     expect(labels[labels.indexOf('James VI and I') - 1]).toBe('Elizabeth I of England');
     expect(labels).not.toContain('Mary, Queen of Scots');

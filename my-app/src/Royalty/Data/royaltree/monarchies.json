@@ -6,7 +6,21 @@
         "page": "https://en.wikipedia.org/wiki/List_of_English_monarchs",
         "strategy": "navbox",
         "param": "English, Scottish, and British monarchs",
-        "blocklist": ["Oliver_Cromwell", "Richard_Cromwell"]
+        "blocklist": [
+          "Oliver_Cromwell", "Richard_Cromwell", "Kenneth_MacAlpin", "Domnall_mac_Ailpín",
+          "Causantín_mac_Cináeda", "Áed_mac_Cináeda", "Giric", "Eochaid_ab_Rhun",
+          "Donald_II_of_Scotland", "Constantine_II_of_Scotland", "Malcolm_I_of_Scotland", "Indulf",
+          "Dub,_King_of_Scotland", "Cuilén", "Amlaíb,_King_of_Scotland", "Kenneth_II_of_Scotland",
+          "Constantine_III_of_Scotland", "Kenneth_III_of_Scotland", "Malcolm_II_of_Scotland",
+          "Duncan_I_of_Scotland", "Macbeth,_King_of_Scotland", "Lulach", "Malcolm_III_of_Scotland",
+          "Donald_III_of_Scotland", "Duncan_II_of_Scotland", "Edgar,_King_of_Scotland",
+          "Alexander_I_of_Scotland", "David_I_of_Scotland", "Malcolm_IV_of_Scotland",
+          "William_the_Lion", "Alexander_II_of_Scotland", "Alexander_III_of_Scotland",
+          "Margaret,_Maid_of_Norway", "John_Balliol", "Robert_the_Bruce", "David_II_of_Scotland",
+          "Edward_Balliol", "Robert_II_of_Scotland", "Robert_III_of_Scotland", "James_I_of_Scotland",
+          "James_II_of_Scotland", "James_III_of_Scotland", "James_IV", "James_V",
+          "Mary,_Queen_of_Scots"
+        ]
       }
     ]
   },

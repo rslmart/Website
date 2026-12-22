@@ -28,6 +28,8 @@ const byId = (id) => layers().find((l) => l.id === id);
 
 describe("Tides page", () => {
     it("renders CO-OPS arrows under the UTC control with attribution", async () => {
+        // A fixed start time: at slack water a station has no arrow to find.
+        vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 5, 15, 0, 0));
         server.use(http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)));
         render(
             <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
