@@ -71,10 +71,10 @@ def built(**changes):
             "hurricane/polygons/live/A-111.json.gz": b"a",
             "hurricane/polygons/live/B-222.json.gz": b"b",
         },
-        "fileStorms": 400,
         "storms": 2,
         "earliest": "2024-01-01 00:00:00",
         "fromSeason": 2025,
+        "fromSeasonStorms": 117,
         "summary": {"version": "v04r01", "min_season": 2024, "max_season": 2027,
                     "latest_time": "2026-12-13 00:00:00"},
     }
@@ -134,10 +134,10 @@ def test_bad_download_writes_nothing(opener):
 
 
 @pytest.mark.parametrize("changes", [
-    {"fileStorms": 12},
+    {"fromSeasonStorms": 0},
     {"summary": {**built()["summary"], "latest_time": "2026-11-01 00:00:00"}},
     {"earliest": "2024-08-01 00:00:00"},
-], ids=["few-storms", "older-than-published", "misses-fromSeason-start"])
+], ids=["missing-season", "older-than-published", "misses-fromSeason-start"])
 def test_implausible_conversion_writes_nothing(changes):
     store = Store(PUBLISHED)
     with pytest.raises(refresh.RefreshError):
@@ -220,6 +220,7 @@ def test_output_matches_the_manual_converter_for_the_same_storms(tmp_path):
     manual_latest = load(manual / "latest.json.gz")
     live_latest = load(live / "hurricane" / "latest.json.gz")
     assert live_latest["fromSeason"] == manual_latest["fromSeason"] == report["fromSeason"]
+    assert report["fromSeasonStorms"] == sum(s["season"] == report["fromSeason"] for s in manual_latest["storms"])
     assert live_latest["storms"], "the fixture has storms from fromSeason on"
     assert any("polygon_key" in entry for entry in live_latest["storms"])
     assert len(live_latest["storms"]) == len(manual_latest["storms"])

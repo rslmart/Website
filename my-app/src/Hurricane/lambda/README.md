@@ -42,7 +42,7 @@ It converts with the manual build's own code (`read_storms`, `split_storms`,
    (body length equals `Content-Length`), at least 500 KB, and starts with
    the NetCDF4/HDF5 signature.
 3. If its SHA-256 equals `latestSourceSha256` in `meta.json`, writes nothing.
-4. Converts it and stops if the file has fewer than 200 storms, runs through
+4. Converts it and stops if the file has fewer than 60 storms in `fromSeason`, runs through
    an earlier date than the published `dataThrough`, or does not reach back
    to 1 July of the year before `fromSeason` (where a southern season starts).
 5. Puts the polygon files, then `latest.json.gz`, then `meta.json`, each as
@@ -51,6 +51,8 @@ It converts with the manual build's own code (`read_storms`, `split_storms`,
    `/hurricane/meta.json`.
 
 Any failure raises; async retries are 0 and the next day's run tries again.
+The exception is a failed invalidation: it is not repeated, and the one-hour
+cache expires by itself.
 `{"force": true}` republishes an unchanged source, for after a change to the
 converter code.
 

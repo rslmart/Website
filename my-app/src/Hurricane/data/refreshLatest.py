@@ -26,7 +26,7 @@ or deleted, need no invalidation, and stay apart from the core's polygons/.
 
 Nothing is published when the download fails, is cut short, is under
 MIN_SOURCE_BYTES or is not a NetCDF4 file, or when the converted file has
-fewer than MIN_STORMS storms, runs through an earlier date than the published
+fewer than MIN_SEASON_STORMS storms in fromSeason, runs through an earlier date than the published
 data, or does not reach back to the start of fromSeason.
 
 Local run, with a folder standing in for the bucket (it must already hold
@@ -55,9 +55,10 @@ META_KEY = "hurricane/meta.json"
 # polygon_key is the file name under hurricane/polygons/ that the page loads.
 POLYGON_PREFIX = "hurricane/polygons/"
 LIVE_DIR = "live/"
-# The real file is about 1.5 MB with about 400 storms (three years).
+# The real file is about 1.5 MB. A completed season has had 88 or more storms
+# since 1980, and fromSeason is always complete.
 MIN_SOURCE_BYTES = 500_000
-MIN_STORMS = 200
+MIN_SEASON_STORMS = 60
 HDF5_MAGIC = b"\x89HDF\r\n\x1a\n"
 CACHE_CONTROL = "public, max-age=3600"
 INVALIDATE = ["/" + LATEST_KEY, "/" + META_KEY]
@@ -96,7 +97,7 @@ def check_source(body):
 def convert(body):
     """Convert source bytes as the manual build does. Returns a dict with the
     latest.json.gz bytes, {object key: polygon gzip bytes} for its storms, the
-    file's storm count, its earliest track point, fromSeason and the
+    file's earliest track point, fromSeason with its storm count, and the
     read_storms summary.
     """
     import convertIbtracsToJson as conv  # numpy and netCDF4 load only here
@@ -121,10 +122,10 @@ def convert(body):
     return {
         "latest": latest,
         "polygons": polygons,
-        "fileStorms": len(entries),
         "storms": len(document["storms"]),
         "earliest": min(entry["points"]["date_time"][0] for entry in entries),
         "fromSeason": document["fromSeason"],
+        "fromSeasonStorms": sum(e["season"] == document["fromSeason"] for e in entries),
         "summary": summary,
     }
 
@@ -142,8 +143,8 @@ def run(store, invalidate, fetch=download, build=convert, force=False, now=None)
     built = build(body)
     summary = built["summary"]
     data_through = summary["latest_time"].split(" ")[0]
-    if built["fileStorms"] < MIN_STORMS:
-        raise RefreshError(f"only {built['fileStorms']} storms in the source")
+    if built["fromSeasonStorms"] < MIN_SEASON_STORMS:
+        raise RefreshError(f"only {built['fromSeasonStorms']} storms in season {built['fromSeason']}")
     if data_through < published.get("dataThrough", ""):
         raise RefreshError(f"source runs through {data_through}, before the published {published['dataThrough']}")
     # The page takes fromSeason on from this file alone, so the file must
