@@ -166,6 +166,8 @@ describe('reign lanes', () => {
   it('draws reigns from each country’s own crown title', () => {
     expect(segment(laneFor('Bohemia'), 'Franz Joseph I of Austria', 1848)).toMatchObject({ end: 1916 });
     expect(segment(laneFor('Japan'), 'Naruhito', 2019)).toMatchObject({ openEnded: true });
+    // Not his Danish reign, 1912-1947.
+    expect(segment(laneFor('Iceland'), 'Christian X of Denmark', 1918)).toMatchObject({ end: 1944 });
     const most = ['Bohemia', 'Byzantine', 'Hungary', 'Denmark', 'Japan', 'Ottoman', 'Portugal', 'Russia', 'Spain', 'Sweden'];
     most.forEach((name) => {
       const { missing, total } = laneCoverage(laneFor(name));

@@ -117,7 +117,7 @@ const FALLBACK_TITLES = {
   han: ['emperor of china', 'chinese sovereign'],
   'holy roman empire': ['carolingian roman emperor'],
   hungary: ['apostolic king of hungary', 'grand prince of the hungarians'],
-  iceland: ['monarch of norway', 'monarch of denmark'],
+  iceland: ['monarch of iceland'],
   ilkhanate: ['ilkhan', 'khan'],
   japan: ['emperor of japan', 'empress regnant of japan'],
   joseon: ['king of joseon dynasty', 'emperor of korea'],
