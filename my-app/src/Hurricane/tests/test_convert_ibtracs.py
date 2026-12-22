@@ -340,7 +340,7 @@ def test_polygons_are_split_from_the_core(conversion, tmp_path_factory):
     assert sorted(p.name for p in (out_dir / "polygons").iterdir()) == sorted(f"{key}.json.gz" for key in with_radii)
 
 
-def test_latest_holds_the_opening_seasons_from_the_core(conversion, tmp_path_factory):
+def test_latest_holds_the_opening_seasons_from_the_core(tmp_path_factory):
     out_dir = tmp_path_factory.mktemp("latest")
     run_converter(FIXTURE_NC, out_dir)
     core = json.loads(gzip.decompress((out_dir / "core.json.gz").read_bytes()))["storms"]

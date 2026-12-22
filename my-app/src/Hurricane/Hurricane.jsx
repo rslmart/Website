@@ -710,14 +710,16 @@ class Hurricane extends Component {
 
     matchCount() {
         const { name, plotType, stormInfo, loading, data } = this.state;
-        return name && plotType === PLOT_TYPES.STORM && !stormInfo && !loading && !this.olderPending()
+        return name && plotType === PLOT_TYPES.STORM && !stormInfo && !loading && !this.olderSeasons()
             ? Object.keys(data).length : null;
     }
 
-    // The filters reach seasons the core has not delivered yet.
-    olderPending() {
-        const { loading, coreLoading, minYear, openingSeason } = this.state;
-        return !loading && coreLoading && Number(minYear) < Number(openingSeason);
+    // "loading" or "failed" while the filters reach seasons the core has not
+    // delivered, so the panel gives no count it cannot stand behind.
+    olderSeasons() {
+        const { loading, coreLoading, coreError, minYear, openingSeason } = this.state;
+        if (loading || Number(minYear) >= Number(openingSeason)) return null;
+        return coreLoading ? "loading" : coreError ? "failed" : null;
     }
 
     onSettingsChange = (evt, settings) => {
@@ -1065,10 +1067,12 @@ class Hurricane extends Component {
                             : `Loading global storm data…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
                     </div>
                 )}
-                {!this.state.loading && (this.state.coreLoading || this.state.coreError) && (
+                {!this.state.loading && (this.state.coreLoading || this.state.coreError) && !(isMobile && this.state.stormInfo) && (
                     <div role="status" style={{
                         position: 'absolute',
-                        bottom: '8px',
+                        // Above the map credits on phones.
+                        bottom: isMobile ? '56px' : '8px',
+                        pointerEvents: 'none',
                         left: '50%',
                         transform: 'translateX(-50%)',
                         backgroundColor: 'var(--color-surface)',
@@ -1123,7 +1127,8 @@ class Hurricane extends Component {
                         basinOptions={BASINS}
                         name={this.state.name}
                         matchCount={this.matchCount()}
-                        olderPending={this.olderPending()}
+                        olderSeasons={this.olderSeasons()}
+                        openingSeason={this.state.openingSeason}
                         systemStatus={this.state.systemStatus}
                         systemStatusOptions={SYSTEM_STATUSES}
                         minYear={this.state.minYear}
@@ -1199,7 +1204,8 @@ class Hurricane extends Component {
                             basinOptions={BASINS}
                             name={this.state.name}
                         matchCount={this.matchCount()}
-                        olderPending={this.olderPending()}
+                        olderSeasons={this.olderSeasons()}
+                        openingSeason={this.state.openingSeason}
                             systemStatus={this.state.systemStatus}
                             systemStatusOptions={SYSTEM_STATUSES}
                             minYear={this.state.minYear}

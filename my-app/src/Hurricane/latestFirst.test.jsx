@@ -95,6 +95,7 @@ describe("latest seasons first", () => {
         await renderOpeningMap();
         fireEvent.change(screen.getByRole("textbox", { name: "Name:" }), { target: { value: "OLD" } });
         expect(screen.getByText("Searching older seasons…")).toBeInTheDocument();
+        expect(screen.getByText("Seasons before 2026 are still loading…")).toBeInTheDocument();
         expect(screen.queryByText("No storms match")).toBeNull();
 
         releaseCore();
@@ -107,6 +108,12 @@ describe("latest seasons first", () => {
         serve({ core: () => new HttpResponse(null, { status: 500 }) });
         await renderOpeningMap();
         expect(await screen.findByText("Seasons before 2026 could not load. Showing 2026 on.")).toBeInTheDocument();
+        const name = screen.getByRole("textbox", { name: "Name:" });
+        fireEvent.change(name, { target: { value: "OLD" } });
+        expect(screen.getByText("Seasons before 2026 could not load.")).toBeInTheDocument();
+        expect(screen.queryByText("No storms match")).toBeNull();
+        fireEvent.change(name, { target: { value: "" } });
+        expect(screen.queryByText("Seasons before 2026 could not load.")).toBeNull();
         act(() => scatter().props.onClick({ object: scatter().props.data[0] }));
         expect(screen.getByRole("heading", { name: /NEWBIE 2026/ })).toBeInTheDocument();
     });
