@@ -407,6 +407,17 @@ Rows never expire on their own. To pick up Wikidata edits for a tree:
 
 Labels of non-person items (places, titles) are not revision-checked yet.
 
+**Parent ranks on legacy rows.** `parse_person` used to take the first father
+or mother claim whatever its rank. It now takes the single best-rank one, as
+the WDQS path does, but most stored `person` rows predate that and still feed
+the parents of people with no typed parent. [`royaltree/parent_fixes.json`](royaltree/parent_fixes.json)
+lists the 133 such parents that Wikidata marked deprecated or outranked on
+2026-12-22, as `{qid: {field: [was, now]}}` (`now` null: no best-rank
+parent, an unknown value or a tie). `merge_person` applies it to every legacy
+row it merges, only when the row still holds `was`, so a rebuild keeps the
+fix; a typed best-rank parent still wins. `tests/test_parent_ranks.py`
+checks every published copy and `data/monarchy_data.json` against it.
+
 **Conflicting legacy snapshots.** A person cached by several old trees could
 hold different snapshots, and `import-legacy` kept only one (the published one,
 else the newest file), often an older snapshot with fewer siblings or children.

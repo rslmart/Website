@@ -58,10 +58,8 @@ def _load_people(store, qids):
     legacy = store.get("person", qids)
     out = {}
     for qid in qids:
-        if qid in typed:
-            out[qid] = wdqs.merge_person(typed[qid], legacy.get(qid))
-        elif qid in legacy:
-            out[qid] = legacy[qid]
+        if qid in typed or qid in legacy:
+            out[qid] = wdqs.merge_person(typed.get(qid), legacy.get(qid))
     return out
 
 

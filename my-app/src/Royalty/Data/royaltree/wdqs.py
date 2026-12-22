@@ -34,6 +34,7 @@ Labels and descriptions are a separate query. If WDQS does not answer,
 ``fetch_labels`` falls back to ``wbgetentities``.
 """
 import json
+import os
 import re
 
 from royaltree import http, wikidata
@@ -558,14 +559,49 @@ def to_person(rec):
     return out
 
 
+PARENT_FIXES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parent_fixes.json")
+_parent_fixes = None
+
+
+def parent_fixes():
+    """``{qid: {"mother"|"father": [was, now]}}`` from ``parent_fixes.json``.
+
+    Kind ``person`` rows came from ``parse_person`` when it took the first
+    father or mother claim whatever its rank. Most published people have no
+    typed parents, so those rows are still the source. Each entry is a parent
+    Wikidata marks deprecated or outranks (checked 2026-12-22). ``now`` is the
+    single best-rank QID, or null for none, unknown or a tie.
+    """
+    global _parent_fixes
+    if _parent_fixes is None:
+        with open(PARENT_FIXES_PATH, encoding="utf-8") as handle:
+            _parent_fixes = json.load(handle)
+    return _parent_fixes
+
+
+def fix_legacy_parents(rec, qid):
+    """Replace a listed wrong parent on a legacy record. Any other value stays."""
+    for field, (was, now) in (parent_fixes().get(qid) or {}).items():
+        if rec.get(field) != was:
+            continue
+        if now is None:
+            rec.pop(field)
+        else:
+            rec[field] = now
+    return rec
+
+
 def merge_person(typed, legacy=None):
     """Typed fields win. A typed tie or unknown clears a legacy single value.
+
+    A legacy parent listed in ``parent_fixes.json`` is corrected first.
 
     Fields the typed record does not mention stay on the legacy row, so an
     image or place parsed earlier is not dropped just because this query did
     not ask for it.
     """
-    out = dict(legacy or {})
+    qid = (legacy or {}).get("id") or (typed or {}).get("id")
+    out = fix_legacy_parents(dict(legacy or {}), qid)
     if not typed:
         return out
     projected = to_person(typed)

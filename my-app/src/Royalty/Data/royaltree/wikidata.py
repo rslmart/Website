@@ -56,6 +56,23 @@ def entity_label(item_data):
   return (item_data or {}).get("labels", {}).get("en", {}).get("value")
 
 
+def best_item(claim_list):
+  """The single best-rank item QID, as the WDQS path picks it.
+
+  Deprecated claims are never used and preferred beats normal. A tie, an
+  unknown value or novalue at the best rank gives None, not the first claim.
+  """
+  live = [claim for claim in claim_list if claim.get("rank") != "deprecated"]
+  best = [claim for claim in live if claim.get("rank") == "preferred"] or live
+  if len(best) != 1:
+    return None
+  snak = best[0].get("mainsnak") or {}
+  if snak.get("snaktype", "value") != "value":
+    return None
+  value = (snak.get("datavalue") or {}).get("value")
+  return value.get("id") if isinstance(value, dict) else None
+
+
 def parse_person(item_data):
   """Wikidata entity JSON -> the pipeline's person record (empty dict if None)."""
   person = {}
@@ -77,10 +94,15 @@ def parse_person(item_data):
             case "P69" | "P106" | "P27" | "P40" | "P26" | "P451" | "P1412" | "P3373" | "P140":
               person[p] = [claim["mainsnak"]["datavalue"]["value"]["id"] for claim in
                            claim_list]
-            # Single-valued ID claims: father (P22), mother (P25),
-            # place of birth (P19), place of death (P20), place of burial (P119),
-            # family (P53), cause of death (P509), sex or gender (P21).
-            case "P22" | "P25" | "P19" | "P20" | "P119" | "P53" | "P509" | "P21":
+            # Father (P22) and mother (P25): the one best-rank value.
+            case "P22" | "P25":
+              parent = best_item(claim_list)
+              if parent:
+                person[p] = parent
+            # Other single-valued ID claims: place of birth (P19), place of
+            # death (P20), place of burial (P119), family (P53), cause of
+            # death (P509), sex or gender (P21).
+            case "P19" | "P20" | "P119" | "P53" | "P509" | "P21":
               person[p] = claim_list[0]["mainsnak"]["datavalue"]["value"]["id"]
             case "P18" | "P109" | "P1442":  # image, signature, image of grave
               person[p] = [claim["mainsnak"]["datavalue"]["value"] for claim in claim_list]

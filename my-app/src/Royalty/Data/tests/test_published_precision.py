@@ -99,6 +99,12 @@ def _copies(files, qid):
     return found
 
 
+def _signed(date):
+    """The build publishes wikibase:timeValue without the leading "+" (since the
+    2026-11-19 rebuild); validate.py and the page read both forms."""
+    return {**date, "time": wdqs.published_time(date["time"])}
+
+
 def _same(people):
     blobs = {json.dumps(person, sort_keys=True) for person in people}
     assert len(blobs) == 1
@@ -114,7 +120,7 @@ def test_published_precision_rows_match_wikidata():
 
     ealdgyth = [person for sections in copies["Q462856"].values() for person in sections.values()]
     _same(ealdgyth)
-    birth, death = ealdgyth[0]["date of birth"], ealdgyth[0]["date of death"]
+    birth, death = _signed(ealdgyth[0]["date of birth"]), _signed(ealdgyth[0]["date of death"])
     assert birth == {"time": "+1100-01-01T00:00:00Z", "precision": 7}
     assert death == {"time": "+1100-01-01T00:00:00Z", "precision": 7}
     assert wdqs.format_date(birth) == "c. 12th century"
@@ -125,7 +131,7 @@ def test_published_precision_rows_match_wikidata():
     older = [person for sections in copies["Q3495067"].values() for person in sections.values()]
     _same(older)
     assert len(older) == 23
-    birth = older[0]["date of birth"]
+    birth = _signed(older[0]["date of birth"])
     assert birth == {"time": "+0990-01-01T00:00:00Z", "precision": 8}
     assert wdqs.format_date(birth) == "990s"
     assert "date of death" not in older[0]
@@ -134,7 +140,7 @@ def test_published_precision_rows_match_wikidata():
 
     charles = [person for sections in copies["Q43274"].values() for person in sections.values()]
     _same(charles)
-    assert charles[0]["date of birth"] == {"time": "+1948-11-14T00:00:00Z", "precision": 11}
+    assert _signed(charles[0]["date of birth"]) == {"time": "+1948-11-14T00:00:00Z", "precision": 11}
     assert "date of death" not in charles[0]
     assert charles[0]["father"] == "Q80976" and charles[0]["mother"] == "Q9682"
     assert charles[0]["image"] == ["King Charles III (July 2023).jpg"]
@@ -147,7 +153,7 @@ def test_published_precision_rows_match_wikidata():
 
     carl = [person for sections in copies["Q45068"].values() for person in sections.values()]
     _same(carl)
-    assert carl[0]["date of birth"] == {"time": "+1946-04-30T00:00:00Z", "precision": 11}
+    assert _signed(carl[0]["date of birth"]) == {"time": "+1946-04-30T00:00:00Z", "precision": 11}
     assert "date of death" not in carl[0]
     assert carl[0]["father"] == "Q347374" and carl[0]["mother"] == "Q57626"
     assert carl[0]["image"][0] == "Crafoord Prize D81 9141 (42282165922) (cropped).jpg"

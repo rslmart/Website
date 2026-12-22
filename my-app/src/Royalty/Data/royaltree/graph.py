@@ -70,10 +70,8 @@ class Retriever:
         typed = self.store.get(wdqs.KIND, qids)
         legacy = self.store.get("person", qids)
         for qid in qids:
-            if qid in typed:
-                self.cache[qid] = wdqs.merge_person(typed[qid], legacy.get(qid))
-            elif qid in legacy:
-                self.cache[qid] = legacy[qid]
+            if qid in typed or qid in legacy:
+                self.cache[qid] = wdqs.merge_person(typed.get(qid), legacy.get(qid))
 
     def _fetch_typed(self, qids):
         """Store kind ``wdqs`` from the facts query. Kind ``person`` is left as it was.

@@ -40,6 +40,8 @@ WHERE = {
         "House_of_Estridsen.json.gz": {"nodes"},
         "House_of_Griffins.json.gz": {"nodes"},
         "House_of_Mecklenburg.json.gz": {"nodes"},
+        # The 2026-11-19 rebuild reaches her from Günther IV through correct links.
+        "House_of_Schwarzburg.json.gz": {"nodes"},
         "House_of_Welf.json.gz": {"nodes"},
         "House_of_Wettin.json.gz": {"nodes"},
         "House_of_Wittelsbach.json.gz": {"nodes"},
@@ -91,7 +93,7 @@ def test_published_mothers_match_best_rank():
         for name, sections in where.items():
             assert copies[qid][name].keys() == sections
 
-    expected_counts = {"Q462856": 1, "Q272326": 12, "Q259077": 6, "Q2634369": 24}
+    expected_counts = {"Q462856": 1, "Q272326": 12, "Q259077": 6, "Q2634369": 25}
     for qid, mother in MOTHER.items():
         people = [person for sections in copies[qid].values() for person in sections.values()]
         assert len(people) == expected_counts[qid]
