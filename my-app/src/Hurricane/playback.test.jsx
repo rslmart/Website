@@ -42,7 +42,7 @@ async function openStorm(storm, { reducedMotion = false } = {}) {
     }
     server.use(
         http.get("*/hurricane/latest.json.gz", () => HttpResponse.json({ fromSeason: 2025, storms: [NEW] })),
-        http.get("*/hurricane/core.json.gz", () => HttpResponse.json({ storms: [OLD, NEW] })),
+        http.get("*/hurricane/core.json.gz", () => HttpResponse.json({ storms: [storm, NEW] })),
         http.get("*/hurricane/meta.json", () => HttpResponse.json({ minSeason: 1960, maxSeason: 2027, dataThrough: "2026-09-01" })),
         http.get("*/hurricane/gridsat/frames.json", () => HttpResponse.json({ frames: [] })),
     );
@@ -107,6 +107,20 @@ describe("storm playback", () => {
         play();
         expect(screen.queryByRole("img")).toBeNull();
         expect(screen.getByText("Loading imagery…")).toBeInTheDocument();
+    });
+
+    it("loads again for a neighbouring point that shares the same image file", async () => {
+        // 06:00 and 06:30 both snap to the 06:00 frame.
+        const TWIN = { ...OLD, points: { ...OLD.points, date_time: ["2005-09-01 06:00:00", "2005-09-01 06:30:00", "2005-09-01 12:00:00"] } };
+        await openStorm(TWIN);
+        const first = document.querySelector("img[aria-hidden]");
+        fireEvent.load(first);
+        fireEvent.click(screen.getByRole("button", { name: "Next track point" }));
+        const second = document.querySelector("img[aria-hidden]");
+        expect(second.src).toBe(first.src);
+        expect(second).not.toBe(first);
+        fireEvent.load(second);
+        expect(screen.queryByText("Loading imagery…")).toBeNull();
     });
 
     it("fetches the next points' images ahead, only while playing", async () => {

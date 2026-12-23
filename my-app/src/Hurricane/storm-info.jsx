@@ -162,7 +162,8 @@ function SatelliteImage({ stormInfo, pointInfo, playing, onSettled }) {
             )}
             {held && <img src={held.src} alt={held.alt} style={{ width: "100%", maxWidth: 300, display: "block" }} />}
             <img
-                key={url}
+                // Neighbouring points can share a file; a new element loads again.
+                key={`${irKey}|${url}`}
                 src={url}
                 alt={alt}
                 aria-hidden={showing.ready ? undefined : true}
@@ -196,17 +197,19 @@ function StormInfo(props) {
         playing, onTogglePlay, onImageSettled,
     } = props;
 
-    // url -> Image. Holding them keeps the browser from dropping the download.
+    // url -> Image for the points ahead, so each is fetched once.
     const preloaded = React.useRef(new Map());
     React.useEffect(() => {
         if (!playing || (embedded && collapsed)) return;
+        const ahead = new Map();
         for (const point of stormInfo.track_points.slice(selectedPoint + 1, selectedPoint + 1 + PRELOAD_POINTS)) {
             const [url] = buildIrCandidateUrls(stormInfo, point);
-            if (!url || preloaded.current.has(url)) continue;
-            const image = new Image();
-            image.src = url;
-            preloaded.current.set(url, image);
+            if (!url || ahead.has(url)) continue;
+            const image = preloaded.current.get(url) || new Image();
+            if (!image.src) image.src = url;
+            ahead.set(url, image);
         }
+        preloaded.current = ahead;
     }, [playing, collapsed, stormInfo, selectedPoint]);
 
     function getColorToHex(windSpeed) {
@@ -380,7 +383,7 @@ function StormInfo(props) {
                         type="button"
                         onClick={onTogglePlay}
                         aria-label={playing ? "Pause storm track" : "Play storm track"}
-                        style={embedded ? tapButton : undefined}
+                        style={embedded ? { ...tapButton, minWidth: 64, fontSize: 14 } : undefined}
                     >{playing ? "Pause" : "Play"}</button>
                 )}
             </div>
