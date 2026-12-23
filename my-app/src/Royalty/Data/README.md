@@ -241,9 +241,11 @@ realms' monarchs, regents, consorts, pretenders) and block them by title. The
 2026-12-23 trees block: Kievan Rus, Olga of Kiev (regent); Ptolemaic, the 11
 wives the "Rulers and consorts" list names only as consorts (Thaïs, Artakama,
 Eurydice, Berenice I, Arsinoe I-III, Berenice II, Cleopatra I, Cleopatra IV,
-Cleopatra Selene); Savoy, Thomas II (regent) and Thomas Francis of Carignano.
+Cleopatra Selene) and Ptolemy Apion, king of Cyrene; Savoy, Thomas II (regent) and Thomas Francis of Carignano.
 Sicily and Goryeo block no one (Goryeo's table-header links and Ptolemaic's
 Cyrene and Cleopatra VI are dropped by the humans-only filter).
+Vseslav of Polotsk, who held Kiev in 1068-1069, is only in a note of the source
+table, so the Kievan Rus list misses him.
 
 **Adding a tree to a stale store.** `build` rewrites the combined files from
 every tree in the store, so on a store that predates hand-checked corrections it

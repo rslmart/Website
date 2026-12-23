@@ -71,6 +71,10 @@ describe('reign lanes', () => {
     expect(monarchList.filter((id) => ['Q517', 'Q183579', 'Q93427', 'Q51056'].includes(id))).toEqual([]);
   });
 
+  it('leaves Ptolemy Apion, king of Cyrene, out of the Egyptian succession', () => {
+    expect(loadMonarchy('Ptolemaic').monarchList).not.toContain('Q886894');
+  });
+
   it('lists England’s 65 English and British monarchs in order, with open ends flagged', () => {
     const ids = englandLane.monarchs.map((monarch) => monarch.id);
     // The source navbox also lists the Scottish-only rulers; none may be an English monarch.
