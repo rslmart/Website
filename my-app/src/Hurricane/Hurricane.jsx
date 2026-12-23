@@ -241,6 +241,31 @@ export function lastFixDate(storms) {
     return last.slice(0, 10);
 }
 
+// ?storm=SID&pt=n. pt indexes the full track; a missing or malformed pt is 0.
+function readStormLink(search) {
+    const params = new URLSearchParams(search);
+    const sid = params.get("storm");
+    if (!sid) return null;
+    const pt = params.get("pt") || "";
+    return { sid, pt: /^\d+$/.test(pt) ? Number(pt) : 0 };
+}
+
+// Replaces the current entry, so stepping never adds history and Back still
+// leaves the page. Other parameters, the hash and the router's state stay.
+function writeStormLink(storm, point) {
+    const url = new URL(window.location.href);
+    if (storm) {
+        url.searchParams.set("storm", storm.id);
+        url.searchParams.set("pt", String(point));
+    } else {
+        url.searchParams.delete("storm");
+        url.searchParams.delete("pt");
+    }
+    if (url.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", url.href);
+    }
+}
+
 // Re-exported so storm-info can colour a point. Null wind is gray, not a category.
 export const getColorFromWindSpeed = colorForWind;
 
@@ -506,6 +531,9 @@ class Hurricane extends Component {
     gridsatMissed = {};
     // polygon_key -> pending or settled fetch, so reopening a storm is free.
     polygonFetches = {};
+    // The ?storm= link, until it opens a storm or is found missing.
+    link = readStormLink(window.location.search);
+    stormTitle = React.createRef();
 
     state = {
         height: 0,
@@ -592,6 +620,8 @@ class Hurricane extends Component {
         // { key, points } for the last polygon file that arrived. Drawn only
         // while that storm is the open one.
         polygons: null,
+        // What happened to a ?storm= link that has not opened yet.
+        linkNote: "",
         stormSheetCollapsed: false,
         selectedPoint: 0,
         filterPanelOpen: true,
@@ -708,6 +738,8 @@ class Hurricane extends Component {
                         && point.latitude === clicked.latitude)
                     : -1;
                 partial.selectedPoint = index >= 0 ? index : 0;
+                partial.controlsDrawerOpen = false;
+                partial.linkNote = "";
             }
             const layers = this.layersFor({ ...prev, ...partial });
             // One storm left by the name search: bring it into view.
@@ -722,6 +754,52 @@ class Hurricane extends Component {
             return { ...partial, ...layers };
         });
     };
+
+    // A search result opens through the same path as a click on its first
+    // point, then focus moves to the storm panel's title.
+    openFromSearch = (storm) => {
+        this.focusStormTitle = true;
+        this.onChange({ target: { name: "selectStorm", value: storm.track_points[0] } });
+    };
+
+    // Opens the ?storm= link once its storm is here. A storm the latest file
+    // lacks waits for the core; it is missing only when the core is in or failed.
+    applyLink() {
+        const link = this.link;
+        if (!link || this.state.loadError) return;
+        const storms = this.state.storms;
+        const storm = Object.prototype.hasOwnProperty.call(storms, link.sid) ? storms[link.sid] : null;
+        const sid = link.sid.slice(0, 40);
+        if (this.state.stormInfo) {
+            this.link = null;
+        } else if (storm) {
+            this.link = null;
+            const point = link.pt < storm.track_points.length ? link.pt : 0;
+            this.setState({ helpOpen: false });
+            this.onChange({ target: { name: "selectStorm", value: storm.track_points[point] } });
+        } else if (this.state.coreLoading) {
+            this.setState({ linkNote: `Opening storm ${sid} once older seasons load…` });
+        } else {
+            this.link = null;
+            this.setState({ linkNote: this.state.coreError
+                ? `Storm ${sid} is not in the seasons that loaded.`
+                : `No storm ${sid} in the data.` });
+        }
+    }
+
+    // A name, or one season the visitor chose: every match, newest first. Kept while
+    // the filtered storms are the same object, so a map pan does not re-sort.
+    searchResults() {
+        const { name, minYear, maxYear, yearsChosen, plotType, stormInfo, loading, data } = this.state;
+        if (plotType !== PLOT_TYPES.STORM || stormInfo || loading
+            || !(name || (yearsChosen && Number(minYear) === Number(maxYear)))) return null;
+        if (this.resultsFor !== data) {
+            this.resultsFor = data;
+            this.results = Object.values(data).sort((a, b) =>
+                b.track_points[0].date_time.localeCompare(a.track_points[0].date_time));
+        }
+        return this.results;
+    }
 
     matchCount() {
         const { name, plotType, stormInfo, loading, data } = this.state;
@@ -868,7 +946,7 @@ class Hurricane extends Component {
             if (this._unmounted) return;
             this.setState(latest
                 ? { coreLoading: false, coreError: error.message }
-                : { loading: false, coreLoading: false, loadError: error.message });
+                : { loading: false, coreLoading: false, loadError: error.message }, () => this.applyLink());
         }
     }
 
@@ -892,7 +970,7 @@ class Hurricane extends Component {
                     ...layers,
                     ...(waited ? { viewState: this.viewStateForStorm(found[0], true) } : {}),
                 };
-            });
+            }, () => this.applyLink());
             return;
         }
         // Open on the year the data runs through, plus the southern season
@@ -921,6 +999,7 @@ class Hurricane extends Component {
         }), () => {
             // Runs the first filter, and any name typed during the download.
             this.onChange({ target: { name: "name", value: this.state.name } });
+            this.applyLink();
         });
     }
 
@@ -928,6 +1007,14 @@ class Hurricane extends Component {
         const storm = this.state.stormInfo;
         if (storm && storm !== prevState.stormInfo && storm.polygon_key) {
             this.loadPolygons(storm.polygon_key);
+        }
+        if (storm !== prevState.stormInfo || this.state.selectedPoint !== prevState.selectedPoint) {
+            writeStormLink(storm, this.state.selectedPoint);
+        }
+        // After the phone drawer's own effect hands focus back to its opener.
+        if (storm && this.focusStormTitle) {
+            this.focusStormTitle = false;
+            setTimeout(() => this.stormTitle.current && this.stormTitle.current.focus());
         }
     }
 
@@ -1088,7 +1175,7 @@ class Hurricane extends Component {
                             : `Loading global storm data…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
                     </div>
                 )}
-                {!this.state.loading && (this.state.coreLoading || this.state.coreError) && !(isMobile && this.state.stormInfo) && (
+                {!this.state.loading && (this.state.linkNote || this.state.coreLoading || this.state.coreError) && !(isMobile && this.state.stormInfo) && (
                     <div role="status" style={{
                         position: 'absolute',
                         // Above the map credits on phones.
@@ -1101,12 +1188,17 @@ class Hurricane extends Component {
                         borderRadius: 'var(--radius-sm)',
                         padding: '4px 10px',
                         fontSize: '12px',
-                        color: this.state.coreError ? 'var(--color-danger)' : 'var(--color-text-muted)',
+                        color: 'var(--color-text-muted)',
                         zIndex: 9999,
                     }}>
-                        {this.state.coreError
-                            ? `Seasons before ${this.state.latestFrom} could not load. Showing ${this.state.latestFrom} on.`
-                            : `Loading seasons before ${this.state.latestFrom}…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
+                        {this.state.linkNote && <div>{this.state.linkNote}</div>}
+                        {this.state.coreError ? (
+                            <div style={{ color: 'var(--color-danger)' }}>
+                                {`Seasons before ${this.state.latestFrom} could not load. Showing ${this.state.latestFrom} on.`}
+                            </div>
+                        ) : this.state.coreLoading && (
+                            <div>{`Loading seasons before ${this.state.latestFrom}…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}</div>
+                        )}
                     </div>
                 )}
                 {this.state.stormInfo && (
@@ -1128,6 +1220,7 @@ class Hurricane extends Component {
                                 selectedPoint={this.state.selectedPoint}
                                 onChange={this.onChange}
                                 exitStormInfo={this.exitStormInfo}
+                                titleRef={this.stormTitle}
                             />
                         </div>
                     ) : (
@@ -1136,6 +1229,7 @@ class Hurricane extends Component {
                             selectedPoint={this.state.selectedPoint}
                             onChange={this.onChange}
                             exitStormInfo={this.exitStormInfo}
+                            titleRef={this.stormTitle}
                         />
                     )
                 )}
@@ -1149,6 +1243,8 @@ class Hurricane extends Component {
                         name={this.state.name}
                         matchCount={this.matchCount()}
                         olderSeasons={this.olderSeasons()}
+                        results={this.searchResults()}
+                        onSelectStorm={this.openFromSearch}
                         latestFrom={this.state.latestFrom}
                         systemStatus={this.state.systemStatus}
                         systemStatusOptions={SYSTEM_STATUSES}
@@ -1226,6 +1322,8 @@ class Hurricane extends Component {
                             name={this.state.name}
                         matchCount={this.matchCount()}
                         olderSeasons={this.olderSeasons()}
+                        results={this.searchResults()}
+                        onSelectStorm={this.openFromSearch}
                         latestFrom={this.state.latestFrom}
                             systemStatus={this.state.systemStatus}
                             systemStatusOptions={SYSTEM_STATUSES}

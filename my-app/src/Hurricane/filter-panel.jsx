@@ -1,10 +1,31 @@
 import * as React from 'react';
+import { MISSING_WIND_LABEL, WIND_CATEGORIES } from "./trackSemantics";
+
+// Results shown at once. The status line above them gives the full count.
+export const RESULT_LIMIT = 10;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (dateTime) => `${MONTHS[Number(dateTime.slice(5, 7)) - 1]} ${Number(dateTime.slice(8, 10))}`;
+
+// "TS" or "Cat 3" from the storm's peak wind, as in the legend.
+function category(wind) {
+    if (wind == null) return MISSING_WIND_LABEL;
+    const entry = WIND_CATEGORIES.filter(c => wind >= c.min).pop();
+    return entry.label.match(/\((.+)\)/)[1];
+}
+
+// Same-name and same-season storms differ by basin, dates and peak category.
+function resultDetail(storm, basinOptions) {
+    const points = storm.track_points;
+    const dates = `${day(points[0].date_time)} – ${day(points[points.length - 1].date_time)}`;
+    return `${basinOptions[storm.basin] || storm.basin} · ${dates} · ${category(storm.max_wind)}`;
+}
 
 function FilterPanel(props) {
     const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, olderSeasons, latestFrom, systemStatus, systemStatusOptions,
         minYear, maxYear, seasonMin, seasonMax, minMonth, maxMonth, minWind, maxWind,
         filterByPressure, minPressure, maxPressure, landfall, showSpurs, showMaxWindPoly, showWindPoly,
-        stormOpen, only6Hour, onChange, toggleFilterPanel, embedded} = props;
+        stormOpen, only6Hour, onChange, toggleFilterPanel, embedded, results, onSelectStorm} = props;
 
     const PLOT_TYPE_DESCRIPTIONS = {
         STORM: "Showing the entire tracks of storm systems.",
@@ -64,6 +85,26 @@ function FilterPanel(props) {
                                     {olderSeasons === "loading" && name ? "Searching older seasons…" : matchCount == null ? "" : matchCount === 0 ? "No storms match"
                                         : `${matchCount.toLocaleString("en-US")} ${matchCount === 1 ? "storm" : "storms"}`}
                                 </div>
+                                {results && results.length > 0 && (
+                                    <ul aria-label="Matching storms" style={{listStyle: "none", margin: 0, padding: 0, lineHeight: 1.3}}>
+                                        {results.slice(0, RESULT_LIMIT).map(storm => (
+                                            <li key={storm.id}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onSelectStorm(storm)}
+                                                    style={{display: "block", width: "100%", textAlign: "left", margin: "2px 0", padding: "4px 6px"}}
+                                                >
+                                                    <strong>{storm.name} {storm.season}</strong>
+                                                    <br />
+                                                    <small>{resultDetail(storm, basinOptions)}</small>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                                {results && results.length > RESULT_LIMIT && (
+                                    <div>{`Newest ${RESULT_LIMIT} of ${results.length.toLocaleString("en-US")} shown. Type more of the name or set one season.`}</div>
+                                )}
                             </div>
                         }
 

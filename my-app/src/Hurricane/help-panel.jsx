@@ -34,7 +34,8 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                     <ul style={list}>
                         <li style={li}>Drag to move the map and pinch to zoom.</li>
                         <li style={li}><strong>Tap a point</strong> on a track to open that storm, then use the slider to step through it with satellite images.</li>
-                        <li style={li}><strong>Controls</strong> (bottom-right) finds a storm by name, changes the years, and switches to scatter, heatmap or grid views.</li>
+                        <li style={li}><strong>Controls</strong> (bottom-right) finds a storm by name, changes the years, and switches to scatter, heatmap or grid views. Tap a search result to open that storm.</li>
+                        <li style={li}>The address bar links to the open storm and point. Share it to show someone the same view.</li>
                     </ul>
                 </>
             ) : (
@@ -61,7 +62,7 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
             <h3 style={sectionTitle}>Filters</h3>
             <ul style={list}>
                 <li style={li}><strong>Basin</strong> — limit to one of the seven ocean basins, or All.</li>
-                <li style={li}><strong>Name</strong> (Storm mode) — type to filter by storm name, e.g. <em>KATRINA</em>. A search looks through every season unless you have set the years.</li>
+                <li style={li}><strong>Name</strong> (Storm mode) — type to filter by storm name, e.g. <em>KATRINA</em>. A search looks through every season unless you have set the years. Up to 10 matching storms, newest first, are listed under the box with basin, dates and peak category; Tab to one and press Enter to open it. Setting Min and Max Year to one season lists that season's storms too.</li>
                 <li style={li}><strong>Min / Max Year</strong> and <strong>Min / Max Month</strong> — restrict the time window. The map opens on the latest season; <strong>Show all years</strong> opens the whole record. Month bounds are an inclusive window (min ≤ max, no wrap); in Storm mode a storm is kept only when every fix's month is in range.</li>
                 <li style={li}><strong>Min / Max Wind</strong> — knots. Storm mode keeps storms whose peak wind is in range. The other modes keep individual points in range. A point with no reported wind is left out.</li>
                 <li style={li}><strong>Filter by Pressure</strong> — enable, then set a min / max central pressure (mb). Storm mode uses the storm minimum. In the other modes, points without pressure are dropped.</li>
@@ -76,6 +77,8 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                 <li style={li}>Opens the storm at the bottom-left on a wide screen, or in a sheet at the bottom on a phone. The phone sheet can collapse to one row.</li>
                 <li style={li}>The panel shows the name, season, a wind (kt) and pressure (mb) chart, and an <strong>infrared satellite image</strong> for the selected point — HURSAT-B1 for 1978–2015, RAMMB/CIRA for 2016 and later. If an exact frame is missing, a nearby one is shown.</li>
                 <li style={li}>Use the <strong>Select Point</strong> slider, the <strong>&lt;</strong> / <strong>&gt;</strong> buttons, or the arrow keys to step through the storm. W, A, S, and D pan the map. Neither does anything while a form field is focused. The image and the highlighted chart point update together.</li>
+                <li style={li}>An open storm is drawn even when the filters would hide it, such as a spur track. The filters stay as they were and apply again when the storm closes.</li>
+                <li style={li}>The address bar holds a link to the open storm and point (<code>?storm=…&amp;pt=…</code>). Copy it to share this view. Stepping through points does not add Back history.</li>
                 <li style={li}>Close it with the <strong>×</strong> in its corner.</li>
             </ul>
 

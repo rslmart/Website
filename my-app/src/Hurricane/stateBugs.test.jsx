@@ -27,6 +27,9 @@ vi.mock("@deck.gl/react", () => {
     return { default: DeckGL };
 });
 
+// An opened storm writes ?storm= into the shared address bar.
+beforeEach(() => window.history.replaceState(null, "", "/"));
+
 const SID = "1900251N27189";
 
 const firstPoint = {

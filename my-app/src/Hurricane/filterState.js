@@ -81,9 +81,11 @@ function pointPassesFilters(point, view) {
         && (view.only6Hour ? point.minutes === 0 && point.hours % 6 === 0 : true);
 }
 
+// An open storm draws alone even when the filters would hide it. The filters
+// are untouched, so closing it brings the filtered set back.
 function stormPassesFilters(storm, view) {
-    return (view.stormInfo ? view.stormInfo.id === storm.id : true)
-        && (view.basin === "ALL" ? true : storm.basin === view.basin)
+    if (view.stormInfo) return view.stormInfo.id === storm.id;
+    return (view.basin === "ALL" ? true : storm.basin === view.basin)
         && (view.name ? storm.name.startsWith(view.name.toUpperCase()) : true)
         && storm.season >= view.minYear
         && storm.season <= view.maxYear

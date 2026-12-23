@@ -166,7 +166,7 @@ function SatelliteImage({ stormInfo, pointInfo }) {
 }
 
 function StormInfo(props) {
-    const { stormInfo, selectedPoint, onChange, exitStormInfo, embedded, collapsed, onToggleCollapsed } = props;
+    const { stormInfo, selectedPoint, onChange, exitStormInfo, embedded, collapsed, onToggleCollapsed, titleRef } = props;
 
     function getColorToHex(windSpeed) {
         const color = getColorFromWindSpeed(windSpeed);
@@ -190,7 +190,7 @@ function StormInfo(props) {
     const hasPressureData = pressureValues.length > 0;
 
     const title = (
-        <h3 style={{
+        <h3 ref={titleRef} tabIndex={-1} style={{
             float: embedded ? "none" : "left",
             flex: embedded ? 1 : undefined,
             marginTop: 0,

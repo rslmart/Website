@@ -291,6 +291,21 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
   Scatter mode can keep only the 6-hour fixes. Storm view has a **Show spur tracks** toggle, off by
   default.
 - Selecting a point opens a wind/pressure chart plus the IR frame described above.
+- **Search and links.** A name, or Min and Max Year set to one season, lists
+  up to 10 of the filtered storms (newest first) under the Name box as
+  buttons with basin, dates and peak category. Choosing one opens it through
+  the same `selectStorm` path as a click, closes the phone Controls drawer and
+  moves focus to the storm panel's title. An open storm draws alone even when
+  the filters would hide it; the filters are not changed, so closing it brings
+  the filtered set back.
+  The open storm and point are kept in the address as `?storm=SID&pt=n` (`pt`
+  indexes the full track) with `history.replaceState`, which keeps the other
+  parameters, the hash and React Router's state and adds no history entry. Closing
+  removes only `storm` and `pt`. On load a link opens once its storm is here:
+  a storm older than `latest.json.gz` waits for the core with a notice, and an
+  unknown id is reported only when the core is in or has failed. A missing,
+  malformed or out-of-range `pt` opens the first point, and a valid link closes
+  the first-visit help. `pt` can drift if a data refresh changes a storm's points.
 - Opening a storm with `polygon_key` fetches its one polygon file. The two
   wind radii checkboxes draw that storm's polygons only; with no storm open
   the filter panel asks the visitor to open one. A late file for a storm that

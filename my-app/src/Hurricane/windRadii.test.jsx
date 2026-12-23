@@ -77,6 +77,8 @@ function check(name) {
 let polygonRequests;
 
 beforeEach(() => {
+    // An opened storm writes ?storm= into the shared address bar.
+    window.history.replaceState(null, "", "/");
     polygonRequests = [];
     server.use(
         http.get("*/hurricane/latest.json.gz", () => new HttpResponse(null, { status: 404 })),
