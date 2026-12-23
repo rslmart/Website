@@ -26,8 +26,9 @@ Each tree is an entry in [`Data/royaltree/monarchies.json`](Data/royaltree/monar
 
 Kievan Rus, Ptolemaic, Savoy (counts and dukes of Savoy, kings of Sardinia, then
 kings of Italy), Sicily and Goryeo were added on 2026-12-23. Their reign-strip
-titles are in [`reignBars.js`](reignBars.js). Wikidata has dated offices for
-only 12-38% of their monarchs, so the rest show as undated on the strip.
+titles are in [`reignBars.js`](reignBars.js). A reign that Wikidata
+keeps only as a noble title is read from there. Wikidata has dates for few rulers
+of Kievan Rus, Sicily and Goryeo, so most of theirs show as undated on the strip.
 
 ## Data sources
 

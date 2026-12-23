@@ -109,7 +109,7 @@ const FALLBACK_TITLES = {
     'emperor of all the russias', 'tsar of all russia', 'sovereign of all russia',
     'grand duke of vladimir', 'prince of moscow', 'grand prince',
   ],
-  savoy: ['duke of savoy', 'king of sardinia and duke of savoy', 'monarch of italy'],
+  savoy: ['duke of savoy', 'king of sardinia and duke of savoy', 'monarch of italy', 'count of savoy'],
   shang: ['chinese king'],
   sicily: ['king of sicily', 'monarch of the kingdom of the two sicilies', 'queen regnant'],
   spain: [
@@ -146,8 +146,15 @@ function hasDeathDate(person) {
   return String(death).trim() !== '';
 }
 
+// Wikidata keeps some reigns only as a noble title (France's early kings, the
+// counts of Savoy), so that list is read when no office gives a reign.
 export function reignSegments(person, monarchy) {
-  const positions = Array.isArray(person?.['position held']) ? person['position held'] : [];
+  const segments = segmentsFrom(person?.['position held'], person, monarchy);
+  return segments.length ? segments : segmentsFrom(person?.['noble title'], person, monarchy);
+}
+
+function segmentsFrom(titles, person, monarchy) {
+  const positions = Array.isArray(titles) ? titles : [];
   const candidates = [];
   positions.forEach((position) => {
     const start = extractYear(position?.['start time']);

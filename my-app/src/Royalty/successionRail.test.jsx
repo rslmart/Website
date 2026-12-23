@@ -118,25 +118,24 @@ describe('reign lanes', () => {
     expect(lane.bars.find((bar) => bar.id === 'Q2').missing).toBe(false);
   });
 
-  it('spaces the undated Frankish kings between Clovis I and Theuderic III', () => {
-    const france = loadMonarchy('France');
-    const [lane] = buildReignLanes([france], ['France']);
-    const clovis = lane.bars.find((bar) => bar.label === 'Clovis I');
-    const theuderic = lane.bars.find((bar) => bar.label === 'Theuderic III');
-    const between = lane.bars.filter((bar) => bar.order > clovis.order && bar.order < theuderic.order && bar.missing);
+  it('spaces undated kings between the dated ones around them', () => {
+    const lane = laneFor('Goryeo');
+    const gwangjong = lane.bars.find((bar) => bar.label === 'Gwangjong of Goryeo'); // 950–975
+    const chungnyeol = lane.bars.find((bar) => bar.label === 'Chungnyeol'); // from 1274
+    const between = lane.bars.filter((bar) => bar.order > gwangjong.order && bar.order < chungnyeol.order);
     expect(between.length).toBeGreaterThan(8);
-    const years = between.map((bar) => bar.markerYear);
-    expect(new Set(years).size).toBe(years.length);
-    const sigebert = between.find((bar) => bar.label === 'Sigebert III');
-    expect(sigebert.markerYear).toBeGreaterThan(633);
-    expect(sigebert.markerYear).toBeLessThan(662);
-    const clovisIII = between.find((bar) => bar.label === 'Clovis III');
-    expect(clovisIII.markerYear).toBeGreaterThan(673);
-    expect(clovisIII.markerYear).toBeLessThan(675);
-    const clovisBar = lane.bars.find((bar) => bar.label === 'Clovis I');
+    expect(between.every((bar) => bar.missing)).toBe(true);
+    const years = [975, ...between.map((bar) => bar.markerYear), 1274];
+    years.slice(1).forEach((year, index) => expect(year).toBeGreaterThan(years[index]));
+  });
+
+  it('dates the Frankish kings from their noble titles and colours dynasties apart', () => {
+    const lane = laneFor('France');
+    expect(segment(lane, 'Clovis II', 639)).toMatchObject({ end: 657 });
+    const clovis = lane.bars.find((bar) => bar.label === 'Clovis I');
     const pepin = lane.bars.find((bar) => bar.label === 'Pepin the Short');
-    expect(clovisBar.family).toBe('Merovingian dynasty');
-    expect(dynastyColor(clovisBar.family, '#000')).not.toBe(dynastyColor(pepin.family, '#000'));
+    expect(clovis.family).toBe('Merovingian dynasty');
+    expect(dynastyColor(clovis.family, '#000')).not.toBe(dynastyColor(pepin.family, '#000'));
   });
 
   it('draws a dated office the neighbour score drops when the title is on the allow-list', () => {

@@ -99,3 +99,19 @@ describe('reignSegments on a BCE tree', () => {
     expect(formatReignYear(segments[0].start)).toBe('305 BCE');
   });
 });
+
+describe('reignSegments from a noble title', () => {
+  const amadeus = {
+    'position held': [office({ label: 'count of savoy' })],
+    'noble title': [
+      office({ label: 'count of savoy', start: '1343-01-01T00:00:00Z', end: '1383-01-01T00:00:00Z' }),
+      office({ label: 'Duke of Chablais', start: '1343-01-01T00:00:00Z', end: '1383-01-01T00:00:00Z' }),
+    ],
+  };
+
+  it('is used only when no office gives a reign', () => {
+    expect(reignSegments(amadeus, 'Savoy')).toEqual([{ start: 1343, end: 1383, openEnded: false }]);
+    const held = { ...amadeus, 'position held': [office({ label: 'Duke of Savoy', start: '1350-01-01T00:00:00Z', end: '1360-01-01T00:00:00Z' })] };
+    expect(reignSegments(held, 'Savoy')).toEqual([{ start: 1350, end: 1360, openEnded: false }]);
+  });
+});
