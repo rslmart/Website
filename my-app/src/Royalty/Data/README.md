@@ -248,7 +248,10 @@ Cyrene and Cleopatra VI are dropped by the humans-only filter).
 **Adding a tree to a stale store.** `build` rewrites the combined files from
 every tree in the store, so on a store that predates hand-checked corrections it
 would undo them. Build the new trees with `--data-dir` and `--out-dir` pointing
-at a scratch copy of the store and the committed combined files, then copy only
+at a scratch copy of the store and the committed combined files. The walk's
+WDQS facts query carries no image, places or occupation, so refetch the people
+who have no `person` row through `wbgetentities` (`graph.Retriever._fetch`, the
+`--refresh` path) and rebuild those trees `--offline`. Then copy only
 the new trees' lists, succession paths, ancestors and the people new to the
 pool into the committed combined files (an existing person keeps the committed
 record) and run `split`. `validate.py diff` must show no change to an existing
