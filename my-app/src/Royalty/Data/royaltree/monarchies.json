@@ -429,6 +429,79 @@
       }
     ]
   },
+  "Kievan_Rus": {
+    "ancestor": "european",
+    "sources": [
+      {
+        "page": "https://en.wikipedia.org/wiki/Grand_Prince_of_Kiev",
+        "strategy": "tables",
+        "param": [0, 1],
+        "blocklist": ["Olga_of_Kiev"]
+      }
+    ]
+  },
+  "Ptolemaic": {
+    "ancestor": "none",
+    "sources": [
+      {
+        "page": "https://en.wikipedia.org/wiki/Ptolemaic_dynasty",
+        "strategy": "heading",
+        "param": "Rulers and consorts",
+        "blocklist": [
+          "Thaïs", "Artakama", "Eurydice_of_Egypt", "Berenice_I_of_Egypt", "Arsinoe_I",
+          "Arsinoe_II", "Berenice_II", "Arsinoe_III", "Cleopatra_I_Syra", "Cleopatra_IV_of_Egypt",
+          "Cleopatra_Selene_of_Syria"
+        ]
+      }
+    ]
+  },
+  "Savoy": {
+    "ancestor": "european",
+    "sources": [
+      {
+        "page": "https://en.wikipedia.org/wiki/House_of_Savoy",
+        "strategy": "heading",
+        "param": "Counts of Savoy",
+        "blocklist": ["Thomas,_Count_of_Flanders"]
+      },
+      {
+        "page": "https://en.wikipedia.org/wiki/House_of_Savoy",
+        "strategy": "heading",
+        "param": "Dukes of Savoy",
+        "blocklist": ["Thomas_Francis,_Prince_of_Carignano"]
+      },
+      {
+        "page": "https://en.wikipedia.org/wiki/List_of_monarchs_of_Sardinia",
+        "strategy": "navbox",
+        "param": "Kings of Sardinia"
+      },
+      {
+        "page": "https://en.wikipedia.org/wiki/King_of_Italy",
+        "strategy": "navbox",
+        "param": "Kings of Italy between 1861 and 1946"
+      }
+    ]
+  },
+  "Sicily": {
+    "ancestor": "european",
+    "sources": [
+      {
+        "page": "https://en.wikipedia.org/wiki/List_of_monarchs_of_Sicily",
+        "strategy": "navbox",
+        "param": "Monarchs of Sicily"
+      }
+    ]
+  },
+  "Goryeo": {
+    "ancestor": "none",
+    "sources": [
+      {
+        "page": "https://en.wikipedia.org/wiki/List_of_monarchs_of_Korea",
+        "strategy": "heading",
+        "param": "Goryeo"
+      }
+    ]
+  },
   "Chinggisids": {
     "ancestor": "deep",
     "union_of": ["Mongol_Empire", "Yuan", "Golden_Horde", "Ilkhanate", "Chagatai_Khanate", "Mughal"],

@@ -236,6 +236,24 @@ humans (`P31 = Q5`) are kept. `Chinggisids` is the union of the Mongol lists
 already scraped in this run; it does not read `monarch_list.json`. A missing
 navbox, table or heading fails that tree with a message and the run continues.
 
+Check every new list for people who are not this realm's rulers (other
+realms' monarchs, regents, consorts, pretenders) and block them by title. The
+2026-12-23 trees block: Kievan Rus, Olga of Kiev (regent); Ptolemaic, the 11
+wives the "Rulers and consorts" list names only as consorts (Thaïs, Artakama,
+Eurydice, Berenice I, Arsinoe I-III, Berenice II, Cleopatra I, Cleopatra IV,
+Cleopatra Selene); Savoy, Thomas II (regent) and Thomas Francis of Carignano.
+Sicily and Goryeo block no one (Goryeo's table-header links and Ptolemaic's
+Cyrene and Cleopatra VI are dropped by the humans-only filter).
+
+**Adding a tree to a stale store.** `build` rewrites the combined files from
+every tree in the store, so on a store that predates hand-checked corrections it
+would undo them. Build the new trees with `--data-dir` and `--out-dir` pointing
+at a scratch copy of the store and the committed combined files, then copy only
+the new trees' lists, succession paths, ancestors and the people new to the
+pool into the committed combined files (an existing person keeps the committed
+record) and run `split`. `validate.py diff` must show no change to an existing
+monarchy payload; house payloads may gain members.
+
 `python -m royaltree lists --check` prints, per tree, the QIDs added, removed
 and reordered versus `data/monarch_list.json`, and writes nothing. `--apply`
 is the only flag that writes. `build` / `fetch` still scrape only when a list

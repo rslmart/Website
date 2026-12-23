@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reignSegments } from './reignBars';
+import { formatReignYear, reignSegments } from './reignBars';
 
 function office({ label, start, end }) {
   return {
@@ -85,5 +85,17 @@ describe('reignSegments open crown', () => {
     }, 'England');
 
     expect(segments).toEqual([]);
+  });
+});
+
+describe('reignSegments on a BCE tree', () => {
+  it('draws a Ptolemaic pharaoh’s reign in BCE years', () => {
+    const segments = reignSegments({
+      'date of death': { time: '-0282-01-01T00:00:00Z', precision: 9 },
+      'position held': [office({ label: 'pharaoh', start: '-0304-01-01T00:00:00Z', end: '-0282-01-01T00:00:00Z' })],
+    }, 'Ptolemaic');
+
+    expect(segments).toEqual([{ start: -304, end: -282, openEnded: false }]);
+    expect(formatReignYear(segments[0].start)).toBe('305 BCE');
   });
 });

@@ -19,6 +19,7 @@ EUROPEAN = {
     "Austria", "Bavaria", "Bohemia", "Denmark", "England", "France", "Germany",
     "Greece", "Holy_Roman_Empire", "Hungary", "Iceland", "Naples", "Netherlands",
     "Norway", "Poland", "Portugal", "Russia", "Scotland", "Spain", "Sweden",
+    "Kievan_Rus", "Savoy", "Sicily",
 }
 DEEP = {
     "Mongol_Empire", "Golden_Horde", "Ilkhanate", "Chagatai_Khanate", "Chinggisids",
@@ -46,7 +47,7 @@ class _Response:
 
 def test_registry_matches_the_saved_monarch_list():
     saved = json.loads((Path(__file__).parents[1] / "data" / "monarch_list.json").read_text())
-    assert len(NAMES) == 41
+    assert len(NAMES) == 46
     assert set(NAMES) == set(saved)
     assert NAMES[-1] == "Chinggisids"
     validate_registry(REGISTRY)

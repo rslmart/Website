@@ -33,6 +33,8 @@ WHERE = {
         "House_of_Stuart.json.gz": {"nodes"},
         "House_of_Welf.json.gz": {"nodes"},
         "House_of_Wessex.json.gz": {"nodes"},
+        # The 2026-12-23 new trees add enough people to make this house.
+        "Reginarid_dynasty.json.gz": {"nodes"},
         "Scotland.json.gz": {"extendedNodes"},
     },
     "Q43274": {"England.json.gz": {"nodes", "extendedNodes"}},
@@ -149,7 +151,7 @@ def test_published_precision_rows_match_wikidata():
 
     older = [person for sections in copies["Q3495067"].values() for person in sections.values()]
     _same(older)
-    assert len(older) == 23
+    assert len(older) == 24
     birth = _signed(older[0]["date of birth"])
     assert birth == {"time": "+0990-01-01T00:00:00Z", "precision": 8}
     assert wdqs.format_date(birth) == "990s"

@@ -1,6 +1,6 @@
 # Royal Family Trees (`/RoyalTree`)
 
-An interactive genealogy graph of ~41 monarchies, rendered with Cytoscape.js.
+An interactive genealogy graph of 46 monarchies, rendered with Cytoscape.js.
 Nodes are people (with portraits where available), edges are parent/child,
 marriage, sibling, and succession links. You can load one or several monarchies
 at once; the app bridges them through shared ancestors.
@@ -10,6 +10,24 @@ at once; the app bridges them through shared ancestors.
 - Data pipeline (Python): [`Data/`](Data) — full mechanics in
   [`Data/README.md`](Data/README.md)
 - Served payloads: [`../../public/royalty/`](../../public/royalty)
+
+## Trees
+
+Each tree is an entry in [`Data/royaltree/monarchies.json`](Data/royaltree/monarchies.json).
+
+- **Europe** (European ancestor pass): England, Scotland, France, Holy Roman Empire,
+  Germany, Austria, Bavaria, Bohemia, Hungary, Poland, Russia, Kievan Rus, Sweden,
+  Denmark, Norway, Iceland, Netherlands, Spain, Portugal, Naples, Sicily, Savoy, Greece.
+- **Mongol** (deep ancestor pass): Mongol Empire, Golden Horde, Ilkhanate,
+  Chagatai Khanate, Chinggisids (their union, with Yuan and Mughal).
+- **No ancestor pass**: Byzantine, Ottoman, Mughal, Egypt (Old, Middle and New
+  Kingdom), Ptolemaic, Shang, Zhou, Han, Tang, Yuan, Ming, Qing, Goryeo, Joseon,
+  Japan, Thailand.
+
+Kievan Rus, Ptolemaic, Savoy (counts and dukes of Savoy, kings of Sardinia, then
+kings of Italy), Sicily and Goryeo were added on 2026-12-23. Their reign-strip
+titles are in [`reignBars.js`](reignBars.js). Wikidata has dated offices for
+only 12-38% of their monarchs, so the rest show as undated on the strip.
 
 ## Data sources
 

@@ -31,6 +31,9 @@ WHERE = {
         "Scotland.json.gz": {"extendedNodes"},
     },
     "Q2634369": {
+        # The 2026-12-23 new trees: a new house, and Kievan Rus's ancestors.
+        "Aleramici.json.gz": {"nodes"},
+        "Kievan_Rus.json.gz": {"extendedNodes"},
         "Babenberg.json.gz": {"nodes"},
         "Denmark.json.gz": {"extendedNodes"},
         "England.json.gz": {"nodes", "extendedNodes"},
@@ -93,7 +96,7 @@ def test_published_mothers_match_best_rank():
         for name, sections in where.items():
             assert copies[qid][name].keys() == sections
 
-    expected_counts = {"Q462856": 1, "Q272326": 12, "Q259077": 6, "Q2634369": 25}
+    expected_counts = {"Q462856": 1, "Q272326": 12, "Q259077": 6, "Q2634369": 27}
     for qid, mother in MOTHER.items():
         people = [person for sections in copies[qid].values() for person in sections.values()]
         assert len(people) == expected_counts[qid]
