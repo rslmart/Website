@@ -50,7 +50,8 @@
       {
         "page": "https://en.wikipedia.org/wiki/List_of_German_monarchs",
         "strategy": "navbox",
-        "param": "Monarchs of Germany"
+        "param": "Monarchs of Germany",
+        "blocklist": ["Napoleon", "Ferdinand_I_of_Austria", "Archduke_John_of_Austria", "Franz_Joseph_I"]
       }
     ]
   },

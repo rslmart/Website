@@ -64,6 +64,13 @@ describe('reign lanes', () => {
   const segment = (lane, label, start) => lane.monarchs.find((monarch) => monarch.label === label)
     .segments.find((part) => part.start === start);
 
+  it('leaves the confederation and government heads out of Germany', () => {
+    const { monarchList } = loadMonarchy('Germany');
+    expect(monarchList).toHaveLength(68);
+    // Napoleon, Ferdinand I of Austria, Archduke John and Franz Joseph I.
+    expect(monarchList.filter((id) => ['Q517', 'Q183579', 'Q93427', 'Q51056'].includes(id))).toEqual([]);
+  });
+
   it('lists England’s 65 English and British monarchs in order, with open ends flagged', () => {
     const ids = englandLane.monarchs.map((monarch) => monarch.id);
     // The source navbox also lists the Scottish-only rulers; none may be an English monarch.
