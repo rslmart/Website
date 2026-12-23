@@ -230,6 +230,17 @@ const loadGridsatFrames = async () => {
     }
 };
 
+// "YYYY-MM-DD" of the latest fix in these storms. Each track is in time order.
+export function lastFixDate(storms) {
+    let last = "";
+    for (const storm of Object.values(storms)) {
+        const points = storm.track_points;
+        const time = points.length ? points[points.length - 1].date_time : "";
+        if (time > last) last = time;
+    }
+    return last.slice(0, 10);
+}
+
 // Re-exported so storm-info can colour a point. Null wind is gray, not a category.
 export const getColorFromWindSpeed = colorForWind;
 
@@ -558,6 +569,7 @@ class Hurricane extends Component {
         seasonMin: "",
         seasonMax: "",
         openingSeason: "",
+        latestFrom: "",
         yearsChosen: false,
         dataThrough: "",
         minMonth: 1,
@@ -720,8 +732,8 @@ class Hurricane extends Component {
     // "loading" or "failed" while the filters reach seasons the core has not
     // delivered, so the panel gives no count it cannot stand behind.
     olderSeasons() {
-        const { loading, coreLoading, coreError, minYear, openingSeason } = this.state;
-        if (loading || Number(minYear) >= Number(openingSeason)) return null;
+        const { loading, coreLoading, coreError, minYear, latestFrom } = this.state;
+        if (loading || Number(minYear) >= Number(latestFrom)) return null;
         return coreLoading ? "loading" : coreError ? "failed" : null;
     }
 
@@ -845,7 +857,7 @@ class Hurricane extends Component {
         }
         const latest = await latestPromise;
         if (this._unmounted) return;
-        if (latest) this.receiveStorms(latest.storms, meta, gridsatFrames, true);
+        if (latest) this.receiveStorms(latest.storms, meta, gridsatFrames, true, latest.fromSeason);
         try {
             const core = await corePromise;
             if (this._unmounted) return;
@@ -866,7 +878,7 @@ class Hurricane extends Component {
     // A search that had found nothing yet moves the map to its one match.
     // The open storm came from the latest file, which wins the merge, so it
     // is the same object afterwards.
-    receiveStorms(storms, meta, gridsatFrames, coreLoading) {
+    receiveStorms(storms, meta, gridsatFrames, coreLoading, latestFrom) {
         if (!this.state.loading) {
             this.setState(prev => {
                 const layers = this.layersFor({ ...prev, storms });
@@ -884,20 +896,25 @@ class Hurricane extends Component {
             return;
         }
         // Open on the year the data runs through, plus the southern season
-        // that has already started. Run the initial filter only after that
+        // that has already started. The date is the last fix in the storms
+        // that arrived: meta.json follows the daily latest file, and the
+        // core alone can end earlier. Run the initial filter only after that
         // state is committed.
-        const openingSeason = Math.min(parseInt(meta.dataThrough, 10) || meta.maxSeason, meta.maxSeason);
+        const dataThrough = lastFixDate(storms) || meta.dataThrough;
+        const openingSeason = Math.min(parseInt(dataThrough, 10) || meta.maxSeason, meta.maxSeason);
         this.setState(prev => ({
             storms,
             dataSource: storms,
             data: storms,
             openingSeason,
+            // The first season the latest file holds. Older ones wait for the core.
+            latestFrom: latestFrom || openingSeason,
             // Years typed during the download stay.
             minYear: prev.minYear || (prev.yearsChosen ? meta.minSeason : openingSeason),
             maxYear: prev.maxYear || meta.maxSeason,
             seasonMin: meta.minSeason,
             seasonMax: meta.maxSeason,
-            dataThrough: meta.dataThrough,
+            dataThrough,
             gridsatFrames,
             loading: false,
             coreLoading,
@@ -1088,8 +1105,8 @@ class Hurricane extends Component {
                         zIndex: 9999,
                     }}>
                         {this.state.coreError
-                            ? `Seasons before ${this.state.openingSeason} could not load. Showing ${this.state.openingSeason} on.`
-                            : `Loading seasons before ${this.state.openingSeason}…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
+                            ? `Seasons before ${this.state.latestFrom} could not load. Showing ${this.state.latestFrom} on.`
+                            : `Loading seasons before ${this.state.latestFrom}…${this.state.loadPercent == null ? '' : ` ${this.state.loadPercent}%`}`}
                     </div>
                 )}
                 {this.state.stormInfo && (
@@ -1132,7 +1149,7 @@ class Hurricane extends Component {
                         name={this.state.name}
                         matchCount={this.matchCount()}
                         olderSeasons={this.olderSeasons()}
-                        openingSeason={this.state.openingSeason}
+                        latestFrom={this.state.latestFrom}
                         systemStatus={this.state.systemStatus}
                         systemStatusOptions={SYSTEM_STATUSES}
                         minYear={this.state.minYear}
@@ -1209,7 +1226,7 @@ class Hurricane extends Component {
                             name={this.state.name}
                         matchCount={this.matchCount()}
                         olderSeasons={this.olderSeasons()}
-                        openingSeason={this.state.openingSeason}
+                        latestFrom={this.state.latestFrom}
                             systemStatus={this.state.systemStatus}
                             systemStatusOptions={SYSTEM_STATUSES}
                             minYear={this.state.minYear}

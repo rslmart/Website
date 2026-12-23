@@ -267,15 +267,18 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
   `fromSeason` wins only where the ids match. The merge keeps the
   name, years, filters, open storm, selected point and map position. If
   `latest.json.gz` fails, the page waits for the core as before. If the
-  core fails, the opening seasons stay usable with a message saying the
-  older seasons did not load.
+  core fails, the seasons from `fromSeason` on stay usable with a message
+  saying the older seasons did not load. While the core loads, the notice
+  names the seasons before `fromSeason`.
 - Both files are decompressed in-browser (production serves them as
   `application/json` without `Content-Encoding`; `vite preview` adds
   `Content-Encoding: gzip`, so the gzip bytes are checked) and stay out
   of the JS bundle.
   The year inputs run from `minSeason` to `maxSeason`. The map opens on the
   year of `dataThrough` and later; a name search widens to every season unless
-  the years were chosen. The Sources panel shows `dataThrough`, the latest track-point date.
+  the years were chosen. The Sources panel shows the date of the latest track
+  point in the loaded storms. That is `dataThrough` unless `latest.json.gz`
+  failed and the core, rebuilt only by hand, ends earlier.
 - Five plot modes render via deck.gl: **Storm** (tracks + points + optional wind
   polygons for the open storm), **Scatter**, **Heatmap**, **Grid** (point counts per cell), and
   **Max Wind Grid** (max wind per cell).

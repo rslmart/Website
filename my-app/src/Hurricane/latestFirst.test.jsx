@@ -119,6 +119,28 @@ describe("latest seasons first", () => {
         expect(await screen.findByText("1 storm")).toBeInTheDocument();
     });
 
+    it("names the seasons still loading after the ones the latest file holds", async () => {
+        const PREV = stormEntry("2025245N20290", "PREVIE", 2025, -70);
+        serve({
+            latest: () => HttpResponse.json({ fromSeason: 2025, storms: [PREV, NEW] }),
+            core: () => new HttpResponse(null, { status: 500 }),
+        });
+        window.localStorage.setItem("hurricaneHelpSeen", "1");
+        render(<MemoryRouter><Hurricane /></MemoryRouter>);
+        expect(await screen.findByText("Seasons before 2025 could not load. Showing 2025 on.")).toBeInTheDocument();
+        // 2025 is already here, so a 2025 search waits on nothing.
+        fireEvent.change(document.querySelector('input[name="minYear"]'), { target: { name: "minYear", value: "2025" } });
+        expect(screen.queryByText("Seasons before 2025 could not load.")).toBeNull();
+    });
+
+    it("dates the data by the core when the latest file fails", async () => {
+        serve({ latest: () => new HttpResponse(null, { status: 500 }), core: () => HttpResponse.json(CORE) });
+        await renderOpeningMap();
+        fireEvent.click(screen.getByRole("button", { name: /sources/i }));
+        expect(screen.getByText("2026-09-01")).toBeInTheDocument();
+        expect(screen.queryByText("2026-11-17")).toBeNull();
+    });
+
     it("keeps the latest season usable when the core fails", async () => {
         serve({ core: () => new HttpResponse(null, { status: 500 }) });
         await renderOpeningMap();

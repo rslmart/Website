@@ -1,7 +1,7 @@
 import * as React from 'react';
 
 function FilterPanel(props) {
-    const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, olderSeasons, openingSeason, systemStatus, systemStatusOptions,
+    const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, olderSeasons, latestFrom, systemStatus, systemStatusOptions,
         minYear, maxYear, seasonMin, seasonMax, minMonth, maxMonth, minWind, maxWind,
         filterByPressure, minPressure, maxPressure, landfall, showSpurs, showMaxWindPoly, showWindPoly,
         stormOpen, only6Hour, onChange, toggleFilterPanel, embedded} = props;
@@ -93,7 +93,7 @@ function FilterPanel(props) {
 
                         {olderSeasons && (
                             <div role="status">
-                                {`Seasons before ${openingSeason} ${olderSeasons === "loading" ? "are still loading…" : "could not load."}`}
+                                {`Seasons before ${latestFrom} ${olderSeasons === "loading" ? "are still loading…" : "could not load."}`}
                             </div>
                         )}
 
