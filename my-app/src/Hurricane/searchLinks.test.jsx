@@ -107,6 +107,15 @@ describe("storm search", () => {
         expect(within(results).getByRole("button")).toHaveTextContent("KATRINA 2005");
     });
 
+    it("tells unnamed storms with the same basin, dates and category apart", async () => {
+        const twins = ["1980199N31284", "1980200N25270"].map(id => stormEntry(id, "UNNAMED", 1980));
+        serve({ core: () => HttpResponse.json({ storms: [...twins, NEW] }) });
+        renderAt("/Hurricane");
+        await userEvent.setup().type(await screen.findByRole("textbox", { name: "Name:" }), "unnamed");
+        const results = await screen.findByRole("list", { name: "Matching storms" });
+        expect(new Set(within(results).getAllByRole("button").map(b => b.textContent)).size).toBe(2);
+    });
+
     it("closes the phone Controls drawer when a result is chosen", async () => {
         vi.spyOn(window, "matchMedia").mockImplementation(query => ({
             matches: query.includes("max-width: 768px"),
@@ -153,6 +162,22 @@ describe("storm links", () => {
         expect(await heading(/KATRINA 2005/)).toBeInTheDocument();
         expect(pointTime()).toContain("2005-08-01 06:00:00");
         expect(screen.queryByText(/Opening storm/)).toBeNull();
+    });
+
+    it("gives way to a storm the visitor opens while it waits", async () => {
+        serve();
+        renderAt(`/Hurricane?storm=${KAT_NA.id}`);
+        const user = userEvent.setup();
+        await screen.findByText(/^Opening storm/);
+        await user.type(screen.getByRole("textbox", { name: "Name:" }), "NEW");
+        expect(screen.queryByText(/^Opening storm/)).toBeNull();
+        expect(window.location.search).toBe("");
+        await user.click(await screen.findByRole("button", { name: /NEWBIE 2026/ }));
+        fireEvent.click(await screen.findByRole("button", { name: "Close storm details" }));
+        releaseCore();
+        await waitFor(() => expect(screen.queryByText(/Loading seasons before/)).toBeNull());
+        expect(screen.queryByRole("button", { name: "Close storm details" })).toBeNull();
+        expect(window.location.search).toBe("");
     });
 
     it("ignores an id that names an object property", async () => {

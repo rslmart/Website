@@ -723,6 +723,7 @@ class Hurricane extends Component {
     }
 
     onChange = (evt) => {
+        this.dropLinkFor(evt && evt.target);
         this.setState(prev => {
             const partial = this.patchFromEvent(prev, evt);
             const name = evt && evt.target && evt.target.name;
@@ -762,6 +763,16 @@ class Hurricane extends Component {
         this.onChange({ target: { name: "selectStorm", value: storm.track_points[0] } });
     };
 
+    // A storm or search the visitor picks replaces a link still waiting for
+    // older seasons. The first filter pass repeats the current name.
+    dropLinkFor(target) {
+        if (!this.link || !target || !["selectStorm", "name", "minYear", "maxYear"].includes(target.name)
+            || (target.name === "name" && target.value === this.state.name)) return;
+        this.link = null;
+        this.setState({ linkNote: "" });
+        writeStormLink(null);
+    }
+
     // Opens the ?storm= link once its storm is here. A storm the latest file
     // lacks waits for the core; it is missing only when the core is in or failed.
     applyLink() {
@@ -770,9 +781,7 @@ class Hurricane extends Component {
         const storms = this.state.storms;
         const storm = Object.prototype.hasOwnProperty.call(storms, link.sid) ? storms[link.sid] : null;
         const sid = link.sid.slice(0, 40);
-        if (this.state.stormInfo) {
-            this.link = null;
-        } else if (storm) {
+        if (storm) {
             this.link = null;
             const point = link.pt < storm.track_points.length ? link.pt : 0;
             this.setState({ helpOpen: false });

@@ -15,10 +15,12 @@ function category(wind) {
 }
 
 // Same-name and same-season storms differ by basin, dates and peak category.
+// Unnamed ones can match on all of those, so they also show their ID.
 function resultDetail(storm, basinOptions) {
     const points = storm.track_points;
     const dates = `${day(points[0].date_time)} – ${day(points[points.length - 1].date_time)}`;
-    return `${basinOptions[storm.basin] || storm.basin} · ${dates} · ${category(storm.max_wind)}`;
+    const id = storm.name === "UNNAMED" ? ` · ${storm.id}` : "";
+    return `${basinOptions[storm.basin] || storm.basin} · ${dates} · ${category(storm.max_wind)}${id}`;
 }
 
 function FilterPanel(props) {
