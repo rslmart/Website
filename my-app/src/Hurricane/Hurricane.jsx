@@ -831,10 +831,10 @@ class Hurricane extends Component {
         this.onChange({ target: { name: "selectStorm", value: storm.track_points[0] } });
     };
 
-    // A storm or search the visitor picks replaces a link still waiting for
-    // older seasons. The first filter pass repeats the current name.
+    // A storm, search or mode the visitor picks replaces a link still waiting
+    // for older seasons. The first filter pass repeats the current name.
     dropLinkFor(target) {
-        if (!this.link || !target || !["selectStorm", "name", "minYear", "maxYear"].includes(target.name)
+        if (!this.link || !target || !["selectStorm", "name", "minYear", "maxYear", "plotType"].includes(target.name)
             || (target.name === "name" && target.value === this.state.name)) return;
         this.link = null;
         this.setState({ linkNote: "" });

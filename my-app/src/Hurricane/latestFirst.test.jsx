@@ -2,7 +2,7 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Hurricane from "./Hurricane";
 import { lastDeckProps } from "../test/mocks/deckglReact.jsx";
 import { server } from "../test/networkGuard";
@@ -67,9 +67,11 @@ async function renderOpeningMap() {
     await waitFor(() => expect(scatter()?.props.data.map(p => p.id)).toEqual([NEW.id, NEW.id]));
 }
 
-const coreStatus = () => screen.queryByText(/Loading seasons before 2026/);
+const coreStatus = () => screen.queryByText(/^Loading seasons before/);
 
 beforeEach(() => { releaseCore = null; });
+// An opened storm writes ?storm= into the address, which the next render would open.
+afterEach(() => { window.history.replaceState(null, "", "/"); });
 
 describe("latest seasons first", () => {
     it("keeps the visitor's filters, open storm, point and map when the core arrives", async () => {

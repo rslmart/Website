@@ -316,7 +316,9 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
   a storm older than `latest.json.gz` waits for the core with a notice, and an
   unknown id is reported only when the core is in or has failed. A missing,
   malformed or out-of-range `pt` opens the first point, and a valid link closes
-  the first-visit help. `pt` can drift if a data refresh changes a storm's points.
+  the first-visit help. A waiting link is dropped when the visitor opens a
+  storm, searches, changes the years or changes Mode first. `pt` can drift if a
+  data refresh changes a storm's points.
 - Opening a storm with `polygon_key` fetches its one polygon file. The two
   wind radii checkboxes draw that storm's polygons only; with no storm open
   the filter panel asks the visitor to open one. A late file for a storm that

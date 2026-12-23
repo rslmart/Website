@@ -199,6 +199,18 @@ describe("storm links", () => {
         expect(window.location.search).toBe("");
     });
 
+    it("gives way to a Mode the visitor picks while it waits", async () => {
+        serve();
+        renderAt(`/Hurricane?storm=${KAT_NA.id}`);
+        await screen.findByText(/^Opening storm/);
+        fireEvent.change(screen.getByRole("combobox", { name: "Mode:" }), { target: { name: "plotType", value: "Heatmap" } });
+        expect(screen.queryByText(/^Opening storm/)).toBeNull();
+        releaseCore();
+        await waitFor(() => expect(screen.queryByText(/Loading seasons before/)).toBeNull());
+        expect(screen.queryByRole("button", { name: "Close storm details" })).toBeNull();
+        expect(window.location.search).toBe("");
+    });
+
     it("ignores an id that names an object property", async () => {
         serve();
         renderAt("/Hurricane?storm=constructor");
