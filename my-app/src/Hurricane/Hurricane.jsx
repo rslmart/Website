@@ -1006,6 +1006,8 @@ class Hurricane extends Component {
             loading: false,
             coreLoading,
         }), () => {
+            // Both files can land before React commits; the later one runs this.
+            if (this.state.storms !== storms) return;
             // Runs the first filter, and any name typed during the download.
             this.onChange({ target: { name: "name", value: this.state.name } });
             this.applyLink();

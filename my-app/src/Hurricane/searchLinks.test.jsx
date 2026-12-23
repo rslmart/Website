@@ -164,6 +164,25 @@ describe("storm links", () => {
         expect(screen.queryByText(/Opening storm/)).toBeNull();
     });
 
+    it.each([KAT_NA, NEW])("opens when both data files beat meta.json ($id)", async (storm) => {
+        // An earlier test's click left in window.event makes React commit early.
+        vi.spyOn(window, "event", "get").mockReturnValue(undefined);
+        serve({ core: () => HttpResponse.json(CORE) });
+        let releaseMeta;
+        const held = new Promise(resolve => { releaseMeta = resolve; });
+        server.use(http.get("*/hurricane/meta.json", async () => {
+            await held;
+            return HttpResponse.json({ minSeason: 1960, maxSeason: 2027, dataThrough: "2026-09-01" });
+        }));
+        renderAt(`/Hurricane?storm=${storm.id}&pt=1`);
+        await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+        releaseMeta();
+        expect(await heading(new RegExp(`${storm.name} ${storm.season}`))).toBeInTheDocument();
+        await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+        expect(screen.getByRole("button", { name: "Close storm details" })).toBeInTheDocument();
+        expect(window.location.search).toBe(`?storm=${storm.id}&pt=1`);
+    });
+
     it("gives way to a storm the visitor opens while it waits", async () => {
         serve();
         renderAt(`/Hurricane?storm=${KAT_NA.id}`);
