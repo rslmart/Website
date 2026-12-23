@@ -597,3 +597,17 @@ def test_store_source_and_kind_are_wdqs(tmp_path):
         assert store.info("wdqs", ["Q2"])["Q2"][0] is None
         source = store.conn.execute("SELECT source FROM entities WHERE qid='Q1'").fetchone()[0]
         assert source == "wdqs"
+
+
+def test_merge_person_drops_peerage_ids_from_descriptions():
+    cases = {
+        "Peerage person ID=42733": None,
+        "Co-ruler of Mecklenburg; Peerage person ID=41860": "Co-ruler of Mecklenburg",
+        "Count of Halland (Peerage ID=105472)": "Count of Halland",
+        "Peerage person ID=5089, died 1041": "died 1041",
+        "Duke of X": "Duke of X",
+    }
+    for before, after in cases.items():
+        assert wdqs.merge_person(None, {"id": "Q1", "description": before})["description"] == after
+    typed = {"id": "Q1", "description": "Son of Richard, Peerage person ID=483311"}
+    assert wdqs.merge_person(typed, {"id": "Q1"})["description"] == "Son of Richard"

@@ -579,6 +579,20 @@ def parent_fixes():
     return _parent_fixes
 
 
+# Some English descriptions are bare thepeerage.com references ("Peerage person
+# ID=42733") or end with one ("Co-ruler of Mecklenburg; Peerage person ID=41860").
+_PEERAGE_ID = re.compile(r"\(\s*Peerage (?:person )?ID=\d+\s*\)|Peerage (?:person )?ID=\d+")
+
+
+def clean_description(text):
+    """Drop a Peerage ID from a description and keep the rest; None if nothing is left."""
+    if not text or "Peerage" not in text:
+        return text
+    text = _PEERAGE_ID.sub("", text)
+    text = re.sub(r"\s*[;,]\s*(?=[;,]|$)", "", text)  # a separator left dangling
+    return re.sub(r"^[\s;,]+", "", text).strip() or None
+
+
 def fix_legacy_parents(rec, qid):
     """Replace a listed wrong parent on a legacy record. Any other value stays."""
     for field, (was, now) in (parent_fixes().get(qid) or {}).items():
@@ -642,7 +656,7 @@ def merge_person(typed, legacy=None):
         if isinstance(out.get(key), list):
             out[key] = _without_succession(out[key])
     if not typed:
-        return out
+        return _cleaned(out)
     projected = to_person(typed)
     # Typed offices carry no end cause; keep the legacy row's.
     for key in _POSITION_FIELDS:
@@ -654,7 +668,13 @@ def merge_person(typed, legacy=None):
     out.update(projected)
     if typed.get("id"):
         out["id"] = typed["id"]
-    return out
+    return _cleaned(out)
+
+
+def _cleaned(rec):
+    if "description" in rec:
+        rec["description"] = clean_description(rec["description"])
+    return rec
 
 
 _PUBLISHED_TIME = re.compile(
