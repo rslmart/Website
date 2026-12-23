@@ -40,7 +40,8 @@ function FilterPanel(props) {
         top: 0,
         right: 0,
         maxWidth: '320px',
-        maxHeight: 'calc(100vh - 40px)',
+        // Stops above the Settings and sources buttons.
+        maxHeight: 'calc(100vh - 98px)',
         overflowY: 'auto',
         backgroundColor: 'var(--color-surface)',
         boxShadow: 'var(--shadow-panel)',
@@ -92,7 +93,11 @@ function FilterPanel(props) {
                                                 <button
                                                     type="button"
                                                     onClick={() => onSelectStorm(storm)}
-                                                    style={{display: "block", width: "100%", textAlign: "left", margin: "2px 0", padding: "4px 6px"}}
+                                                    style={{
+                                                        display: "block", width: "100%", textAlign: "left", margin: "4px 0", padding: "4px 8px",
+                                                        font: "inherit", lineHeight: 1.3, cursor: "pointer", color: "var(--color-text)", background: "var(--color-surface)",
+                                                        border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)",
+                                                    }}
                                                 >
                                                     <strong>{storm.name} {storm.season}</strong>
                                                     <br />
