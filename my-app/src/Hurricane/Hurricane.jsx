@@ -250,6 +250,11 @@ function readStormLink(search) {
     return { sid, pt: /^\d+$/.test(pt) ? Number(pt) : 0 };
 }
 
+// Play waits at least this long on a point, and for its image, but never longer than the cap.
+const PLAY_STEP_MS = 600;
+const PLAY_CAP_MS = 2500;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
 // Replaces the current entry, so stepping never adds history and Back still
 // leaves the page. Other parameters, the hash and the router's state stay.
 function writeStormLink(storm, point) {
@@ -624,6 +629,9 @@ class Hurricane extends Component {
         linkNote: "",
         stormSheetCollapsed: false,
         selectedPoint: 0,
+        playing: false,
+        // No auto-advance for visitors who ask for reduced motion.
+        reducedMotion: !!(window.matchMedia && window.matchMedia(REDUCED_MOTION).matches),
         filterPanelOpen: true,
         settingsOpen: false,
         sourcesOpen: false,
@@ -742,6 +750,10 @@ class Hurricane extends Component {
                 partial.controlsDrawerOpen = false;
                 partial.linkNote = "";
             }
+            // A step, slider move, point click or close by the visitor stops play.
+            if (!evt.play && ["selectedPoint", "backwardSelectedPoint", "forwardSelectedPoint", "selectStorm", "exitStorm"].includes(name)) {
+                partial.playing = false;
+            }
             const layers = this.layersFor({ ...prev, ...partial });
             // One storm left by the name search: bring it into view.
             if (name === "name" && partial.name && prev.plotType === PLOT_TYPES.STORM) {
@@ -754,6 +766,62 @@ class Hurricane extends Component {
             }
             return { ...partial, ...layers };
         });
+    };
+
+    // Play from the selected point, or from the first when at the last.
+    togglePlay = () => {
+        const { playing, stormInfo, selectedPoint, reducedMotion } = this.state;
+        if (playing || !stormInfo || reducedMotion) {
+            this.setState({ playing: false });
+            return;
+        }
+        if (selectedPoint >= stormInfo.track_points.length - 1) {
+            this.onChange({ target: { name: "selectedPoint", value: "0" }, play: true });
+        }
+        this.setState({ playing: true });
+    };
+
+    // Each point waits for PLAY_STEP_MS and for its image to load or be found
+    // missing, but at most PLAY_CAP_MS. A collapsed phone sheet shows no image.
+    schedulePlayStep() {
+        this.clearPlayTimers();
+        this.playTimer = setTimeout(() => {
+            this.playIntervalDone = true;
+            const hidden = this.state.stormSheetCollapsed && this.props.viewport && this.props.viewport.isMobile;
+            if (hidden || this.imageSettledFor === this.state.selectedPoint) this.playStep();
+        }, PLAY_STEP_MS);
+        this.playCap = setTimeout(this.playStep, PLAY_CAP_MS);
+    }
+
+    onImageSettled = (point) => {
+        this.imageSettledFor = point;
+        if (this.state.playing && this.playIntervalDone && point === this.state.selectedPoint) this.playStep();
+    };
+
+    playStep = () => {
+        this.clearPlayTimers();
+        const { playing, stormInfo, selectedPoint } = this.state;
+        if (!playing || !stormInfo) return;
+        if (selectedPoint >= stormInfo.track_points.length - 1) {
+            this.setState({ playing: false });
+        } else {
+            this.onChange({ target: { name: "forwardSelectedPoint" }, play: true });
+        }
+    };
+
+    clearPlayTimers() {
+        clearTimeout(this.playTimer);
+        clearTimeout(this.playCap);
+        this.playIntervalDone = false;
+    }
+
+    stopPlayWhenHidden = () => {
+        if (document.hidden) this.setState(prev => (prev.playing ? { playing: false } : null));
+    };
+
+    noteReducedMotion = () => {
+        const reducedMotion = !!this.motionQuery.matches;
+        this.setState(prev => ({ reducedMotion, playing: !reducedMotion && prev.playing }));
     };
 
     // A search result opens through the same path as a click on its first
@@ -926,6 +994,11 @@ class Hurricane extends Component {
     async componentDidMount() {
         window.addEventListener('resize', this.handleResize);
         window.addEventListener('keydown', this.handleKeyDown, true);
+        document.addEventListener('visibilitychange', this.stopPlayWhenHidden);
+        this.motionQuery = window.matchMedia && window.matchMedia(REDUCED_MOTION);
+        if (this.motionQuery && this.motionQuery.addEventListener) {
+            this.motionQuery.addEventListener('change', this.noteReducedMotion);
+        }
         this.updateDimensions();
         // The core starts now; the latest file draws the map while it arrives.
         const corePromise = loadStorms(this.noteProgress);
@@ -1019,8 +1092,19 @@ class Hurricane extends Component {
         if (storm && storm !== prevState.stormInfo && storm.polygon_key) {
             this.loadPolygons(storm.polygon_key);
         }
-        if (storm !== prevState.stormInfo || this.state.selectedPoint !== prevState.selectedPoint) {
-            writeStormLink(storm, this.state.selectedPoint);
+        const { playing, selectedPoint } = this.state;
+        // Closing or switching the storm any other way (a name search) stops play.
+        if (storm !== prevState.stormInfo) this.imageSettledFor = null;
+        if (playing && storm !== prevState.stormInfo) {
+            this.setState({ playing: false });
+        } else if (playing && (!prevState.playing || selectedPoint !== prevState.selectedPoint)) {
+            this.schedulePlayStep();
+        } else if (!playing && prevState.playing) {
+            this.clearPlayTimers();
+        }
+        // Safari limits history calls, so play writes the point once, when it stops.
+        if (!playing && (prevState.playing || storm !== prevState.stormInfo || selectedPoint !== prevState.selectedPoint)) {
+            writeStormLink(storm, selectedPoint);
         }
         // After the phone drawer's own effect hands focus back to its opener.
         if (storm && this.focusStormTitle) {
@@ -1067,8 +1151,13 @@ class Hurricane extends Component {
     componentWillUnmount() {
         this._unmounted = true;
         clearTimeout(this.resizeTimer);
+        this.clearPlayTimers();
         window.removeEventListener('resize', this.handleResize);
         window.removeEventListener('keydown', this.handleKeyDown, true);
+        document.removeEventListener('visibilitychange', this.stopPlayWhenHidden);
+        if (this.motionQuery && this.motionQuery.removeEventListener) {
+            this.motionQuery.removeEventListener('change', this.noteReducedMotion);
+        }
     }
 
     getToolTip = (object) => {
@@ -1230,6 +1319,9 @@ class Hurricane extends Component {
                                 stormInfo={this.state.stormInfo}
                                 selectedPoint={this.state.selectedPoint}
                                 onChange={this.onChange}
+                                playing={this.state.playing}
+                                onTogglePlay={this.state.reducedMotion ? null : this.togglePlay}
+                                onImageSettled={this.onImageSettled}
                                 exitStormInfo={this.exitStormInfo}
                                 titleRef={this.stormTitle}
                             />
@@ -1239,6 +1331,9 @@ class Hurricane extends Component {
                             stormInfo={this.state.stormInfo}
                             selectedPoint={this.state.selectedPoint}
                             onChange={this.onChange}
+                            playing={this.state.playing}
+                            onTogglePlay={this.state.reducedMotion ? null : this.togglePlay}
+                            onImageSettled={this.onImageSettled}
                             exitStormInfo={this.exitStormInfo}
                             titleRef={this.stormTitle}
                         />

@@ -33,7 +33,7 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                     </p>
                     <ul style={list}>
                         <li style={li}>Drag to move the map and pinch to zoom.</li>
-                        <li style={li}><strong>Tap a point</strong> on a track to open that storm, then use the slider to step through it with satellite images.</li>
+                        <li style={li}><strong>Tap a point</strong> on a track to open that storm, then use the slider or <strong>Play</strong> to step through it with satellite images.</li>
                         <li style={li}><strong>Controls</strong> (bottom-right) finds a storm by name, changes the years, and switches to scatter, heatmap or grid views. Tap a search result to open that storm.</li>
                         <li style={li}>The address bar links to the open storm and point. Share it to show someone the same view.</li>
                     </ul>
@@ -77,6 +77,7 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                 <li style={li}>Opens the storm at the bottom-left on a wide screen, or in a sheet at the bottom on a phone. The phone sheet can collapse to one row.</li>
                 <li style={li}>The panel shows the name, season, a wind (kt) and pressure (mb) chart, and an <strong>infrared satellite image</strong> for the selected point — HURSAT-B1 for 1978–2015, RAMMB/CIRA for 2016 and later. If an exact frame is missing, a nearby one is shown.</li>
                 <li style={li}>Use the <strong>Select Point</strong> slider, the <strong>&lt;</strong> / <strong>&gt;</strong> buttons, or the arrow keys to step through the storm. W, A, S, and D pan the map. Neither does anything while a form field is focused. The image and the highlighted chart point update together.</li>
+                <li style={li}><strong>Play</strong> steps through the storm on its own, waiting for each satellite image, and stops at the last point. Any manual step stops it. Play is hidden when your device asks for reduced motion.</li>
                 <li style={li}>An open storm is drawn even when the filters would hide it, such as a spur track. The filters stay as they were and apply again when the storm closes.</li>
                 <li style={li}>The address bar holds a link to the open storm and point (<code>?storm=…&amp;pt=…</code>). Copy it to share this view. Stepping through points does not add Back history.</li>
                 <li style={li}>Close it with the <strong>×</strong> in its corner.</li>

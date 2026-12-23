@@ -121,20 +121,32 @@ const imageryFrame = {
     padding: "8px 12px",
 };
 
-function SatelliteImage({ stormInfo, pointInfo }) {
+// While playing, the last image stays up until the next one is ready, so the
+// panel neither flashes nor changes height. It keeps its own alt text, so it is
+// never labelled as the new point, and it goes away when play stops or the
+// point has no imagery. onSettled runs once this point's image has loaded or
+// is known to be missing.
+function SatelliteImage({ stormInfo, pointInfo, playing, onSettled }) {
     const irKey = `${stormInfo["id"]}|${pointInfo.date_time}`;
+    const candidates = buildIrCandidateUrls(stormInfo, pointInfo);
     // Reset during render so a new point does not keep the previous point's
     // attempt. An error from the image we just unmounted must not advance it.
-    const [frame, setFrame] = React.useState({ key: irKey, attempt: 0, ready: false });
+    const [frame, setFrame] = React.useState({ key: irKey, attempt: 0, ready: false, shown: null });
+    const fresh = { key: irKey, attempt: 0, ready: false, shown: playing && candidates.length ? frame.shown : null };
     if (frame.key !== irKey) {
-        setFrame({ key: irKey, attempt: 0, ready: false });
+        setFrame(fresh);
     }
-    const showing = frame.key === irKey ? frame : { key: irKey, attempt: 0, ready: false };
+    const showing = frame.key === irKey ? frame : fresh;
 
-    const candidates = buildIrCandidateUrls(stormInfo, pointInfo);
     const season = stormInfo.season || 0;
     const source = season >= 2016 ? "Enhanced IR — RAMMB/CIRA" : "Infrared — HURSAT-B1 (NOAA NCEI)";
     const url = showing.attempt < candidates.length ? candidates[showing.attempt] : null;
+    const alt = `Infrared satellite image of ${stormInfo["name"]} near ${pointInfo.date_time}`;
+    const settled = showing.ready || !url;
+
+    React.useEffect(() => {
+        if (settled && onSettled) onSettled();
+    }, [irKey, settled]);
 
     if (!url) {
         return (
@@ -142,31 +154,43 @@ function SatelliteImage({ stormInfo, pointInfo }) {
         );
     }
 
+    const held = playing && !showing.ready ? showing.shown : null;
     return (
         <div aria-busy={!showing.ready} style={{ maxWidth: 300 }}>
-            {!showing.ready && (
+            {!showing.ready && !held && (
                 <div role="status" style={imageryFrame}>Loading imagery…</div>
             )}
+            {held && <img src={held.src} alt={held.alt} style={{ width: "100%", maxWidth: 300, display: "block" }} />}
             <img
                 key={url}
                 src={url}
-                alt={`Infrared satellite image of ${stormInfo["name"]} near ${pointInfo.date_time}`}
+                alt={alt}
                 aria-hidden={showing.ready ? undefined : true}
                 style={{ width: "100%", maxWidth: 300, display: showing.ready ? "block" : "none" }}
-                onLoad={() => setFrame(current => current.key === irKey ? { ...current, ready: true } : current)}
+                onLoad={() => setFrame(current => (
+                    current.key === irKey ? { ...current, ready: true, shown: { src: url, alt } } : current
+                ))}
                 onError={() => setFrame(current => (
                     current.key === irKey
-                        ? { key: irKey, attempt: current.attempt + 1, ready: false }
+                        ? {
+                            key: irKey,
+                            attempt: current.attempt + 1,
+                            ready: false,
+                            shown: current.attempt + 1 < candidates.length ? current.shown : null,
+                        }
                         : current
                 ))}
             />
-            {showing.ready && <div style={{ fontSize: 11, color: "var(--color-text-faint)" }}>{source}</div>}
+            {(showing.ready || held) && <div style={{ fontSize: 11, color: "var(--color-text-faint)" }}>{source}</div>}
         </div>
     );
 }
 
 function StormInfo(props) {
-    const { stormInfo, selectedPoint, onChange, exitStormInfo, embedded, collapsed, onToggleCollapsed, titleRef } = props;
+    const {
+        stormInfo, selectedPoint, onChange, exitStormInfo, embedded, collapsed, onToggleCollapsed, titleRef,
+        playing, onTogglePlay, onImageSettled,
+    } = props;
 
     function getColorToHex(windSpeed) {
         const color = getColorFromWindSpeed(windSpeed);
@@ -205,7 +229,12 @@ function StormInfo(props) {
 
     const body = (
         <>
-            <SatelliteImage stormInfo={stormInfo} pointInfo={pointInfo} />
+            <SatelliteImage
+                stormInfo={stormInfo}
+                pointInfo={pointInfo}
+                playing={playing}
+                onSettled={onImageSettled && (() => onImageSettled(selectedPoint))}
+            />
 
             <div style={{ width: embedded ? "100%" : 300, maxWidth: 300, height: embedded ? 200 : 300 }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -329,6 +358,14 @@ function StormInfo(props) {
                     aria-label="Next track point"
                     style={embedded ? tapButton : undefined}
                 >{">"}</button>
+                {onTogglePlay && (
+                    <button
+                        type="button"
+                        onClick={onTogglePlay}
+                        aria-label={playing ? "Pause storm track" : "Play storm track"}
+                        style={embedded ? tapButton : undefined}
+                    >{playing ? "Pause" : "Play"}</button>
+                )}
             </div>
             <div>Date/Time: {pointInfo.date_time}</div>
             <div>Wind: {formatKnots(pointInfo.wind)} Pressure: {formatMillibars(pointInfo.pressure)}</div>

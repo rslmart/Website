@@ -291,6 +291,17 @@ uv run --with boto3 --with netCDF4 --with numpy --with pillow --with matplotlib 
   Scatter mode can keep only the 6-hour fixes. Storm view has a **Show spur tracks** toggle, off by
   default.
 - Selecting a point opens a wind/pressure chart plus the IR frame described above.
+- **Play/Pause** sits with the point controls (desktop panel and phone sheet)
+  and steps the open storm through `forwardSelectedPoint`. Each point waits
+  600 ms and for its IR frame to load or be found missing, capped at 2.5 s;
+  points without imagery use only the interval. While playing, the last frame
+  (with its own alt text) stays up until the next is ready, so the panel does
+  not flash "Loading imagery…" or resize. Play stops at the last point (Play
+  there restarts from the first), on any manual step, slider move, point click,
+  close or storm change, when the page is hidden, and on unmount. `pt` is
+  written once when play stops, not on every step, because Safari limits
+  history calls. The map does not move. With `prefers-reduced-motion: reduce`
+  the button is not shown and stepping stays manual.
 - **Search and links.** A name, or Min and Max Year set to one season, lists
   up to 10 of the filtered storms (newest first) under the Name box as
   buttons with basin, dates and peak category. Choosing one opens it through
