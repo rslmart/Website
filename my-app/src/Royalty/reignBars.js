@@ -7,8 +7,8 @@
 // merge. An office with a start and no end stays open. When no bar was kept,
 // and the person has no death date, the open crown with the latest start is
 // kept. A closed office, or an open office that is not a crown, stays dropped.
-// A dead person's missing end is not an open reign. Nothing here edits the
-// payload.
+// A dead person's missing end is not an open reign: a kept title ends at the
+// death year, a fallback title is dropped. Nothing here edits the payload.
 
 import { extractYear, monarchyColors } from './RoyalTreeUtils';
 
@@ -157,13 +157,14 @@ export function reignSegments(person, monarchy) {
       crown: CROWN_OFFICE.test(String(label)),
     });
   });
+  const deceased = hasDeathDate(person);
   const kept = [];
   candidates.forEach((part) => {
     if (!keptTitle(monarchy, part.label)) return;
+    if (part.openEnded && deceased) part.end = extractYear(person['date of death']);
     if (kept.some((bar) => overlaps(part, bar))) return;
     kept.push(part);
   });
-  const deceased = hasDeathDate(person);
   if (!kept.length) {
     candidates.filter((part) => fallbackTitleRank(monarchy, part.label) >= 0)
       .sort((a, b) => fallbackTitleRank(monarchy, a.label) - fallbackTitleRank(monarchy, b.label))

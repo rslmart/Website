@@ -144,6 +144,8 @@ describe('reign lanes', () => {
     expect(segment(laneFor('Austria'), 'Ottokar II of Bohemia', 1253)).toMatchObject({ end: 1278 });
     expect(segment(laneFor('Poland'), 'Bolesław II the Generous', 1076)).toMatchObject({ end: 1079 });
     expect(segment(laneFor('Germany'), 'Otto II', 973)).toMatchObject({ end: 983 });
+    // Günther's 1349 reign has no recorded end; it stops at his death, not today.
+    expect(segment(laneFor('Germany'), 'Günther IX, Count of Schwarzburg-Arnstadt', 1349)).toMatchObject({ end: 1349, openEnded: false });
     expect(segment(laneFor('Holy_Roman_Empire'), 'Charles the Bald', 875)).toMatchObject({ end: 877 });
 
     // Rudolf's 1306 bar is his King of Bohemia office. King of Poland is the same years and is not an Austria title.
