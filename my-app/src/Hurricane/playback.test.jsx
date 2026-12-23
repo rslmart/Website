@@ -109,6 +109,16 @@ describe("storm playback", () => {
         expect(screen.getByText("Loading imagery…")).toBeInTheDocument();
     });
 
+    it("fetches the next points' images ahead, only while playing", async () => {
+        const urls = [];
+        vi.stubGlobal("Image", class { set src(url) { urls.push(url); } });
+        await openStorm(OLD);
+        expect(urls).toEqual([]);
+        play();
+        expect(urls.map(url => url.slice(-16))).toEqual(["200509010600.jpg", "200509011200.jpg"]);
+        vi.unstubAllGlobals();
+    });
+
     it("stops on a manual step, when the page is hidden, and on unmount with no timer left", async () => {
         const view = await openStorm(NEW);
         play();

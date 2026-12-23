@@ -186,11 +186,28 @@ function SatelliteImage({ stormInfo, pointInfo, playing, onSettled }) {
     );
 }
 
+// RAMMB takes about 3 s per image, longer than play waits on a point, so play
+// starts fetching this many points ahead.
+const PRELOAD_POINTS = 6;
+
 function StormInfo(props) {
     const {
         stormInfo, selectedPoint, onChange, exitStormInfo, embedded, collapsed, onToggleCollapsed, titleRef,
         playing, onTogglePlay, onImageSettled,
     } = props;
+
+    // url -> Image. Holding them keeps the browser from dropping the download.
+    const preloaded = React.useRef(new Map());
+    React.useEffect(() => {
+        if (!playing || (embedded && collapsed)) return;
+        for (const point of stormInfo.track_points.slice(selectedPoint + 1, selectedPoint + 1 + PRELOAD_POINTS)) {
+            const [url] = buildIrCandidateUrls(stormInfo, point);
+            if (!url || preloaded.current.has(url)) continue;
+            const image = new Image();
+            image.src = url;
+            preloaded.current.set(url, image);
+        }
+    }, [playing, collapsed, stormInfo, selectedPoint]);
 
     function getColorToHex(windSpeed) {
         const color = getColorFromWindSpeed(windSpeed);
