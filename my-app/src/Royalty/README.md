@@ -145,10 +145,8 @@ Everyone else renders as a solid coloured node.
   get one line colour; the trunk and small lines are slate. A house that never
   splits that way keeps one colour. Houses have no succession order, so a
   house view opens on its ruler born last, or its member born last.
-- Between the mid tier (zoom 1) and the detail tier (1.6), a relative's name
-  is drawn when its estimated box clears every portrait and every label
-  already placed (`fittingNames` in `zoomTier.js`). House names on lines stay
-  at the detail tier.
+- Everyone's name shows at every zoom. Monarchs' full dates appear from zoom 1;
+  everyone else's dates and the house names on lines appear from 1.6.
 
 ## Focused person
 

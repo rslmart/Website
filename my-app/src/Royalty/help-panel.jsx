@@ -22,7 +22,7 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { bottom: 20, left: 20
                 succession is on, trace the crown from ruler to ruler. They are not blood
                 relationships. Pan by dragging the background and scroll or pinch to zoom.
                 The zoom buttons, or the keys + − and F, zoom in, zoom out and fit. The fit keeps
-                monarch names readable. The chip at the top names the trees on screen.
+                names readable. The chip at the top names the trees on screen.
             </p>
 
             <h3 style={sectionTitle}>Choosing what to show (top-left panel)</h3>
@@ -63,7 +63,7 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { bottom: 20, left: 20
                 <li style={li}><strong>Sharing</strong> — the address holds the trees on screen, the person whose details are open and the person in Focus, so it reopens this view. Copy link, in the details, copies it.</li>
                 <li style={li}><strong>Focus</strong>, in that details box, draws their hourglass: ancestors above, descendants below, spouses beside them. The steppers change the depth, +k adds the hidden relatives it counts, and Back returns to the full tree at the zoom you left.</li>
                 <li style={li}><strong>Click a shared person</strong> to light up the shortest bloodline paths showing exactly how the dynasties link through them; click the background to clear.</li>
-                <li style={li}><strong>Monarchs</strong> are larger ellipses marked with ♔ and their reign years. Portraits show at every zoom. Zoom in and relatives' names appear wherever they fit without covering a neighbour; zoom further for every name with full dates. House names on the lines appear when zoomed in, or when you hover a line, and they stay in the person's details.</li>
+                <li style={li}><strong>Monarchs</strong> are larger ellipses marked with ♔ and their reign years. Everyone's portrait and name show at every zoom; zoom in to add their dates. House names on the lines appear when zoomed in, or when you hover a line, and they stay in the person's details.</li>
             </ul>
 
             <p style={{ marginTop: 16, color: "var(--color-text-muted)", fontSize: 12 }}>

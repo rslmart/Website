@@ -41,14 +41,12 @@ import {
 import { requestLayout, terminateLayoutWorker } from './layoutClient';
 import {
   DEFAULT_MIN_ZOOM,
-  EDGE_LABEL_FONT,
-  MONARCH_LABEL_FONT,
-  NON_MONARCH_FONT,
+  DETAIL_LABEL_FONT,
+  PERSON_LABEL_FONT,
   ZOOM_STEP,
   defaultZoomLevel,
   monarchShortLabel,
   zoomTier,
-  fittingNames,
 } from './zoomTier';
 import './RoyalTreeStyle.css';
 
@@ -386,20 +384,22 @@ class RoyalTree extends Component {
             // each node's outer box), so keep them in royalTreeLayout.js.
             ...PERSON_SIZE_STYLE,
             'shape': 'rectangle',
-            // Empty until the detail tier adds lod-detail. A zoom threshold
-            // would also see the device pixel ratio, so a retina phone could
-            // show relative names at the overview zoom.
+            // Everyone's name shows at every zoom; the detail tier adds dates.
             'label': '',
-            'font-size': NON_MONARCH_FONT,
+            'font-size': PERSON_LABEL_FONT,
             'min-zoomed-font-size': 0,
             'text-valign': 'bottom',
             'text-wrap': 'wrap',
-            'text-max-width': 120,
+            'text-max-width': 140,
             'text-margin-y': 5,
             'background-color': 'data(color)',
             'border-color': 'data(borderColor)',
             'border-width': 5,
           }
+        },
+        {
+          selector: 'node[name]',
+          style: { 'label': 'data(name)' }
         },
         {
           // Marriage nodes have no opacity field. Mapping it on every node
@@ -415,8 +415,6 @@ class RoyalTree extends Component {
             ...MONARCH_SIZE_STYLE,
             'shape': 'ellipse',
             'label': 'data(shortLabel)',
-            'font-size': MONARCH_LABEL_FONT,
-            'min-zoomed-font-size': 1,
             'text-max-width': 150,
           }
         },
@@ -428,9 +426,9 @@ class RoyalTree extends Component {
           }
         },
         {
-          // Mid tier: a relative's name where it fits (see fittingNames).
-          selector: 'node.lod-name',
-          style: { 'label': 'data(name)' }
+          // Full dates take more lines, so relatives' text is smaller here.
+          selector: 'node[!monarch].lod-detail',
+          style: { 'font-size': DETAIL_LABEL_FONT }
         },
         {
           // Portraits stay visible at every zoom, including the default fit.
@@ -462,7 +460,7 @@ class RoyalTree extends Component {
             'text-rotation': 'autorotate',
             'text-max-width': '5',
             'text-wrap': 'wrap',
-            'font-size': EDGE_LABEL_FONT,
+            'font-size': DETAIL_LABEL_FONT,
             'min-zoomed-font-size': 0,
           }
         },
@@ -1064,34 +1062,15 @@ class RoyalTree extends Component {
     const detail = tier === 'detail';
     cy.batch(() => {
       if (!mid && !detail) {
-        const marked = cy.elements('.lod-mid, .lod-detail, .lod-name');
-        if (marked.nonempty()) marked.removeClass('lod-mid lod-detail lod-name');
+        const marked = cy.elements('.lod-mid, .lod-detail');
+        if (marked.nonempty()) marked.removeClass('lod-mid lod-detail');
         return;
       }
-      const people = [];
       cy.nodes('[type != "marriage"]').forEach((node) => {
         const p = node.position();
         const show = inside(p.x, p.y);
         this.setClass(node, 'lod-mid', mid && show && !!node.data('monarch'));
         this.setClass(node, 'lod-detail', detail && show);
-        if (mid && show && node.visible()) people.push({ node, p });
-      });
-      const names = mid ? fittingNames(people.map(({ node, p }) => {
-        const monarch = !!node.data('monarch');
-        return {
-          id: node.id(),
-          x: p.x,
-          y: p.y,
-          width: node.outerWidth(),
-          height: node.outerHeight(),
-          shown: monarch,
-          label: monarch
-            ? { text: node.data('label'), font: MONARCH_LABEL_FONT, maxWidth: 150 }
-            : { text: node.data('name'), font: NON_MONARCH_FONT, maxWidth: 120 },
-        };
-      })) : new Set();
-      cy.nodes('[type != "marriage"]').forEach((node) => {
-        this.setClass(node, 'lod-name', names.has(node.id()));
       });
       cy.edges().forEach((edge) => {
         if (!detail) {

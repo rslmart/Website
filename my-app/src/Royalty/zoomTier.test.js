@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  fittingNames,
   DEFAULT_MIN_ZOOM,
-  DETAIL_LABEL_MIN,
-  EDGE_LABEL_MIN,
-  MONARCH_LABEL_FONT,
+  PERSON_LABEL_FONT,
   MIN_ONSCREEN_LABEL_PX,
-  NON_MONARCH_FONT,
   ZOOM_DETAIL,
   ZOOM_MID,
   defaultZoomLevel,
@@ -17,9 +13,9 @@ import {
 } from './zoomTier';
 
 describe('zoom tiers', () => {
-  it('defines one default zoom that keeps monarch labels at 10px', () => {
-    expect(DEFAULT_MIN_ZOOM).toBe(MIN_ONSCREEN_LABEL_PX / MONARCH_LABEL_FONT);
-    expect(MONARCH_LABEL_FONT * DEFAULT_MIN_ZOOM).toBeGreaterThanOrEqual(10);
+  it('defines one default zoom that keeps names at 10px', () => {
+    expect(DEFAULT_MIN_ZOOM).toBe(MIN_ONSCREEN_LABEL_PX / PERSON_LABEL_FONT);
+    expect(PERSON_LABEL_FONT * DEFAULT_MIN_ZOOM).toBeGreaterThanOrEqual(10);
     expect(defaultZoomLevel(0.02)).toBe(DEFAULT_MIN_ZOOM);
     expect(defaultZoomLevel(2)).toBe(2);
     expect(defaultZoomLevel(Number.NaN)).toBe(DEFAULT_MIN_ZOOM);
@@ -31,8 +27,6 @@ describe('zoom tiers', () => {
     expect(zoomTier(ZOOM_MID)).toBe('mid');
     expect(zoomTier(ZOOM_DETAIL - 0.01)).toBe('mid');
     expect(zoomTier(ZOOM_DETAIL)).toBe('detail');
-    expect(DETAIL_LABEL_MIN).toBe(NON_MONARCH_FONT * ZOOM_DETAIL);
-    expect(EDGE_LABEL_MIN).toBeGreaterThan(EDGE_LABEL_MIN * 0);
   });
 
   it('builds a short monarch label from reign years', () => {
@@ -90,23 +84,5 @@ describe('zoom tiers', () => {
         'end time': { time: '1135-01-01T00:00:00Z', precision: 9 },
       }],
     })).toBe('1100–1135');
-  });
-});
-
-describe('fittingNames', () => {
-  const at = (id, x, y, extra = {}) => ({
-    id, x, y, width: 100, height: 120, label: { text: 'A Name', font: 14, maxWidth: 120 }, ...extra,
-  });
-  it('names a relative only where the name clears portraits and labels already placed', () => {
-    const names = fittingNames([
-      at('alone', 0, 0),
-      at('close1', 1000, 0),
-      at('close2', 1030, 0), // its label would cover close1's
-      at('above', 2000, 0),
-      at('below', 2000, 80), // the name above would run into this portrait
-      at('king', 3000, 0, { shown: true, label: { text: 'King\n1500-1550', font: 18, maxWidth: 150 } }),
-      at('next', 3040, 0),
-    ]);
-    expect([...names].sort()).toEqual(['alone', 'below', 'close1']);
   });
 });
