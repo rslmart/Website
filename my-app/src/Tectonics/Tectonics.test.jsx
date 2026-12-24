@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,6 +102,35 @@ describe("Tectonics plates layer and credit", () => {
         expect(platesLayer.props.stroked).toBe(false);
         expect(platesLayer.props.filled).toBe(true);
         expect(platesLayer.props.pickable).toBe(true);
+    });
+
+    it("keeps the plate and layer choices when switched to the globe and back", async () => {
+        render(
+            <MemoryRouter>
+                <Tectonics />
+            </MemoryRouter>
+        );
+        await waitFor(() => expect(screen.getByTestId("mock-deckgl").dataset.layerIds).toContain("plates"));
+        const layers = () => lastDeckProps.current.layers;
+        const layer = (id) => layers().find((l) => l.id === id);
+        act(() => layer("plates").props.onClick({ object: plates.features[0] }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "Orogeny" }));
+
+        fireEvent.click(screen.getByRole("button", { name: "Globe" }));
+        // Ocean and land go underneath, and no flat data layer writes depth.
+        expect(layers().map((l) => l.id)).toEqual(["globe-land", "globe-ocean", "plates", "boundaries"]);
+        expect(layer("plates").props.parameters).toEqual({ depthWriteEnabled: false });
+        expect(layer("boundaries").props.parameters).toEqual({ depthWriteEnabled: false });
+        expect(screen.queryByTestId("mock-map")).not.toBeInTheDocument();
+        expect(screen.queryByText(MAPBOX_TOKEN_MESSAGE)).not.toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Pacific" })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Map" }));
+        expect(layers().map((l) => l.id)).toEqual(["plates", "boundaries"]);
+        expect(layer("plates").props.parameters).toBeUndefined();
+        expect(screen.getByTestId("mock-map")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Pacific" })).toBeInTheDocument();
+        expect(screen.getByRole("checkbox", { name: "Orogeny" })).not.toBeChecked();
     });
 
     it("credits Bird (2003) and Ahlenius/Nordpil with the ODC-By 1.0 licence", async () => {

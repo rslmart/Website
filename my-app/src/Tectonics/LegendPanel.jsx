@@ -1,4 +1,5 @@
 import * as React from 'react';
+import {GlobeCredit} from '../components/globe';
 
 const panelStyles = {
     position: 'absolute',
@@ -114,7 +115,7 @@ function Checkbox({name, checked, onToggle, children}) {
 }
 
 function LegendPanel(props) {
-    const {open, categories, velocityScale, visibility, onToggle, togglePanel, embedded} = props;
+    const {open, categories, velocityScale, visibility, onToggle, togglePanel, embedded, globe} = props;
     const scaleLabel = velocityScale
         ? `${velocityScale.minMmYr}–${velocityScale.maxMmYr} mm/yr`
         : null;
@@ -171,6 +172,7 @@ function LegendPanel(props) {
                 <a href={CREDIT_LINKS.licence} style={creditLink} target="_blank" rel="noopener noreferrer">
                     ODC-By 1.0
                 </a>
+                {globe && <GlobeCredit />}
             </div>
         </React.Fragment>
     );

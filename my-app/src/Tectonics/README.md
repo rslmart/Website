@@ -164,7 +164,35 @@ cap.
   plate opens an info panel with its name and code; hovering shows boundary type,
   the plate pair, and velocity.
 
-The map requires `VITE_MAPBOX_TOKEN` (see the root README).
+The map requires `VITE_MAPBOX_TOKEN` (see the root README). The globe does not.
+
+## Map and globe
+
+A Map / Globe switch (top right) draws the same layers on deck.gl's
+experimental `_GlobeView`. Map is the default. Switching keeps the selected
+plate, the layer boxes and the centre of the view. The shared parts are in
+[`../components/globe.jsx`](../components/globe.jsx):
+
+- **Ocean and land.** The Mapbox basemap can't be drawn on this globe. The
+  module draws a land-coloured sphere and, over it, the Tides page's
+  `public/tides/ocean-mask.png` (23 KB, FES2022b coverage at 0.25°, credited
+  in the legend), tinted with the ocean colour. It is fetched only when the
+  globe is first opened. If the Tides pipeline regenerates the mask, the
+  globe's coastline follows.
+- **Far side.** The sphere sits a few kilometres below the surface and writes
+  depth; flat data layers don't. That hides the far side and blocks picks
+  through the globe.
+- **Zoom.** `viewState.zoom` on the globe keeps one size at every latitude, so
+  arrows, teeth and dashes are still sized in pixels from it.
+- **Dragging** turns the globe by how far the pointer moved, and zooming is
+  about the centre. deck.gl 9.2's own globe drag flips the view over a pole.
+- **Straight lines** cut under the sphere if they are long, so arrows are
+  built along great circles and split into pieces of at most 2°.
+
+On the globe, orogens are drawn without their outline, which would otherwise
+trace the cut at ±180°. There are no place names, no tilting, and the view
+stops at 85° latitude. Coastlines are soft when zoomed in; close-up work
+belongs on the flat map.
 
 ## Regenerating and checking the data
 

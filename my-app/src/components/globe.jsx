@@ -1,0 +1,278 @@
+/* The globe half of a page's Map / Globe switch: the deck.gl view, ocean and
+   land drawn under the data, and the switch itself.
+
+   Pages keep one view state. On the globe its `zoom` is the globe's own zoom,
+   which keeps the same size wherever you turn it, so pages can size things in
+   pixels from it exactly as they do on the flat map.
+
+   A page using this:
+   - renders <DeckGL key={mode}> with GLOBE_VIEW and GLOBE_CONTROLLER;
+   - puts globeBackgroundLayers(theme) first, so the far side is hidden and
+     cannot be picked (a pick of these layers has no `object`);
+   - gives its flat data layers GLOBE_DATA_PARAMETERS;
+   - keeps straight segments short (subdivideSegments), or they cut under
+     the surface. */
+
+import * as React from 'react';
+import {
+    _GlobeController as GlobeController,
+    _GlobeView as GlobeView,
+    _GlobeViewport as GlobeViewport,
+} from '@deck.gl/core';
+import {BitmapLayer, SolidPolygonLayer} from '@deck.gl/layers';
+
+const GLOBE_MIN_ZOOM = 0;
+// deck.gl's globe turns into a flat projection above zoom 12.
+const GLOBE_MAX_ZOOM = 11;
+export const GLOBE_CONTROLLER = {minZoom: GLOBE_MIN_ZOOM, maxZoom: GLOBE_MAX_ZOOM};
+// Degrees per tile when flat shapes are bent onto the sphere.
+const GLOBE_RESOLUTION = 2;
+// Flat data must not hide other flat data; only the ocean and land below it
+// (and any 3D shapes) write depth.
+export const GLOBE_DATA_PARAMETERS = {depthWriteEnabled: false};
+
+const RAD = Math.PI / 180;
+const MAX_LATITUDE = 85.051129;
+
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+// deck.gl enlarges its globe by 1/cos(latitude), to match Web Mercator. This
+// is the zoom that undoes it.
+const latitudeZoom = (latitude) => Math.log2(Math.cos(clamp(latitude, -MAX_LATITUDE, MAX_LATITUDE) * RAD));
+
+class SteadyGlobeViewport extends GlobeViewport {
+    constructor(options) {
+        super({...options, zoom: (options.zoom ?? 0) + latitudeZoom(options.latitude ?? 0)});
+    }
+}
+
+// Below this cosine a sideways drag would spin the globe too fast to follow.
+const MIN_DRAG_COS = 0.4;
+
+/* deck.gl 9.2's globe drag keeps the grabbed longitude and latitude under the
+   pointer. Over a pole that flips the view half way round and then sticks, so
+   this turns the globe by how far the pointer has moved, and zooms about the
+   centre. */
+const steadyState = (GlobeState) => class extends GlobeState {
+    constructor(options) {
+        super(options);
+        this.getState().drag = options.drag;
+    }
+
+    panStart({pos}) {
+        const {longitude, latitude} = this.getViewportProps();
+        return this._getUpdatedState({drag: {pos, longitude, latitude}});
+    }
+
+    pan({pos, startPos}) {
+        // Keyboard panning passes startPos without a panStart.
+        const drag = this.getState().drag ?? {...this.getViewportProps(), pos: startPos};
+        if (!drag.pos) return this;
+        const degreesPerPixel = 360 / (512 * 2 ** this.getViewportProps().zoom);
+        const cos = Math.max(Math.cos(drag.latitude * RAD), MIN_DRAG_COS);
+        return this._getUpdatedState({
+            longitude: drag.longitude - ((pos[0] - drag.pos[0]) * degreesPerPixel) / cos,
+            latitude: drag.latitude + (pos[1] - drag.pos[1]) * degreesPerPixel,
+        });
+    }
+
+    panEnd() {
+        return this._getUpdatedState({drag: null});
+    }
+
+    zoom({scale}) {
+        const from = this.getState().startZoom ?? this.getViewportProps().zoom;
+        return this._getUpdatedState({zoom: from + Math.log2(scale)});
+    }
+};
+
+class SteadyGlobeController extends GlobeController {
+    constructor(options) {
+        super(options);
+        this.ControllerState = steadyState(this.ControllerState);
+    }
+}
+
+class SteadyGlobeView extends GlobeView {
+    get ControllerType() {
+        return SteadyGlobeController;
+    }
+
+    getViewportType() {
+        return SteadyGlobeViewport;
+    }
+}
+
+export const GLOBE_VIEW = new SteadyGlobeView({resolution: GLOBE_RESOLUTION});
+
+// Switching keeps the centre. The globe is drawn a little closer than the flat
+// map, so the default views fill the screen instead of floating small in it.
+const GLOBE_ZOOM_BOOST = 0.5;
+const place = ({longitude, latitude}, zoom) => ({longitude, latitude, zoom, pitch: 0, bearing: 0});
+
+export function toGlobeViewState(mapViewState) {
+    const zoom = mapViewState.zoom - latitudeZoom(mapViewState.latitude) + GLOBE_ZOOM_BOOST;
+    return place(mapViewState, clamp(zoom, GLOBE_MIN_ZOOM, GLOBE_MAX_ZOOM));
+}
+
+export function toMapViewState(globeViewState) {
+    const zoom = globeViewState.zoom + latitudeZoom(globeViewState.latitude) - GLOBE_ZOOM_BOOST;
+    return place(globeViewState, zoom);
+}
+
+/* ---- Geometry ---- */
+
+/** The point `degrees` of arc from [lng, lat] along `azimuth` (radians, clockwise from north). */
+export function destinationPoint([lng, lat], azimuth, degrees) {
+    const phi = lat * RAD;
+    const arc = degrees * RAD;
+    const sinPhi = Math.sin(phi) * Math.cos(arc) + Math.cos(phi) * Math.sin(arc) * Math.cos(azimuth);
+    const dLng = Math.atan2(
+        Math.sin(azimuth) * Math.sin(arc) * Math.cos(phi),
+        Math.cos(arc) - Math.sin(phi) * sinPhi,
+    );
+    return [lng + dLng / RAD, Math.asin(clamp(sinPhi, -1, 1)) / RAD];
+}
+
+const toVector = ([lng, lat]) => [
+    Math.cos(lat * RAD) * Math.cos(lng * RAD),
+    Math.cos(lat * RAD) * Math.sin(lng * RAD),
+    Math.sin(lat * RAD),
+];
+
+/** Splits {from, to, ...} segments along the great circle into pieces of at most `maxDegrees`. */
+export function subdivideSegments(segments, maxDegrees = GLOBE_RESOLUTION) {
+    const out = [];
+    for (const segment of segments) {
+        const a = toVector(segment.from);
+        const b = toVector(segment.to);
+        const arc = Math.acos(clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1));
+        const count = Math.ceil(arc / RAD / maxDegrees);
+        if (!(count > 1)) {
+            out.push(segment);
+            continue;
+        }
+        let from = segment.from;
+        for (let i = 1; i <= count; i++) {
+            let to = segment.to;
+            if (i < count) {
+                const wa = Math.sin((1 - i / count) * arc);
+                const wb = Math.sin((i / count) * arc);
+                const [x, y, z] = [0, 1, 2].map((k) => (wa * a[k] + wb * b[k]) / Math.sin(arc));
+                to = [Math.atan2(y, x) / RAD, Math.atan2(z, Math.hypot(x, y)) / RAD];
+            }
+            out.push({...segment, from, to});
+            from = to;
+        }
+    }
+    return out;
+}
+
+/* ---- Ocean and land ---- */
+
+// The land outline is the Tides page's ocean mask (ocean opaque white, land
+// transparent): 0.25 degrees, 23 KB, fetched only once a globe is drawn.
+const OCEAN_MASK_URL = () => process.env.PUBLIC_URL + '/tides/ocean-mask.png';
+
+const GLOBE_COLORS = {
+    light: {ocean: [204, 210, 211], land: [236, 235, 227]},
+    dark: {ocean: [21, 29, 39], land: [46, 50, 47]},
+};
+
+// Metres below the surface, so data drawn at zero stays on top even where its
+// flat triangles and segments dip between vertices.
+const LAND_ALTITUDE = -8000;
+const OCEAN_ALTITUDE = -5000;
+
+const WORLD_RING = [
+    [-180, 90], [0, 90], [180, 90], [180, -90], [0, -90], [-180, -90],
+].map(([lng, lat]) => [lng, lat, LAND_ALTITUDE]);
+
+const MASK_BOUNDS = [[-180, -90], [-180, 90], [180, 90], [180, -90]]
+    .map(([lng, lat]) => [lng, lat, OCEAN_ALTITUDE]);
+
+export function globeBackgroundLayers(theme) {
+    const colors = GLOBE_COLORS[theme] ?? GLOBE_COLORS.light;
+    return [
+        // A solid sphere in the land colour. It is there before the mask
+        // loads, and it is the layer that blocks picks through the globe.
+        // Its data is a bare length, so a pick of it carries no object.
+        new SolidPolygonLayer({
+            id: 'globe-land',
+            data: {length: 1},
+            getPolygon: () => WORLD_RING,
+            getFillColor: colors.land,
+            updateTriggers: {getFillColor: [theme]},
+            pickable: true,
+        }),
+        new BitmapLayer({
+            id: 'globe-ocean',
+            image: OCEAN_MASK_URL(),
+            bounds: MASK_BOUNDS,
+            tintColor: colors.ocean,
+            // Texels crowd together toward the poles; without this they smear.
+            textureParameters: {maxAnisotropy: 16},
+        }),
+    ];
+}
+
+/** Credit for the land outline; show it while the globe is up. */
+export function GlobeCredit() {
+    return (
+        <div>
+            Globe land outline from the FES2022 tide model (CNES; LEGOS, NOVELTIS and CLS; AVISO).
+        </div>
+    );
+}
+
+/* ---- Switch ---- */
+
+const MODES = [['map', 'Map'], ['globe', 'Globe']];
+
+// Top-right on wide screens. On phones it sits left of a top-right help button.
+export default function MapGlobeSwitch({mode, onChange, isMobile}) {
+    return (
+        <div
+            role="group"
+            aria-label="Map view"
+            style={{
+                position: 'absolute',
+                top: isMobile ? 'calc(12px + env(safe-area-inset-top, 0px))' : 16,
+                right: isMobile ? 'calc(64px + env(safe-area-inset-right, 0px))' : 16,
+                zIndex: 9999,
+                display: 'flex',
+                gap: 2,
+                padding: 2,
+                backgroundColor: 'var(--color-surface)',
+                border: '1px solid var(--color-border-strong)',
+                borderRadius: 999,
+                boxShadow: 'var(--shadow-panel)',
+            }}
+        >
+            {MODES.map(([value, label]) => (
+                <button
+                    key={value}
+                    type="button"
+                    aria-pressed={mode === value}
+                    onClick={() => {
+                        if (mode !== value) onChange(value);
+                    }}
+                    style={{
+                        border: 'none',
+                        borderRadius: 999,
+                        minHeight: isMobile ? 38 : 34,
+                        padding: '0 14px',
+                        font: 'inherit',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        backgroundColor: mode === value ? 'var(--color-primary)' : 'transparent',
+                        color: mode === value ? 'var(--color-on-primary)' : 'var(--color-text)',
+                    }}
+                >
+                    {label}
+                </button>
+            ))}
+        </div>
+    );
+}

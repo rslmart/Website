@@ -10,6 +10,16 @@ import HelpPanel from './help-panel';
 import HomeButton from '../components/HomeButton';
 import ControlsFab from '../components/ControlsFab';
 import MobileDrawer from '../components/MobileDrawer';
+import MapGlobeSwitch, {
+    GLOBE_CONTROLLER,
+    GLOBE_DATA_PARAMETERS,
+    GLOBE_VIEW,
+    destinationPoint,
+    globeBackgroundLayers,
+    subdivideSegments,
+    toGlobeViewState,
+    toMapViewState,
+} from '../components/globe';
 import useViewport from '../hooks/useViewport';
 import useThemeTokens, {cssColorToRgba} from '../hooks/useThemeTokens';
 import {isolateMapControls} from '../hooks/mapControls';
@@ -232,27 +242,32 @@ export function motionLines(divergence, rightLateral) {
     return lines;
 }
 
+// Longitude offsets are divided by cos(latitude). The flat map floors it, as
+// Web Mercator ends at 85 degrees; the globe shows the poles.
+const MAP_MIN_COS = 0.2;
+const GLOBE_MIN_COS = 0.01;
+
 // Shaft plus two barbs. The whole arrow is shifted to the left of the step
 // (left of stepAzimuth, looking from the step start toward its end), which is
 // the left plate's side. Length is in pixels at `zoom`.
-export function buildVelocityArrows(points, zoom = DESKTOP_ZOOM, plates) {
+export function buildVelocityArrows(points, zoom = DESKTOP_ZOOM, plates, {globe = false} = {}) {
     const z = Number.isFinite(zoom) ? zoom : DESKTOP_ZOOM;
     const degPerPxLat = mercatorLatitudeDegreesPerPixel(z);
     const segments = [];
     for (const p of points ?? []) {
-        const cosLat = Math.max(Math.cos((p.lat * Math.PI) / 180), 0.2);
-        let lon = p.lon;
-        let lat = p.lat;
+        const cosLat = Math.max(Math.cos((p.lat * Math.PI) / 180), MAP_MIN_COS);
+        // On the globe, arrows follow great circles so they hold their shape at the poles.
+        const move = (point, azimuth, degrees) => (globe
+            ? destinationPoint(point, azimuth, degrees)
+            : [point[0] + (Math.sin(azimuth) * degrees) / cosLat, point[1] + Math.cos(azimuth) * degrees]);
+        let from = [p.lon, p.lat];
         if (Number.isFinite(p.stepAzimuth)) {
             const left = ((p.stepAzimuth - 90) * Math.PI) / 180;
-            const offDeg = VELOCITY_ARROW_OFFSET_PX * degPerPxLat;
-            lat += Math.cos(left) * offDeg;
-            lon += (Math.sin(left) * offDeg) / cosLat;
+            from = move(from, left, VELOCITY_ARROW_OFFSET_PX * degPerPxLat);
         }
         const lenDeg = velocityArrowLengthPx(p.speed) * degPerPxLat;
         const az = (p.azimuthDeg * Math.PI) / 180;
-        const from = [lon, lat];
-        const tip = [lon + (Math.sin(az) * lenDeg) / cosLat, lat + Math.cos(az) * lenDeg];
+        const tip = move(from, az, lenDeg);
         const meta = {
             plateBound: p.plateBound,
             reference: velocityReference(p.plateBound, plates),
@@ -263,14 +278,10 @@ export function buildVelocityArrows(points, zoom = DESKTOP_ZOOM, plates) {
         segments.push({from, to: tip, ...meta});
         const barbLen = lenDeg * VELOCITY_BARB_FRAC;
         for (const bAz of [az + Math.PI - VELOCITY_BARB_ANGLE, az + Math.PI + VELOCITY_BARB_ANGLE]) {
-            segments.push({
-                from: tip,
-                to: [tip[0] + (Math.sin(bAz) * barbLen) / cosLat, tip[1] + Math.cos(bAz) * barbLen],
-                ...meta,
-            });
+            segments.push({from: tip, to: move(tip, bAz, barbLen), ...meta});
         }
     }
-    return segments;
+    return globe ? subdivideSegments(segments) : segments;
 }
 
 function lineParts(feature) {
@@ -281,21 +292,21 @@ function lineParts(feature) {
 
 // East/north offset in degrees, with longitude scaled by cos(latitude) so a
 // pixel length matches the Web Mercator scale used for the velocity barbs.
-function eastNorth(from, to) {
+function eastNorth(from, to, minCos) {
     const lat = ((from[1] + to[1]) / 2) * Math.PI / 180;
-    const cosLat = Math.max(Math.cos(lat), 0.2);
+    const cosLat = Math.max(Math.cos(lat), minCos);
     return {
         east: (to[0] - from[0]) * cosLat,
         north: to[1] - from[1],
     };
 }
 
-function chordsOf(part, degPerPx) {
+function chordsOf(part, degPerPx, minCos) {
     const chords = [];
     for (let i = 1; i < part.length; i++) {
         const from = part[i - 1];
         const to = part[i];
-        const {east, north} = eastNorth(from, to);
+        const {east, north} = eastNorth(from, to, minCos);
         const px = Math.hypot(east, north) / degPerPx;
         if (px > 0) chords.push({from, to, px, east, north});
     }
@@ -311,7 +322,7 @@ function pointAlong(chord, t) {
 
 // deck.gl 9 removed GeoJsonLayer getLineDashArray. Each category's dash run
 // is drawn as its own line segments, and the legend swatch repeats that run.
-export function buildBoundarySegments(features, zoom = DESKTOP_ZOOM) {
+export function buildBoundarySegments(features, zoom = DESKTOP_ZOOM, {globe = false} = {}) {
     const z = Number.isFinite(zoom) ? zoom : DESKTOP_ZOOM;
     const degPerPx = mercatorLatitudeDegreesPerPixel(z);
     const segments = [];
@@ -321,7 +332,7 @@ export function buildBoundarySegments(features, zoom = DESKTOP_ZOOM) {
         const dash = category ? CATEGORIES[category].dash : null;
         const color = colorForStepClass(stepClass);
         for (const part of lineParts(feature)) {
-            const chords = chordsOf(part, degPerPx);
+            const chords = chordsOf(part, degPerPx, globe ? GLOBE_MIN_COS : MAP_MIN_COS);
             if (!dash) {
                 for (const chord of chords) {
                     segments.push({
@@ -382,7 +393,7 @@ export function overridingSign(subducting, stepClass) {
     return 0;
 }
 
-export function buildSubductionTeeth(features, zoom = DESKTOP_ZOOM) {
+export function buildSubductionTeeth(features, zoom = DESKTOP_ZOOM, {globe = false} = {}) {
     const z = Number.isFinite(zoom) ? zoom : DESKTOP_ZOOM;
     const degPerPx = mercatorLatitudeDegreesPerPixel(z);
     const teeth = [];
@@ -390,7 +401,7 @@ export function buildSubductionTeeth(features, zoom = DESKTOP_ZOOM) {
         const sign = overridingSign(feature.properties?.subducting, feature.properties?.stepClass);
         if (!sign) continue;
         for (const part of lineParts(feature)) {
-            const chords = chordsOf(part, degPerPx);
+            const chords = chordsOf(part, degPerPx, globe ? GLOBE_MIN_COS : MAP_MIN_COS);
             const total = chords.reduce((sum, chord) => sum + chord.px, 0);
             if (!(total > 0)) continue;
             const places = total <= TOOTH_SPACING_PX
@@ -411,13 +422,15 @@ export function buildSubductionTeeth(features, zoom = DESKTOP_ZOOM) {
                     const az = Math.atan2(chord.east, chord.north);
                     const toothAz = az + sign * (Math.PI / 2);
                     const lenDeg = TOOTH_LENGTH_PX * degPerPx;
-                    const cosLat = Math.max(Math.cos((lat * Math.PI) / 180), 0.2);
+                    const cosLat = Math.max(Math.cos((lat * Math.PI) / 180), MAP_MIN_COS);
                     teeth.push({
                         from: [lon, lat],
-                        to: [
-                            lon + (Math.sin(toothAz) * lenDeg) / cosLat,
-                            lat + Math.cos(toothAz) * lenDeg,
-                        ],
+                        to: globe
+                            ? destinationPoint([lon, lat], toothAz, lenDeg)
+                            : [
+                                lon + (Math.sin(toothAz) * lenDeg) / cosLat,
+                                lat + Math.cos(toothAz) * lenDeg,
+                            ],
                         properties: feature.properties,
                         color: colorForStepClass('SUB'),
                     });
@@ -464,6 +477,11 @@ function tooltipModel(info, plates) {
 function Tectonics() {
     const rootRef = useRef(null);
     const userMovedRef = useRef(false);
+    // The view state below is in whichever units `mode` uses; the ref lets the
+    // resize refit, set up once, convert to them.
+    const [mode, setMode] = useState('map');
+    const modeRef = useRef(mode);
+    const globe = mode === 'globe';
     const [measured, setMeasured] = useState(readWindowSize);
     const [viewState, setViewState] = useState(() => {
         const {width, height} = readWindowSize();
@@ -494,7 +512,8 @@ function Tectonics() {
             const width = root.clientWidth;
             const height = root.clientHeight;
             if (width < 1 || height < 1) return;
-            const next = defaultViewState(width, height);
+            const fitted = defaultViewState(width, height);
+            const next = modeRef.current === 'globe' ? toGlobeViewState(fitted) : fitted;
             setMeasured({width, height});
             setViewState((prev) => (
                 prev.zoom === next.zoom && prev.longitude === next.longitude && prev.latitude === next.latitude
@@ -549,27 +568,31 @@ function Tectonics() {
     }, [data, visibility]);
 
     const boundarySegments = useMemo(
-        () => buildBoundarySegments(visibleBoundaries?.features, viewState.zoom),
-        [visibleBoundaries, viewState.zoom],
+        () => buildBoundarySegments(visibleBoundaries?.features, viewState.zoom, {globe}),
+        [visibleBoundaries, viewState.zoom, globe],
     );
     const subductionTeeth = useMemo(
-        () => buildSubductionTeeth(visibleBoundaries?.features, viewState.zoom),
-        [visibleBoundaries, viewState.zoom],
+        () => buildSubductionTeeth(visibleBoundaries?.features, viewState.zoom, {globe}),
+        [visibleBoundaries, viewState.zoom, globe],
     );
 
     const velocityArrows = useMemo(
-        () => (data ? buildVelocityArrows(data.velocity, viewState.zoom, data.plates) : []),
-        [data, viewState.zoom],
+        () => (data ? buildVelocityArrows(data.velocity, viewState.zoom, data.plates, {globe}) : []),
+        [data, viewState.zoom, globe],
     );
 
+    const background = useMemo(() => (globe ? globeBackgroundLayers(theme) : []), [globe, theme]);
+
     const layers = useMemo(() => {
-        if (!data) return [];
-        const out = [];
+        if (!data) return background;
+        const out = [...background];
+        const onGlobe = globe ? {parameters: GLOBE_DATA_PARAMETERS} : {};
 
         if (visibility.plates) {
             out.push(
                 new GeoJsonLayer({
                     id: 'plates',
+                    ...onGlobe,
                     data: data.plates,
                     // No outline: the plate rings include artificial edges on
                     // lon ±180 and along the poles (a visible seam), and the
@@ -595,8 +618,10 @@ function Tectonics() {
             out.push(
                 new GeoJsonLayer({
                     id: 'orogens',
+                    ...onGlobe,
                     data: data.orogens,
-                    stroked: true,
+                    // Belts cut at lon ±180 would outline the cut, a seam on the globe.
+                    stroked: !globe,
                     filled: true,
                     getFillColor: [150, 140, 120, 70],
                     getLineColor: [150, 140, 120, 130],
@@ -612,6 +637,7 @@ function Tectonics() {
             out.push(
                 new LineLayer({
                     id: 'velocity',
+                    ...onGlobe,
                     data: velocityArrows,
                     getSourcePosition: (d) => d.from,
                     getTargetPosition: (d) => d.to,
@@ -627,6 +653,7 @@ function Tectonics() {
         out.push(
             new LineLayer({
                 id: 'boundaries',
+                ...onGlobe,
                 data: boundarySegments,
                 getSourcePosition: (d) => d.from,
                 getTargetPosition: (d) => d.to,
@@ -647,6 +674,7 @@ function Tectonics() {
             out.push(
                 new LineLayer({
                     id: 'subduction-teeth',
+                    ...onGlobe,
                     data: subductionTeeth,
                     getSourcePosition: (d) => d.from,
                     getTargetPosition: (d) => d.to,
@@ -660,7 +688,7 @@ function Tectonics() {
         }
 
         return out;
-    }, [data, visibility, boundarySegments, subductionTeeth, velocityArrows, selectedPlate, ink]);
+    }, [data, visibility, boundarySegments, subductionTeeth, velocityArrows, selectedPlate, ink, globe, background]);
 
     // deck.gl applies this inline to its tooltip <div>, so var() works.
     const TOOLTIP_STYLE = {
@@ -712,6 +740,14 @@ function Tectonics() {
         setViewState(vs);
     };
 
+    // Keeps the plate, the layer choices and the place in view.
+    const switchMode = (next) => {
+        modeRef.current = next;
+        setMode(next);
+        setViewState(next === 'globe' ? toGlobeViewState : toMapViewState);
+        setTapTip(null);
+    };
+
     const onMapError = (event) => {
         const error = event?.error || event;
         if (mapboxTokenFailed(import.meta.env.VITE_MAPBOX_TOKEN, error)) setMapError(error);
@@ -723,6 +759,7 @@ function Tectonics() {
         <div
             ref={rootRef}
             className="tectonics-page mobile-dvh"
+            data-view-mode={mode}
             data-view-zoom={viewState.zoom}
             data-longitude-span={longitudeSpan.toFixed(2)}
             style={{width: '100vw', height: '100vh'}}
@@ -735,35 +772,40 @@ function Tectonics() {
                 onClose={() => setHelpOpen(false)}
                 fabPosition={isMobile ? { top: 12, right: 12 } : { top: 16, left: 112 }}
             />
+            <MapGlobeSwitch mode={mode} onChange={switchMode} isMobile={isMobile} />
+            {/* Remounted per mode: deck.gl mis-draws when the view type changes in place. */}
             <DeckGL
-                views={MAP_VIEW}
+                key={mode}
+                views={globe ? GLOBE_VIEW : MAP_VIEW}
                 viewState={viewState}
-                controller={MAP_CONTROLLER}
+                controller={globe ? GLOBE_CONTROLLER : MAP_CONTROLLER}
                 onViewStateChange={onViewStateChange}
                 onClick={onMapClick}
                 layers={layers}
                 getTooltip={getTooltip}
             >
-                <Map
-                    reuseMaps
-                    mapboxAccessToken={import.meta.env.VITE_MAPBOX_TOKEN}
-                    mapStyle={MAP_STYLES[theme]}
-                    projection="mercator"
-                    attributionControl={false}
-                    onLoad={isolateMapControls}
-                    onError={onMapError}
-                >
-                    {/* On phones the Controls button covers the bottom-right
-                        corner, so the attribution moves beside the logo. */}
-                    <AttributionControl
-                        key={isMobile ? 'mobile' : 'desktop'}
-                        position={isMobile ? 'bottom-left' : 'bottom-right'}
-                        compact={isMobile ? false : undefined}
-                    />
-                </Map>
+                {!globe && (
+                    <Map
+                        reuseMaps
+                        mapboxAccessToken={import.meta.env.VITE_MAPBOX_TOKEN}
+                        mapStyle={MAP_STYLES[theme]}
+                        projection="mercator"
+                        attributionControl={false}
+                        onLoad={isolateMapControls}
+                        onError={onMapError}
+                    >
+                        {/* On phones the Controls button covers the bottom-right
+                            corner, so the attribution moves beside the logo. */}
+                        <AttributionControl
+                            key={isMobile ? 'mobile' : 'desktop'}
+                            position={isMobile ? 'bottom-left' : 'bottom-right'}
+                            compact={isMobile ? false : undefined}
+                        />
+                    </Map>
+                )}
             </DeckGL>
 
-            {tokenFailed && (
+            {tokenFailed && !globe && (
                 <div
                     role="status"
                     style={{
@@ -874,6 +916,7 @@ function Tectonics() {
             {!isMobile && (
                 <LegendPanel
                     open={legendOpen}
+                    globe={globe}
                     categories={CATEGORIES}
                     velocityScale={VELOCITY_SCALE}
                     visibility={visibility}
@@ -893,6 +936,7 @@ function Tectonics() {
                 >
                     <LegendPanel
                         embedded
+                        globe={globe}
                         categories={CATEGORIES}
                         velocityScale={VELOCITY_SCALE}
                         visibility={visibility}

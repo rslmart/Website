@@ -15,6 +15,9 @@ class MockView {
 
 export class WebMercatorViewport extends MathViewport {}
 export class MapView extends MockView {}
+export class _GlobeView extends MockView {}
+export class _GlobeViewport {}
+export class _GlobeController {}
 export class OrthographicView extends MockView {}
 export class FlyToInterpolator {
     constructor(props = {}) {

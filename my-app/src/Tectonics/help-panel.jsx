@@ -30,7 +30,9 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { top: 16, left: 112 }
             <p style={{ marginTop: 8, color: 'var(--color-text-muted)' }}>
                 The map shows the Earth&apos;s tectonic plates, the boundaries between them,
                 and the mountain belts those boundaries have built. Drag to pan. Scroll or
-                pinch to zoom. On a wide screen the legend is at the top-left. On a phone
+                pinch to zoom. The Map / Globe switch shows the same layers on a flat map
+                or a globe you can turn; the globe shows land and ocean without place
+                names. On a wide screen the legend is at the top-left. On a phone
                 it is in the Controls drawer.
             </p>
 
