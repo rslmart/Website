@@ -185,7 +185,7 @@ plate, the layer boxes and the centre of the view. The shared parts are in
   horizon, which would otherwise show at the edge.
 - **Zoom.** `viewState.zoom` on the globe keeps one size at every latitude, so
   arrows, teeth and dashes are still sized in pixels from it. Switching to the
-  map zooms in if it must to centre a far northern or southern place, up to 80°.
+  map zooms in a little if it must to centre a far northern or southern place.
 - **Dragging** turns the globe by how far the pointer moved, and zooming is
   about the centre. deck.gl 9.2's own globe drag flips the view over a pole.
 - **Straight lines** cut under the sphere if they are long, so arrows are

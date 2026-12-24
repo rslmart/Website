@@ -38,14 +38,20 @@ describe("globe view", () => {
         expect(back).toEqual({ ...map, zoom: expect.closeTo(3, 8) });
     });
 
-    it("switches to a map view that deck.gl can centre on a northern place", () => {
-        const view = toMapViewState({ longitude: -40, latitude: 61.8582, zoom: 2.1 }, size.height);
-        const Controller = new MapView().ControllerType;
+    it.each([
+        // [globe latitude, globe zoom, map latitude, highest map zoom]
+        [61.8582, 2.1, 61.8582, 2],
+        [83.416, 11, 83.416, 10.5], // close in: the map can centre it as it is
+        [85, 2.1, 80.15, 3], // far out: stops short of the pole instead of zooming right in
+    ])("switches from %d°, zoom %d to a map centre deck.gl keeps", (latitude, zoom, expected, maxZoom) => {
+        const view = toMapViewState({ longitude: -40, latitude, zoom }, size.height);
         const makeViewport = (viewState) => new MapView().makeViewport({ ...size, viewState });
+        const Controller = new MapView().ControllerType;
         const controller = new Controller({ makeViewport, onViewStateChange() {}, onStateChange() {} });
         const shown = new controller.ControllerState({ makeViewport, ...size, ...view }).getViewportProps();
-        expect(shown.latitude).toBeCloseTo(61.8582, 3);
-        expect(shown.zoom).toBeLessThan(2);
+        expect(shown.latitude).toBeCloseTo(view.latitude, 6);
+        expect(shown.latitude).toBeCloseTo(expected, 1);
+        expect(shown.zoom).toBeLessThanOrEqual(maxZoom);
     });
 
     it("finds the way back along a great circle that passes near the pole", () => {

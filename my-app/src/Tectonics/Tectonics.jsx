@@ -745,10 +745,12 @@ function Tectonics() {
 
     // Keeps the plate, the layer choices and the place in view.
     const switchMode = (next) => {
+        // `measured` stops updating once the user has moved the view.
+        const height = rootRef.current.clientHeight || measured.height;
         modeRef.current = next;
         setMode(next);
         setViewState((prev) => (
-            next === 'globe' ? toGlobeViewState(prev) : toMapViewState(prev, measured.height)
+            next === 'globe' ? toGlobeViewState(prev) : toMapViewState(prev, height)
         ));
         setTapTip(null);
     };

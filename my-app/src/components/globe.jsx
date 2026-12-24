@@ -139,16 +139,20 @@ export function toGlobeViewState(mapViewState) {
     return place(mapViewState, clamp(mapViewState.zoom + GLOBE_ZOOM_BOOST, GLOBE_MIN_ZOOM, GLOBE_MAX_ZOOM));
 }
 
-// The flat map cannot show past its top and bottom edges, so it can only centre
-// a northern or southern place if it is zoomed in far enough. Nearer the poles
-// than this that zoom would be too close, so the centre stops here.
-const MAX_MAP_CENTRE = 80;
+// The flat map cannot show past its top and bottom edges, so to centre a far
+// northern or southern place it must be zoomed in. Switching zooms in for that,
+// but only this far; beyond it the centre moves as near as the map allows.
+const MAX_RAISED_ZOOM = 3;
 
 export function toMapViewState(globeViewState, height) {
-    const latitude = clamp(globeViewState.latitude, -MAX_MAP_CENTRE, MAX_MAP_CENTRE);
-    // Share of the map's height between the centre and its nearer edge.
+    const {latitude, zoom: globeZoom} = globeViewState;
+    // Share of the world map's height between the centre and its nearer edge.
     const edge = 0.5 - Math.asinh(Math.tan(Math.abs(latitude) * RAD)) / (2 * Math.PI);
-    return place({...globeViewState, latitude}, Math.max(globeViewState.zoom - GLOBE_ZOOM_BOOST, Math.log2(height / (2 * 512 * edge))));
+    const needed = Math.log2(height / (1024 * Math.max(edge, 1e-6)));
+    const zoom = Math.max(globeZoom - GLOBE_ZOOM_BOOST, Math.min(needed, MAX_RAISED_ZOOM));
+    const furthest = Math.max(0, 0.5 - height / (1024 * 2 ** zoom));
+    const limit = Math.atan(Math.sinh(2 * Math.PI * furthest)) / RAD;
+    return place({...globeViewState, latitude: clamp(latitude, -limit, limit)}, zoom);
 }
 
 /* ---- Geometry ---- */
