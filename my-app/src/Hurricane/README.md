@@ -23,9 +23,8 @@ the open storm and point, filters, settings and the centre of the view.
   disabled there; switching with one open shows Storm, and switching back
   returns to it.
 - Track segments are split so they follow the surface.
-- Wind rings are stored wrapped to ±180°; on the globe each is unwrapped so a
-  ring across 180° stays in one piece. (The flat map draws such a ring the
-  long way round the world.)
+- Wind rings are stored wrapped to ±180°. On the map and the globe each is
+  moved beside its track point, so a ring across 180° stays in one piece.
 - Satellite frames are spaced like Web Mercator, so the globe layer says so
   (`_imageCoordinateSystem`).
 

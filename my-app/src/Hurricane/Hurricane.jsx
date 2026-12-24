@@ -338,18 +338,18 @@ const getStormLineLayer = (storms, settings, onChange, globe) => {
     });
 };
 
-// Wind rings are stored wrapped to ±180. The flat map draws them as they are;
-// on the globe a ring across 180° would stretch the other way round the world,
-// so each vertex is brought within half a turn of the first.
-const unwrapRing = (ring) => ring.map(([lon, lat]) => [lon - 360 * Math.round((lon - ring[0][0]) / 360), lat]);
-const ringAccessor = (key, globe) => (globe ? point => unwrapRing(point[key]) : point => point[key]);
+// Wind rings are stored wrapped to ±180, but tracks run on past it. Each vertex
+// is brought within half a turn of its track point; otherwise a ring across 180°
+// would stretch the other way round the world.
+const ringBesideTrack = (point, key) => point[key].map(
+    ([lon, lat]) => [lon - 360 * Math.round((lon - point.longitude) / 360), lat]);
 
 const getMaxWindAreaLayer = (track_points, globe) => new PolygonLayer({
     id: 'max-wind-polygon-layer',
     ...(globe ? GLOBE_DATA_PROPS : {}),
     data: track_points,
     lineWidthMinPixels: 1,
-    getPolygon: ringAccessor('max_wind_poly', globe),
+    getPolygon: point => ringBesideTrack(point, 'max_wind_poly'),
     getFillColor: d => {
         const color = [...getColorFromWindSpeed(d.wind)];
         color[3] = 60;
@@ -369,7 +369,7 @@ const getWindAreaLayer = (track_points, key, selectedPoint, globe) => new Polygo
     ...(globe ? GLOBE_DATA_PROPS : {}),
     data: track_points,
     lineWidthMinPixels: 1,
-    getPolygon: ringAccessor(key, globe),
+    getPolygon: point => ringBesideTrack(point, key),
     getFillColor: d => {
         let color = [0,0,0,0];
         // Same bins as the category legend. 64 kt is Cat 1, 50 kt is a

@@ -116,7 +116,7 @@ describe("core file", () => {
         const storms = expandCore(CORE);
         const polygons = { key: A.id, points: polygonFile(-80) };
         expect(polygonPoints(storms[A.id], polygons)).toEqual([
-            { ...polygonFile(-80)[0], wind: 90, date_time: "2000-09-01 00:00:00" },
+            { ...polygonFile(-80)[0], wind: 90, date_time: "2000-09-01 00:00:00", longitude: storms[A.id].track_points[0].longitude },
         ]);
         expect(polygonPoints(storms[B.id], polygons)).toEqual([]);
     });

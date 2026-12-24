@@ -133,7 +133,7 @@ describe("hurricane globe", () => {
         expect(screen.getByText(/Date\/Time:/)).toHaveTextContent("00:00:00");
     });
 
-    it("keeps a wind ring across 180° in one piece", async () => {
+    it("keeps a wind ring across 180° in one piece on the map and the globe", async () => {
         await renderPage();
         act(() => points().props.onClick({ object: points().props.data[0] }));
         fireEvent.click(document.querySelector('input[name="showMaxWindPoly"]'));
@@ -142,7 +142,7 @@ describe("hurricane globe", () => {
             const wind = layer("max-wind-polygon-layer").props;
             return wind.getPolygon(wind.data[0]).map(([lon]) => lon);
         };
-        expect(ring()).toEqual([179, -179, 179, 178, 179]);
+        expect(ring()).toEqual([179, 181, 179, 178, 179]);
         toGlobe();
         expect(ring()).toEqual([179, 181, 179, 178, 179]);
     });

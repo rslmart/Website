@@ -96,7 +96,7 @@ export function polygonPoints(storm, polygons) {
     const result = [];
     storm.track_points.forEach((point, i) => {
         const shapes = polygons.points[i];
-        if (shapes) result.push({ ...shapes, wind: point.wind, date_time: point.date_time });
+        if (shapes) result.push({ ...shapes, wind: point.wind, date_time: point.date_time, longitude: point.longitude });
     });
     return result;
 }
