@@ -18,9 +18,9 @@ vi.unmock('cytoscape-dagre');
 
 const ROYALTY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/royalty');
 
-function layoutElements(names) {
+function layoutElements(names, ranks = { visibleRanks: DEFAULT_VISIBLE_RANKS }) {
   const payloads = names.map(name => JSON.parse(gunzipSync(readFileSync(path.join(ROYALTY, `${name}.json.gz`)))));
-  const merged = mergeMonarchies(payloads, names, DEFAULT_BRIDGE_OPTIONS, { visibleRanks: DEFAULT_VISIBLE_RANKS });
+  const merged = mergeMonarchies(payloads, names, DEFAULT_BRIDGE_OPTIONS, ranks);
   const chart = convertToChart(merged.data, merged.highlightedNodes, merged.sharedNodes, merged.nodeMonarchyIndex,
       merged.successionEdges, true, merged.memberFlag, merged.branchOf);
   const all = [
@@ -137,6 +137,14 @@ describe('familyLayout', () => {
       expect(pos.get(m).x).toBeLessThan(right);
     });
     expect(couples).toBeGreaterThan(40);
+  });
+
+  it('keeps a parent above their child when a parent cycle elsewhere is cut', () => {
+    // Every Carolingian and connecting relative: Robert I of France once
+    // landed below his daughter Adela.
+    const elements = layoutElements(['Carolingian_dynasty'], { visibleRanks: [0, 1, 2, 3, 4, 5, 6], allRelatives: true });
+    const pos = familyPositions(elements);
+    expect(pos.get('Q208082').y).toBeLessThan(pos.get('Q6051215').y);
   });
 
   it('survives remarried spouses, cousin and sibling marriages, cycles and loose parts', () => {

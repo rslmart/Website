@@ -239,6 +239,8 @@ export function familyLayout(nodes, edges) {
   const end = new Map();
   const visit = (b) => { b.pre = order.length; order.push(b); b.kids.forEach(visit); end.set(b, order.length); };
   roots.forEach(visit);
+  // A cut parent cycle can leave a kid level with its parent; push it below.
+  order.forEach(b => b.kids.forEach(k => { k.row = Math.max(k.row, b.row + 1); }));
   const downs = new Map(blocks.map(b => [b, []]));
   blocks.forEach(c => [...c.links, ...(c.up?.sibling ? [c.up] : [])].forEach(l => downs.get(blockOf.get(l.unit)).push(c)));
   const outlook = (b) => {
@@ -280,8 +282,6 @@ export function familyLayout(nodes, edges) {
     let prev = leader;
     list.forEach(r => { if (r !== leader) { r.guest = { host: prev, side: 1 }; prev = r; } });
   });
-  // A cut parent cycle can leave a kid level with its parent; push it below.
-  order.forEach(b => b.kids.forEach(k => { k.row = Math.max(k.row, b.row + 1); }));
   const bigger = (a, b) => size.get(a) > size.get(b) || (size.get(a) === size.get(b) && a.index < b.index);
   const placedRoots = [];
   roots.forEach(root => {
@@ -379,10 +379,7 @@ export function familyLayout(nodes, edges) {
   // the roots) is sorted by where its subtrees' stretched links lead. A pass
   // is kept only if the total stretch shrinks.
   const lists = [placedRoots, ...blocks.filter(b => b.kids.length > 1).map(b => b.kids)];
-  const layoutParent = new Map();
-  const link = (b, p) => { layoutParent.set(b, p); b.kids.forEach(k => link(k, b)); };
-  placedRoots.forEach(r => link(r, null));
-  const ancestors = (b) => { const set = new Set(); for (; b; b = layoutParent.get(b)) set.add(b); return set; };
+  const ancestors = (b) => { const set = new Set(); for (; b; b = owner(b)) set.add(b); return set; };
   const stretched = blocks.flatMap(b => b.links.filter(l => l !== b.up)
       .map(l => ({ b, child: l.child, u: blockOf.get(l.unit), unit: l.unit, up: [...ancestors(b)], uup: ancestors(blockOf.get(l.unit)) })));
   stretched.forEach(s => { s.down = s.up.filter(a => !s.uup.has(a)); s.uup = [...s.uup].filter(a => !s.up.includes(a)); });
