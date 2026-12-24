@@ -9,7 +9,7 @@ import HomeButton from "../components/HomeButton";
 import ControlsFab from "../components/ControlsFab";
 import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
-import { convertToChart, mergeMonarchies, setPortraitIds, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
+import { convertToChart, kinOf, latestBornRuler, mergeMonarchies, setPortraitIds, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
 import SuccessionRail from './SuccessionRail';
 import { isQid, readTreeLink, writeTreeLink } from './treeLink';
 import { buildReignLanes, railCollapsedForWidth, sharedDomain } from './reignBars';
@@ -48,6 +48,7 @@ import {
   defaultZoomLevel,
   monarchShortLabel,
   zoomTier,
+  fittingNames,
 } from './zoomTier';
 import './RoyalTreeStyle.css';
 
@@ -194,6 +195,7 @@ class RoyalTree extends Component {
       highlightedNodes: [],
       sharedNodes: new Set(),
       memberFlag: new Set(),
+      branchOf: null,
       memberCounts: [],
       sharedCount: 0,
       peopleList: [],
@@ -348,6 +350,22 @@ class RoyalTree extends Component {
     });
   };
 
+  // The pinned person's parents, spouses and children stay clear and the rest
+  // dims lightly. Closing the details clears it, and the shared-person
+  // lineage takes over while it shows.
+  syncKin = () => {
+    const cy = this.cy;
+    if (!cy) return;
+    const { showNodeToolTip, tooltipPinned, tooltipData, sharedInfo } = this.state;
+    const id = showNodeToolTip && tooltipPinned && !sharedInfo ? tooltipData?.id : null;
+    const node = id ? cy.getElementById(id) : cy.collection();
+    cy.batch(() => {
+      const marked = cy.elements('.kin-dim');
+      if (marked.nonempty()) marked.removeClass('kin-dim');
+      if (node.nonempty()) cy.elements().difference(kinOf(node)).addClass('kin-dim');
+    });
+  };
+
   clearLineage = () => {
     if (this.cy) {
       this.cy.elements().removeClass('faded lineage');
@@ -408,6 +426,11 @@ class RoyalTree extends Component {
           style: {
             'label': 'data(label)',
           }
+        },
+        {
+          // Mid tier: a relative's name where it fits (see fittingNames).
+          selector: 'node.lod-name',
+          style: { 'label': 'data(name)' }
         },
         {
           // Portraits stay visible at every zoom, including the default fit.
@@ -551,6 +574,11 @@ class RoyalTree extends Component {
           // until that path is selected.
           selector: 'edge.cross-band',
           style: { 'display': 'none' }
+        },
+        {
+          // Everyone but the selected person's close family (see syncKin).
+          selector: '.kin-dim',
+          style: { 'opacity': 0.3 }
         },
         {
           // Dim everything except the lineage highlighted when a shared node is
@@ -858,7 +886,7 @@ class RoyalTree extends Component {
       const x = nodeX + bar.x;
       if (nodeX < view.x1 || x > view.x2) return;
       const attachY = Math.min(Math.max(nodeY, bar.y1), bar.y2);
-      context.globalAlpha = node.hasClass('faded') ? 0.1 : 0.65;
+      context.globalAlpha = node.hasClass('faded') ? 0.1 : (node.hasClass('kin-dim') ? 0.2 : 0.65);
       context.strokeStyle = node.data('color') || '#666';
       context.beginPath();
       context.lineWidth = 2;
@@ -936,7 +964,8 @@ class RoyalTree extends Component {
   // Fit, then clamp with defaultZoomLevel. That clamp is the default zoom
   // criteria 5–7 measure at (DEFAULT_MIN_ZOOM in zoomTier.js).
   // A tree too big to fit opens on the latest ruler of the monarchy chosen
-  // last, because the middle of the whole tree is often empty.
+  // last, because the middle of the whole tree is often empty. A view of
+  // houses alone opens on the ruler born last.
   fitView = ({ opening = false } = {}) => {
     const cy = this.cy;
     if (!cy) return;
@@ -949,10 +978,15 @@ class RoyalTree extends Component {
         renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 },
       });
       if (opening) {
-        const rulers = this.state.monarchOrder.at(-1)?.monarchs ?? [];
-        const latest = rulers.findLast(({ id }) => cy.getElementById(id).nonempty());
+        const rulers = this.state.monarchOrder.at(-1)?.monarchs;
+        const latest = rulers
+          ? rulers.findLast(({ id }) => cy.getElementById(id).nonempty())?.id
+          : latestBornRuler(this.state.highlightedNodes
+            .map((id) => cy.getElementById(id))
+            .filter((node) => node.nonempty())
+            .map((node) => node.data()));
         if (latest) {
-          cy.center(cy.getElementById(latest.id));
+          cy.center(cy.getElementById(latest));
           // Below the middle, because the ancestors are above.
           cy.panBy({ x: 0, y: cy.height() * 0.18 });
         }
@@ -1028,15 +1062,34 @@ class RoyalTree extends Component {
     const detail = tier === 'detail';
     cy.batch(() => {
       if (!mid && !detail) {
-        const marked = cy.elements('.lod-mid, .lod-detail');
-        if (marked.nonempty()) marked.removeClass('lod-mid lod-detail');
+        const marked = cy.elements('.lod-mid, .lod-detail, .lod-name');
+        if (marked.nonempty()) marked.removeClass('lod-mid lod-detail lod-name');
         return;
       }
+      const people = [];
       cy.nodes('[type != "marriage"]').forEach((node) => {
         const p = node.position();
         const show = inside(p.x, p.y);
         this.setClass(node, 'lod-mid', mid && show && !!node.data('monarch'));
         this.setClass(node, 'lod-detail', detail && show);
+        if (mid && show && node.visible()) people.push({ node, p });
+      });
+      const names = mid ? fittingNames(people.map(({ node, p }) => {
+        const monarch = !!node.data('monarch');
+        return {
+          id: node.id(),
+          x: p.x,
+          y: p.y,
+          width: node.outerWidth(),
+          height: node.outerHeight(),
+          shown: monarch,
+          label: monarch
+            ? { text: node.data('label'), font: MONARCH_LABEL_FONT, maxWidth: 150 }
+            : { text: node.data('name'), font: NON_MONARCH_FONT, maxWidth: 120 },
+        };
+      })) : new Set();
+      cy.nodes('[type != "marriage"]').forEach((node) => {
+        this.setClass(node, 'lod-name', names.has(node.id()));
       });
       cy.edges().forEach((edge) => {
         if (!detail) {
@@ -1095,6 +1148,7 @@ class RoyalTree extends Component {
     if (!personId || !this.cy || this.applying) return;
     if (!this.state.focusedPersonId) {
       const view = { zoom: this.cy.zoom(), pan: { ...this.cy.pan() } };
+      this.cy.elements('.kin-dim').removeClass('kin-dim');
       this.treeSnapshot = { elements: this.cy.elements().jsons(), ...view };
       this.focusBackStack = rememberView([], view);
       this.focusedLayoutMode = this.layoutMode;
@@ -1182,6 +1236,7 @@ class RoyalTree extends Component {
       [],
       false,
       this.state.memberFlag,
+      this.state.branchOf,
     );
     placeMarriageNodes(layout.positions, chart.nodes, chart.edges);
     const elements = this.convertToCytoscapeFormat(chart);
@@ -1416,6 +1471,7 @@ class RoyalTree extends Component {
           opacity: node.style?.opacity,
           image: node.icon?.img,
           ...(node.monarch ? { shortLabel: monarchShortLabel(node) } : {}),
+          ...(node.type === 'marriage' ? {} : { name: String(node.label || '').split('\n')[0] }),
         }
       });
     });
@@ -1475,6 +1531,10 @@ class RoyalTree extends Component {
 
   componentDidUpdate(prevProps, prevState) {
     this.updateLink(prevState);
+    if (['showNodeToolTip', 'tooltipPinned', 'tooltipData', 'sharedInfo', 'focusedPersonId', 'layingOut']
+      .some((key) => this.state[key] !== prevState[key])) {
+      this.syncKin();
+    }
     if (prevState.layoutMode !== this.state.layoutMode || prevState.focusedPersonId !== this.state.focusedPersonId) {
       this.syncYearRuler();
     }
@@ -1569,6 +1629,7 @@ class RoyalTree extends Component {
             highlightedNodes: [],
             sharedNodes: new Set(),
             memberFlag: new Set(),
+            branchOf: null,
             nodeMonarchyIndex: {},
             memberCounts: [],
             sharedCount: 0,
@@ -1642,7 +1703,7 @@ class RoyalTree extends Component {
 
     const chart = convertToChart(
         merged.data, merged.highlightedNodes, merged.sharedNodes, merged.nodeMonarchyIndex,
-        merged.successionEdges, true, merged.memberFlag,
+        merged.successionEdges, true, merged.memberFlag, merged.branchOf,
     );
     const all = this.convertToCytoscapeFormat(chart);
     assignLayoutBands(all);
@@ -1683,6 +1744,7 @@ class RoyalTree extends Component {
           successionEdges: merged.successionEdges,
           membership: merged.membership,
           memberFlag: merged.memberFlag,
+          branchOf: merged.branchOf,
           sharedInfo: null,
           peopleList: merged.peopleList,
           sharedList: merged.sharedList,

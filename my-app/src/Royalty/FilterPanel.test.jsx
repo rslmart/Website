@@ -66,4 +66,15 @@ describe("monarchy filter panel", () => {
         expect(screen.queryByText("shared between monarchies")).toBeNull();
         expect(screen.getByRole("checkbox", { name: "Show succession" })).toBeInTheDocument();
     });
+
+    it("offers every connecting relative only when houses alone are shown", async () => {
+        renderPanel();
+        expect(screen.queryByRole("checkbox", { name: "Show all connecting relatives" })).toBeNull();
+    });
+
+    it("turns on every connecting relative for a house view", async () => {
+        const { onRankChange } = renderPanel({ selectedMonarchs: ["house-tudor"], memberCounts: [4] });
+        await userEvent.click(screen.getByRole("checkbox", { name: "Show all connecting relatives" }));
+        expect(onRankChange).toHaveBeenCalledWith({ visibleRanks: [6, 5, 4, 3], allRelatives: true });
+    });
 });

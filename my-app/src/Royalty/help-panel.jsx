@@ -36,7 +36,8 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { bottom: 20, left: 20
             <ul style={list}>
                 <li style={li}>Each selected monarchy/house gets its own hue; <strong>blue shades = male</strong>, <strong>red/pink shades = female</strong>.</li>
                 <li style={li}>People shared between two or more selections get a highlighted border, and the legend shows counts per selection plus the shared total.</li>
-                <li style={li}>Faded, grey-bordered nodes are connective ancestors added only to link members together, not members themselves.</li>
+                <li style={li}>Faded, grey-bordered nodes are not members: spouses of members, or relatives added only to link members together.</li>
+                <li style={li}>In a single house, the lines are coloured by branch: the founder's line runs down to the first person whose children each lead a large share of the house, and each of those children's descendants gets one colour. The trunk and small side lines are slate grey.</li>
             </ul>
 
             <h3 style={sectionTitle}>Succession &amp; connections</h3>
@@ -45,7 +46,7 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { bottom: 20, left: 20
                 <li style={li}><strong>Generations | Timeline</strong> — the chart opens in Generations, stacked by parent and child. Timeline puts each person at their birth year, so the same era lines up across trees, and the year ruler stays put while you pan. The bar beside a portrait runs from birth to death; it is dashed when a year is estimated, ends at the current year for people still living, and is left out when the death is not known. A missing year is marked ~. The choice is remembered in this browser.</li>
                 <li style={li}><strong>Reigns</strong> — the strip above the tree has one lane per selected monarchy. A bar’s colour is that ruler’s dynasty, and the outline separates neighbouring reigns. A dashed mark is a ruler whose reign years are not in the data. Those marks sit on their own row under the reigns, in list order, as near as they fit to the place between the dated rulers around them; where they stand is not a date. Click a bar to zoom to that ruler. It starts open on a wide screen and closed on a narrow one; the button opens and closes it.</li>
                 <li style={li}><strong>Connections</strong> (when 2+ are selected) — <em>Look back</em> sets how many generations to search for shared ancestors; <em>Include siblings</em> adds lateral links. More of either finds more connections but adds more nodes.</li>
-                <li style={li}><strong>Ranks to show</strong> (houses) — houses have hundreds of members, so only monarchs and nobles at the chosen ranks (default Duke and above) are drawn; the ancestors needed to connect them are added automatically.</li>
+                <li style={li}><strong>Ranks to show</strong> (houses) — houses have hundreds of members, so only monarchs and nobles at the chosen ranks (default Duke and above) are drawn, with their spouses and only the relatives needed to join them into one family. <em>Show all connecting relatives</em> brings back every ancestor that links them. With a monarchy also selected, all connecting ancestors are always shown. A house view opens on its youngest ruler.</li>
             </ul>
 
             <h3 style={sectionTitle}>Search &amp; stepping through people (top-right panel)</h3>
@@ -57,12 +58,12 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { bottom: 20, left: 20
 
             <h3 style={sectionTitle}>Clicking &amp; hovering</h3>
             <ul style={list}>
-                <li style={li}><strong>Tap or click a person</strong> for their details. On a phone the sheet uses at most the bottom 45% of the screen, and the person stays in view. Hover a person on a desktop for the same box. Close it with ×, Escape or a click on the background.</li>
+                <li style={li}><strong>Tap or click a person</strong> for their details. On a phone the sheet uses at most the bottom 45% of the screen, and the person stays in view. Hover a person on a desktop for the same box. Close it with ×, Escape or a click on the background. While the details are open, the person's parents, spouses and children stay clear and everyone else is dimmed.</li>
                 <li style={li}><strong>Sources</strong> — the details link to the person's Wikidata entry, and a monarch's also to their Wikipedia article. Both open in a new tab.</li>
                 <li style={li}><strong>Sharing</strong> — the address holds the trees on screen, the person whose details are open and the person in Focus, so it reopens this view. Copy link, in the details, copies it.</li>
                 <li style={li}><strong>Focus</strong>, in that details box, draws their hourglass: ancestors above, descendants below, spouses beside them. The steppers change the depth, +k adds the hidden relatives it counts, and Back returns to the full tree at the zoom you left.</li>
                 <li style={li}><strong>Click a shared person</strong> to light up the shortest bloodline paths showing exactly how the dynasties link through them; click the background to clear.</li>
-                <li style={li}><strong>Monarchs</strong> are larger ellipses marked with ♔ and their reign years. Portraits show at every zoom. Zoom in for full dates and relatives. House names on the lines appear when zoomed in, or when you hover a line, and they stay in the person's details.</li>
+                <li style={li}><strong>Monarchs</strong> are larger ellipses marked with ♔ and their reign years. Portraits show at every zoom. Zoom in and relatives' names appear wherever they fit without covering a neighbour; zoom further for every name with full dates. House names on the lines appear when zoomed in, or when you hover a line, and they stay in the person's details.</li>
             </ul>
 
             <p style={{ marginTop: 16, color: "var(--color-text-muted)", fontSize: 12 }}>

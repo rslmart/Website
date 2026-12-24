@@ -1,11 +1,15 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import cytoscape from "cytoscape";
+import { describe, expect, it, vi } from "vitest";
 import NodeToolTip from "./NodeToolTip";
 import {
     HOUSE_LINE_COLORS,
     convertToChart,
     createLabel,
     dataAsOfText,
+    houseBranches,
+    kinOf,
+    latestBornRuler,
     mergeMonarchies,
     monarchImageUrl,
     monarchyColors,
@@ -13,6 +17,8 @@ import {
     searchDates,
     setPortraitIds,
 } from "./RoyalTreeUtils";
+
+vi.unmock("cytoscape");
 
 function person(id, label, extra = {}) {
     return { id, label, "sex or gender": "male", ...extra };
@@ -213,5 +219,98 @@ describe("house line colours", () => {
         HOUSE_LINE_COLORS.forEach((hex) => {
             expect((canvas + 0.05) / (luminance(hex) + 0.05), hex).toBeGreaterThanOrEqual(3);
         });
+    });
+});
+
+// A small house: founder f; his sons a and b are members, and so are their
+// sons. "x" is a member on a small side line through the non-member "link".
+function smallHouse() {
+    const nodes = {
+        f: person("f", "Founder"),
+        a: person("a", "A", { father: "f", spouse: ["wa"] }),
+        wa: person("wa", "Wife of A", { "sex or gender": "female", spouse: ["a"] }),
+        b: person("b", "B", { father: "f" }),
+        a1: person("a1", "A1", { father: "a", mother: "wa" }),
+        a2: person("a2", "A2", { father: "a", mother: "wa" }),
+        b1: person("b1", "B1", { father: "b" }),
+        b2: person("b2", "B2", { father: "b" }),
+        link: person("link", "Link", { father: "f" }),
+        x: person("x", "X", { father: "link" }),
+    };
+    const members = { f: 6, a: 6, b: 6, a1: 6, a2: 6, b1: 6, b2: 6, x: 6 };
+    return { type: "house", members, monarchList: ["b1", "a1"], nodes };
+}
+
+describe("house views", () => {
+    it("show members and spouses, adding only the relatives that join groups", () => {
+        // p and q are married cousins; their son r married w.
+        const nodes = {
+            anc: person("anc", "Ancestor"),
+            gp: person("gp", "P's father", { father: "anc" }),
+            gq: person("gq", "Q's father", { father: "anc" }),
+            p: person("p", "P", { father: "gp", spouse: ["q"] }),
+            q: person("q", "Q", { "sex or gender": "female", father: "gq", spouse: ["p"] }),
+            r: person("r", "R", { father: "p", mother: "q", spouse: ["w"] }),
+            w: person("w", "W", { "sex or gender": "female", spouse: ["r"] }),
+        };
+        const house = { type: "house", members: { p: 6, q: 6, r: 6 }, monarchList: ["r"], nodes };
+        const ids = (merged) => Object.keys(merged.data).sort();
+        expect(ids(mergeMonarchies([house], ["H"]))).toEqual(["p", "q", "r", "w"]);
+        const all = mergeMonarchies([house], ["H"], undefined, { allRelatives: true });
+        expect(ids(all)).toEqual(["gp", "gq", "p", "q", "r"]);
+        // With a monarchy selected, houses keep the full connecting ancestry.
+        const mixed = mergeMonarchies([house, { nodes: { m: person("m", "M") }, monarchList: ["m"] }], ["H", "M"]);
+        expect(ids(mixed)).toEqual(["gp", "gq", "m", "p", "q", "r"]);
+    });
+
+    it("colour lines by branch below the first split, and leave other views alone", () => {
+        const house = smallHouse();
+        const merged = mergeMonarchies([house], ["H"]);
+        const { branchOf, heads } = houseBranches(house.nodes, merged.memberFlag);
+        expect(heads).toEqual(["a", "b"]);
+        expect(branchOf.a1).toBe(0);
+        expect(branchOf.b2).toBe(1);
+        expect(branchOf.f).toBeUndefined();
+        const chart = convertToChart(merged.data, [], new Set(), {}, [], false, merged.memberFlag, merged.branchOf);
+        const colourTo = (id) => chart.edges.find((e) => e.target === id).color;
+        expect(colourTo("b1")).toBe(colourTo("b2"));
+        expect(colourTo("a1")).not.toBe(colourTo("b1"));
+        expect(colourTo("link")).not.toBe(colourTo("a1"));
+        expect(colourTo("link")).not.toBe(colourTo("b1"));
+        const plain = convertToChart(merged.data, [], new Set(), {}, [], false, merged.memberFlag);
+        expect(new Set(["a1", "b1", "a"].map((id) => plain.edges.find((e) => e.target === id).color)).size).toBe(1);
+    });
+
+    it("open on the ruler born last", () => {
+        expect(latestBornRuler([
+            person("old", "Old", { "date of birth": "+1500-01-01T00:00:00Z" }),
+            person("new", "New", { "date of birth": "+1700-01-01T00:00:00Z" }),
+            person("unknown", "Unknown"),
+        ])).toBe("new");
+        expect(latestBornRuler([person("only", "Only")])).toBe("only");
+    });
+});
+
+describe("kinOf", () => {
+    it("is the person's parents, spouses and children, not siblings", () => {
+        const data = {
+            dad: person("dad", "Dad", { spouse: ["mum"] }),
+            mum: person("mum", "Mum", { "sex or gender": "female", spouse: ["dad"] }),
+            me: person("me", "Me", { father: "dad", mother: "mum", spouse: ["wife"] }),
+            sis: person("sis", "Sis", { father: "dad", mother: "mum" }),
+            wife: person("wife", "Wife", { "sex or gender": "female", spouse: ["me"] }),
+            kid: person("kid", "Kid", { father: "me", mother: "wife" }),
+            lone: person("lone", "Lone child", { father: "me" }),
+        };
+        const chart = convertToChart(data, []);
+        const cy = cytoscape({
+            headless: true,
+            elements: [
+                ...chart.nodes.map((n) => ({ group: "nodes", data: { id: n.id, type: n.type } })),
+                ...chart.edges.map((e, i) => ({ group: "edges", data: { ...e, id: `e${i}`, style: undefined } })),
+            ],
+        });
+        const ids = kinOf(cy.getElementById("me")).nodes('[type != "marriage"]').map((n) => n.id()).sort();
+        expect(ids).toEqual(["dad", "kid", "lone", "me", "mum", "wife"]);
     });
 });

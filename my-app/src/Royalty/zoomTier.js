@@ -102,3 +102,44 @@ export function monarchShortLabel(person) {
   const reign = reignYears(person);
   return reign ? `${MONARCH_MARK} ${name}\n${reign}` : `${MONARCH_MARK} ${name}`;
 }
+
+// Relatives' names show from the mid tier, before the detail tier, wherever
+// the name fits without touching a neighbour's portrait or label.
+// Text width is estimated (about 0.55 em a character), which is close enough
+// for a sans-serif label and needs no canvas measuring.
+export function labelBox({ x, y, height, text, font, maxWidth }) {
+  let width = 0;
+  let lines = 0;
+  String(text || '').split('\n').forEach((line) => {
+    const w = line.length * font * 0.55;
+    width = Math.max(width, Math.min(w, maxWidth));
+    lines += Math.max(1, Math.ceil(w / maxWidth));
+  });
+  const top = y + height / 2 + 5;
+  return { x1: x - width / 2, x2: x + width / 2, y1: top, y2: top + lines * font * 1.25 };
+}
+
+function overlaps(a, b) {
+  return a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+}
+
+// people: [{ id, x, y, width, height, label, shown }]. `shown` labels (the
+// monarchs') are always drawn; every other label is drawn when its box clears
+// every portrait and every label already placed. Returns the ids to label.
+export function fittingNames(people) {
+  const bodies = people.map((p) => ({
+    id: p.id,
+    x1: p.x - p.width / 2, x2: p.x + p.width / 2, y1: p.y - p.height / 2, y2: p.y + p.height / 2,
+  }));
+  const placed = people.filter((p) => p.shown && p.label).map((p) => labelBox({ ...p, ...p.label }));
+  const fits = new Set();
+  people.forEach((p) => {
+    if (p.shown || !p.label) return;
+    const box = labelBox({ ...p, ...p.label });
+    if (bodies.some((b) => b.id !== p.id && overlaps(box, b))) return;
+    if (placed.some((b) => overlaps(box, b))) return;
+    placed.push(box);
+    fits.add(p.id);
+  });
+  return fits;
+}

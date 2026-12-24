@@ -145,6 +145,7 @@ function FilterPanel(props) {
     const selectedSet = new Set(requestedMonarchs);
     const houseIdSet = new Set(houseOptions.map(h => h.id));
     const anyHouseSelected = selectedMonarchs.some(m => houseIdSet.has(m));
+    const housesOnly = anyHouseSelected && selectedMonarchs.every(m => houseIdSet.has(m));
     const visibleRanks = new Set(rankOptions.visibleRanks);
 
     const toggle = (option) => {
@@ -220,7 +221,22 @@ function FilterPanel(props) {
                             </label>
                         ))}
                         <div style={PANEL_STYLES.connectionsHint}>
-                            Monarchs are always shown. Ancestors are added to connect them.
+                            Monarchs are always shown, with members' spouses.
+                        </div>
+                        {housesOnly && (
+                            <label style={PANEL_STYLES.connectionsRow}>
+                                <input
+                                    type="checkbox"
+                                    checked={!!rankOptions.allRelatives}
+                                    onChange={(e) => onRankChange({ ...rankOptions, allRelatives: e.target.checked })}
+                                />
+                                <span>Show all connecting relatives</span>
+                            </label>
+                        )}
+                        <div style={PANEL_STYLES.connectionsHint}>
+                            {housesOnly && !rankOptions.allRelatives
+                                ? 'Only the relatives needed to join the family are added.'
+                                : 'Ancestors are added to connect them.'}
                         </div>
                     </div>
                 )}
@@ -322,6 +338,7 @@ FilterPanel.propTypes = {
     onBridgeChange: PropTypes.func,
     rankOptions: PropTypes.shape({
         visibleRanks: PropTypes.arrayOf(PropTypes.number),
+        allRelatives: PropTypes.bool,
     }),
     onRankChange: PropTypes.func,
     showSuccession: PropTypes.bool,

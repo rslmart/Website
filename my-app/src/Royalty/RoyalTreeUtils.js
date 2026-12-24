@@ -114,6 +114,9 @@ export const HOUSE_LINE_COLORS = [
   '#7c3aed', '#9A6324', '#6b7f00', '#800000', '#3f6212', '#000075', '#475569', '#000000',
 ];
 
+// Lines in a single house outside every branch.
+const TRUNK_LINE_COLOR = '#475569';
+
 export function convertToChart(
     data,
     highlightedNodes,
@@ -122,6 +125,7 @@ export function convertToChart(
     successionEdges = [],
     showSuccession = false,
     memberFlag = null,
+    branchOf = null,
 ) {
   const highlightedNodeSet = new Set(highlightedNodes);
   const nodeSet = new Set();
@@ -303,6 +307,25 @@ export function convertToChart(
       }
     }
   })
+
+  // A single house: lines take their branch's colour instead of the house's
+  // one colour. A marriage takes the branch of either partner; a descent line
+  // takes the child's branch, else the parents' marriage's. Lines outside
+  // every branch (the trunk and small side lines) share a neutral slate.
+  if (branchOf && Object.keys(branchOf).length) {
+    const marriageBranch = {};
+    validEdges.forEach(edge => {
+      if (edge.couple && branchOf[edge.source] != null) marriageBranch[edge.target] = branchOf[edge.source];
+    });
+    const branchColors = HOUSE_LINE_COLORS.filter(color => color !== TRUNK_LINE_COLOR);
+    validEdges.forEach(edge => {
+      if (edge.relation) return;
+      const branch = edge.couple
+          ? marriageBranch[edge.target]
+          : (branchOf[edge.target] ?? marriageBranch[edge.source] ?? branchOf[edge.source]);
+      edge.color = branch == null ? TRUNK_LINE_COLOR : branchColors[branch % branchColors.length];
+    });
+  }
 
   // Succession overlay: the crown passing from each monarch to the next. Added
   // after the family-color pass so they keep their gold stroke, and tagged so
@@ -498,6 +521,96 @@ function intraConnect(startIds, pool) {
   return result;
 }
 
+// Parent, spouse and sibling links among `ids`, the ones the chart draws.
+function familyLinks(ids, pool) {
+  const inSet = new Set(ids);
+  const links = {};
+  const link = (a, b) => {
+    if (!inSet.has(a) || !inSet.has(b) || a === b) return;
+    (links[a] = links[a] || []).push(b);
+    (links[b] = links[b] || []).push(a);
+  };
+  ids.forEach(id => {
+    const person = pool[id];
+    if (!person) return;
+    link(id, person.father);
+    link(id, person.mother);
+    (person.spouse || []).forEach(other => link(id, other));
+    (person.sibling || []).forEach(other => link(id, other));
+  });
+  return links;
+}
+
+// The people in `ids` split into the groups the chart draws as joined.
+export function connectedGroups(ids, pool) {
+  const links = familyLinks(ids, pool);
+  const seen = new Set();
+  const groups = [];
+  ids.forEach(id => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const group = [id];
+    for (let i = 0; i < group.length; i++) {
+      (links[group[i]] || []).forEach(next => {
+        if (!seen.has(next)) {
+          seen.add(next);
+          group.push(next);
+        }
+      });
+    }
+    groups.push(group);
+  });
+  return groups;
+}
+
+// The house view's default people: the shown members and their spouses, plus
+// only the relatives that join groups which would otherwise stand apart.
+// Linking relatives are drawn from the full view's connecting ancestors
+// (intraConnect), so groups joined today stay joined. Starting from the
+// largest group, each step adds the shortest chain of relatives to the
+// nearest group not yet joined.
+function membersAndSpouses(startIds, pool) {
+  const people = new Set(startIds);
+  startIds.forEach(id => (pool[id]?.spouse || []).forEach(spouse => {
+    if (pool[spouse]) people.add(spouse);
+  }));
+  const groups = connectedGroups([...people], pool);
+  if (groups.length < 2) return people;
+
+  const candidates = new Set(people);
+  intraConnect(startIds, pool).forEach(qid => candidates.add(qid));
+  const links = familyLinks([...candidates], pool);
+  const groupOf = {};
+  groups.forEach((group, index) => group.forEach(id => { groupOf[id] = index; }));
+  groups.sort((x, y) => y.length - x.length);
+  const joined = new Set(groups[0].map(id => groupOf[id]));
+  const reached = new Set(groups[0]);
+  for (;;) {
+    const from = {};
+    const queue = [...reached];
+    const seen = new Set(queue);
+    let hit = null;
+    for (let i = 0; i < queue.length && !hit; i++) {
+      for (const next of links[queue[i]] || []) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        from[next] = queue[i];
+        if (next in groupOf && !joined.has(groupOf[next])) { hit = next; break; }
+        queue.push(next);
+      }
+    }
+    if (!hit) break;
+    for (let id = from[hit]; id && !reached.has(id); id = from[id]) {
+      people.add(id);
+      reached.add(id);
+    }
+    const index = groupOf[hit];
+    joined.add(index);
+    groups.find(group => groupOf[group[0]] === index).forEach(id => reached.add(id));
+  }
+  return people;
+}
+
 // A payload's start members and its lookup pool. Monarchies contribute their
 // baked compact node set; houses contribute the rank-filtered members (monarchs
 // always included) drawn from their member+ancestor pool.
@@ -522,6 +635,10 @@ export function mergeMonarchies(
   const includeSiblings = bridgeOptions.includeSiblings ?? DEFAULT_BRIDGE_OPTIONS.includeSiblings;
   const maxDepth = bridgeOptions.maxDepth ?? DEFAULT_BRIDGE_OPTIONS.maxDepth;
   const visibleRanks = new Set(rankOptions.visibleRanks ?? DEFAULT_VISIBLE_RANKS);
+  // Houses alone show members and spouses unless every connecting relative is
+  // asked for. A view with a monarchy keeps the full connecting ancestry.
+  const housesOnly = payloads.length > 0 && payloads.every(p => p.type === 'house');
+  const trimHouse = housesOnly && !rankOptions.allRelatives;
   const data = {};
   const membership = {};
   const nodeMonarchyIndex = {};
@@ -556,7 +673,7 @@ export function mergeMonarchies(
     });
 
     if (isHouse) {
-      intraConnect(startIds, pool).forEach(qid => {
+      (trimHouse ? membersAndSpouses(startIds, pool) : intraConnect(startIds, pool)).forEach(qid => {
         if (qid in data) return;
         const person = pool[qid];
         if (!person) return;
@@ -646,8 +763,14 @@ export function mergeMonarchies(
     membershipOut[qid] = Array.from(membership[qid]);
   });
 
+  // One house alone: colour its lines by branch (see houseBranches).
+  const branchOf = selected.length === 1 && starts[0].isHouse
+      ? houseBranches(starts[0].pool, memberFlag).branchOf
+      : null;
+
   return {
     data,
+    branchOf,
     highlightedNodes,
     sharedNodes,
     nodeMonarchyIndex,
@@ -660,6 +783,57 @@ export function mergeMonarchies(
     peopleList: personListFrom(Object.entries(data), new Set(highlightedNodes)),
     sharedList: personListFrom(Array.from(sharedNodes).map(qid => [qid, data[qid]]), new Set(highlightedNodes)),
   };
+}
+
+// Branches of a single house. Each person descends from their father in the
+// view, or their mother when the father is not shown. Walking down from the
+// person with the most member descendants, the first one with two or more
+// children who each lead at least a tenth of the members (and at least 3)
+// splits the house: each such child starts a branch, and everyone descended
+// from them takes its number. Returns { branchOf: {qid: index}, heads: [qid] },
+// empty when the house never splits.
+export function houseBranches(data, members) {
+  const parentOf = {};
+  const children = {};
+  Object.keys(data).forEach(id => {
+    const person = data[id];
+    const parent = [person.father, person.mother].find(p => p && data[p]);
+    if (!parent) return;
+    parentOf[id] = parent;
+    (children[parent] = children[parent] || []).push(id);
+  });
+  const size = {};
+  const count = id => {
+    if (size[id] == null) {
+      size[id] = (members.has(id) ? 1 : 0)
+          + (children[id] || []).reduce((sum, kid) => sum + count(kid), 0);
+    }
+    return size[id];
+  };
+  const roots = Object.keys(data).filter(id => !parentOf[id]);
+  if (!roots.length) return { branchOf: {}, heads: [] };
+  const threshold = Math.max(3, Math.ceil(members.size / 10));
+  let at = roots.reduce((best, id) => (count(id) > count(best) ? id : best));
+  for (;;) {
+    const big = (children[at] || []).filter(kid => count(kid) >= threshold);
+    if (big.length === 1) {
+      at = big[0];
+      continue;
+    }
+    if (!big.length) return { branchOf: {}, heads: [] };
+    const born = id => extractYear(data[id]['date of birth']) ?? Infinity;
+    big.sort((x, y) => born(x) - born(y));
+    const branchOf = {};
+    big.forEach((head, index) => {
+      const stack = [head];
+      while (stack.length) {
+        const id = stack.pop();
+        branchOf[id] = index;
+        stack.push(...(children[id] || []));
+      }
+    });
+    return { branchOf, heads: big };
+  }
 }
 
 // index.json is either a list of monarchy names or {generatedAt, sourceWindow, monarchies}.
@@ -694,4 +868,35 @@ export function dataAsOfText(index) {
     return `Data as of ${day} (Wikidata ${source.from.slice(0, 10)} – ${source.to.slice(0, 10)})`;
   }
   return `Data as of ${day}`;
+}
+
+// A person with their parents, spouses and children, and the lines and
+// marriage marks between them. Siblings and the succession overlay are left
+// out. Couple edges run person → marriage, and descent edges marriage (or a
+// lone parent) → child.
+export function kinOf(node) {
+  const family = node.connectedEdges().filter(edge => !edge.data('relation'));
+  let kin = node.union(family).union(family.connectedNodes());
+  family.connectedNodes('[type = "marriage"]').forEach(marriage => {
+    const parents = marriage.edgesTo(node).nonempty();
+    const links = marriage.connectedEdges().filter(edge => !edge.data('relation')
+        && (!parents || edge.data('couple')));
+    kin = kin.union(links).union(links.connectedNodes());
+  });
+  return kin;
+}
+
+// A house has no succession order, so its view opens on the ruler born last
+// (or the first one listed when no birth year is known).
+export function latestBornRuler(people) {
+  let best = null;
+  let bestYear = -Infinity;
+  people.forEach(person => {
+    const year = extractYear(person['date of birth']);
+    if (!best || (year != null && year > bestYear)) {
+      best = person;
+      if (year != null) bestYear = year;
+    }
+  });
+  return best ? best.id : null;
 }

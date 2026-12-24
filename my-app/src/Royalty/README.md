@@ -132,7 +132,22 @@ Everyone else renders as a solid coloured node.
   across realms.
 - Layout runs dagre per connected component, ordered left-to-right by median
   birth year. Clicking a shared node highlights the bloodline path to the nearest
-  monarch in each connected realm.
+  monarch in each connected realm. Pinning anyone else's details dims all but
+  their parents, spouses and children (`kinOf`).
+- A view of houses alone shows the ranked members and their spouses, and joins
+  the groups that leaves apart with the shortest chains of the full view's
+  connecting ancestors. The *Show all connecting relatives* box
+  (`rankOptions.allRelatives`) brings back every connecting ancestor; any view
+  with a monarchy keeps them all. A single house colours its lines by branch
+  (`houseBranches`): below the first person with two or more children who each
+  lead at least a tenth of the shown members, each such child's descendants
+  get one line colour; the trunk and small lines are slate. A house that never
+  splits that way keeps one colour. Houses have no succession order, so a
+  house view opens on its ruler born last.
+- Between the mid tier (zoom 1) and the detail tier (1.6), a relative's name
+  is drawn when its estimated box clears every portrait and every label
+  already placed (`fittingNames` in `zoomTier.js`). House names on lines stay
+  at the detail tier.
 
 ## Focused person
 

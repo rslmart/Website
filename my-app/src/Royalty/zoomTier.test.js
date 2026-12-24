@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  fittingNames,
   DEFAULT_MIN_ZOOM,
   DETAIL_LABEL_MIN,
   EDGE_LABEL_MIN,
@@ -89,5 +90,23 @@ describe('zoom tiers', () => {
         'end time': { time: '1135-01-01T00:00:00Z', precision: 9 },
       }],
     })).toBe('1100–1135');
+  });
+});
+
+describe('fittingNames', () => {
+  const at = (id, x, y, extra = {}) => ({
+    id, x, y, width: 100, height: 120, label: { text: 'A Name', font: 14, maxWidth: 120 }, ...extra,
+  });
+  it('names a relative only where the name clears portraits and labels already placed', () => {
+    const names = fittingNames([
+      at('alone', 0, 0),
+      at('close1', 1000, 0),
+      at('close2', 1030, 0), // its label would cover close1's
+      at('above', 2000, 0),
+      at('below', 2000, 80), // the name above would run into this portrait
+      at('king', 3000, 0, { shown: true, label: { text: 'King\n1500-1550', font: 18, maxWidth: 150 } }),
+      at('next', 3040, 0),
+    ]);
+    expect([...names].sort()).toEqual(['alone', 'below', 'close1']);
   });
 });
