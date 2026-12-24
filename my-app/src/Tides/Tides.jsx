@@ -6,7 +6,7 @@ import { AttributionControl, Map } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapGlobeSwitch, {
     azimuthTo, destinationPoint, GLOBE_CONTROLLER, GLOBE_DATA_PROPS, GLOBE_MARKER_PROPS, GLOBE_VIEW,
-    globeBackgroundLayers, GlobeCredit, toGlobeViewState, toMapViewState,
+    globeBackgroundLayers, GlobeCredit, isNearSide, LAND_ALTITUDE, maxGlobeHeight, toGlobeViewState, toMapViewState,
 } from "../components/globe";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
@@ -45,7 +45,8 @@ const ARROW_ALTITUDE = 12000;
 /** No summed constituent height exceeds this (m), so the globe's ocean sphere
  * sits this far, exaggerated, below the surface. */
 const MAX_TIDE_M = 20;
-/* Arrows lie over the raised surface and land; only the far side is cut. */
+/* On the globe arrows are drawn over everything, so they can lie level with the
+ * land: any height between them would shift them off the coast close in. */
 const GLOBE_ARROW_PROPS = {
     ...GLOBE_DATA_PROPS,
     parameters: { depthWriteEnabled: false, depthCompare: "always" },
@@ -183,6 +184,7 @@ export default function Tides() {
     const [mode, setMode] = useState("map");
     const globe = mode === "globe";
     const mapRef = useRef(null);
+    const [mapHeight, setMapHeight] = useState(window.innerHeight);
     // The flat map's tilt and zoom limits, kept while the globe is up.
     const flatView = useRef(INITIAL_VIEW);
     const { isMobile } = useViewport();
@@ -229,11 +231,19 @@ export default function Tides() {
     const arrows = useMemo(() => {
         const list = [];
         for (const station of stations) {
+            // Whole arrows go at the globe's edge: a far one's head could reach over it.
+            if (globe && !isNearSide(viewState, mapHeight, [station.lng, station.lat])) continue;
             const arrow = arrowForStation(station, frame, viewState.zoom, globe);
             if (arrow.speedKn >= MIN_DRAW_KN) list.push(arrow);
         }
         return list;
-    }, [stations, frame, viewState.zoom, globe]);
+        // The flat map's arrows depend on its zoom alone.
+    }, [stations, frame, viewState.zoom, globe, globe && viewState.longitude, globe && viewState.latitude, mapHeight]);
+
+    // Close in, the raised surface would reach past the globe's camera.
+    const exaggeration = globe
+        ? Math.min(verticalExaggeration, Math.floor(maxGlobeHeight(viewState.zoom, mapHeight) / MAX_TIDE_M))
+        : verticalExaggeration;
 
     const oceanDepth = surfaceVisible ? MAX_TIDE_M * verticalExaggeration : 0;
     const [ocean, land] = useMemo(() => (globe
@@ -255,7 +265,7 @@ export default function Tides() {
                 maskTexture: `${DATA_URL}/ocean-mask.png`,
                 textureParameters: TEXTURE_PARAMETERS,
                 states: elevationStates(frame),
-                verticalExaggeration,
+                verticalExaggeration: exaggeration,
                 opacity: 0.9,
                 pickable: false,
                 globe,
@@ -266,13 +276,14 @@ export default function Tides() {
         if (!arrows.length) return list;
         const lineWidth = viewState.zoom > 7 ? 2 : 1;
         const onGlobe = globe ? GLOBE_ARROW_PROPS : {};
+        const altitude = globe ? LAND_ALTITUDE : ARROW_ALTITUDE;
         list.push(
             new LineLayer({
                 ...onGlobe,
                 id: "tide-arrows",
                 data: arrows,
-                getSourcePosition: (d) => [d.lng, d.lat, ARROW_ALTITUDE],
-                getTargetPosition: (d) => [d.toLng, d.toLat, ARROW_ALTITUDE],
+                getSourcePosition: (d) => [d.lng, d.lat, altitude],
+                getTargetPosition: (d) => [d.toLng, d.toLat, altitude],
                 getColor: (d) => d.color,
                 getWidth: lineWidth,
                 pickable: true,
@@ -288,8 +299,8 @@ export default function Tides() {
                     ...onGlobe,
                     id: "tide-arrow-heads",
                     data: arrowBarbs(arrows, viewState.zoom),
-                    getSourcePosition: (d) => [...d.from, ARROW_ALTITUDE],
-                    getTargetPosition: (d) => [...d.to, ARROW_ALTITUDE],
+                    getSourcePosition: (d) => [...d.from, altitude],
+                    getTargetPosition: (d) => [...d.to, altitude],
                     getColor: (d) => d.color,
                     getWidth: lineWidth,
                     pickable: true,
@@ -299,7 +310,7 @@ export default function Tides() {
                     ...GLOBE_MARKER_PROPS,
                     id: "tide-arrow-targets",
                     data: arrows,
-                    getPosition: (d) => [d.toLng, d.toLat, ARROW_ALTITUDE],
+                    getPosition: (d) => [d.toLng, d.toLat, altitude],
                     radiusUnits: "pixels",
                     getRadius: 7,
                     getFillColor: [0, 0, 0, 0],
@@ -326,7 +337,7 @@ export default function Tides() {
             }),
         );
         return list;
-    }, [arrows, viewState.zoom, timeMs, frame, surfaceVisible, verticalExaggeration, globe, ocean, land]);
+    }, [arrows, viewState.zoom, timeMs, frame, surfaceVisible, exaggeration, globe, ocean, land]);
 
     const hoveredArrow = hovered ? arrows.find((a) => a.id === hovered.id) ?? null : null;
 
@@ -363,6 +374,7 @@ export default function Tides() {
                     onViewStateChange={(e) => setViewState(e.viewState)}
                     controller={globe ? GLOBE_CONTROLLER : { dragRotate: false }}
                     layers={layers}
+                    onResize={({ height }) => setMapHeight(height)}
                     onHover={({ object }) => setHovered(object ?? null)}
                 >
                     {MAPBOX_TOKEN && !globe && (
@@ -481,6 +493,7 @@ export default function Tides() {
                                 value={verticalExaggeration}
                                 onChange={(e) => setVerticalExaggeration(Number(e.target.value))}
                             />
+                            {exaggeration < verticalExaggeration && "Lowered this close in, to stay below the camera."}
                         </label>
                         <p className="tides-count">
                             {stations.length ? `${stations.length} CO-OPS current stations` : "Loading stations…"}

@@ -208,6 +208,9 @@ tilt, has no basemap, and is dark in both themes like the flat one.
 - Arrows ignore depth and are cut at the horizon. Shafts follow great circles
   and heads are two lines, because icon angles are screen angles; an invisible
   7 px circle at each tip makes them easy to hover.
+- Close in, the exaggeration is lowered so the surface stays below the camera
+  (`maxGlobeHeight`). Arrows lie level with the drawn coastline, and a station's
+  whole arrow goes once the station passes the globe's edge.
 
 `../Tides.jsx` follows the Population/Hurricane react-map-gl + deck.gl
 pattern (no shared map component is extracted). Arrows are a deck.gl

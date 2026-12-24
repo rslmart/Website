@@ -117,7 +117,7 @@ it("toggles requested grid at any zoom and restores minZoom gating", async () =>
 
 it("keeps the selected cell on the globe and drops columns past its edge", async () => {
     // One cell at 0,0 and one 18,000 km west of it, behind a globe centred near 0.
-    server.use(http.get(/\/population\/.*/, () => HttpResponse.json({ size: 200, cells: [[0, 0, 100], [-89, 0, 100]] })));
+    server.use(http.get(/\/population\/.*/, () => HttpResponse.json({ size: 200, cells: [[0, 0, 1e10], [-89, 0, 100]] })));
     const user = userEvent.setup();
     render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
     const grid = () => lastDeckProps.current.layers.find(found => found.id === "population-grid").props;
@@ -150,6 +150,17 @@ it("keeps the selected cell on the globe and drops columns past its edge", async
     // A pick of the ocean has no object.
     act(() => lastDeckProps.current.onClick({ layer: lastDeckProps.current.layers[0] }));
     expect(within(readout).getByText("Select a cell to inspect it.")).toBeVisible();
+
+    // Close in, the tallest column stays below the camera.
+    expect(grid().elevationScale).toBe(1);
+    const far = lastDeckProps.current.viewState;
+    move({ zoom: 11 });
+    await waitFor(() => expect(grid().data.length).toBeGreaterThan(0));
+    const { data, elevationScale, getElevation } = grid();
+    const camera = 1.5 * 600 * 40.03e6 / (512 * 2 ** 11);
+    expect(elevationScale * getElevation(data[0])).toBeCloseTo(camera / 2, -3);
+    expect(screen.getByText(/They are lowered this close in/)).toBeVisible();
+    move(far);
 
     await user.click(screen.getByRole("button", { name: "Map" }));
     expect(lastDeckProps.current.viewState).toMatchObject({ zoom: 2, pitch: 38, maxPitch: 60, minZoom: 1, maxZoom: 14 });

@@ -7,7 +7,9 @@ import { server } from "../test/networkGuard";
 import MapGlobeSwitch, {
     GLOBE_VIEW,
     azimuthTo,
+    cameraAltitude,
     destinationPoint,
+    isNearSide,
     globeBackgroundLayers,
     subdivideSegments,
     toGlobeViewState,
@@ -88,6 +90,18 @@ describe("globe view", () => {
             expect(shown.longitude).toBeCloseTo(150, 6);
             expect(shown.latitude).toBeCloseTo(20, 6);
         }
+    });
+
+    it("knows how high deck.gl's camera is and where the globe's edge falls", () => {
+        const view = { longitude: 90, latitude: 24, zoom: 2 };
+        const { cameraPosition, distanceScales } = viewport(view);
+        const radius = Math.hypot(...viewport(view).projectPosition([0, 0, 0]));
+        const above = (Math.hypot(...cameraPosition) - radius) * distanceScales.metersPerUnit[2];
+        expect(cameraAltitude(view.zoom, size.height) / above).toBeCloseTo(1, 6);
+        const edge = (Math.acos(radius / Math.hypot(...cameraPosition)) * 180) / Math.PI;
+        const at = (degrees) => destinationPoint([90, 24], 2, degrees);
+        expect(isNearSide(view, size.height, at(edge - 0.01))).toBe(true);
+        expect(isNearSide(view, size.height, at(edge + 0.01))).toBe(false);
     });
 
     it("splits a long segment into short pieces along the great circle", () => {

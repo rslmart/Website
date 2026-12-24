@@ -6,13 +6,13 @@ import { AttributionControl, Map as MapboxMap } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapGlobeSwitch, {
     GLOBE_CONTROLLER, GLOBE_DATA_PROPS, GLOBE_VIEW, globeBackgroundLayers, GlobeCredit,
-    toGlobeViewState, toMapViewState,
+    isNearSide, maxGlobeHeight, toGlobeViewState, toMapViewState,
 } from "../components/globe";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
 import { useViewport } from "../hooks/useViewport";
 import {
-    colorForCell, DENSITY_BANDS, globeViewport, GRID_SIZES, isNearSide, loadGrid, NO_DATA_COLOR, YEAR,
+    colorForCell, DENSITY_BANDS, GRID_SIZES, loadGrid, NO_DATA_COLOR, YEAR,
 } from "./grid";
 import "./population.css";
 
@@ -136,9 +136,15 @@ export default function Population() {
     // whole once the centre of its footprint turns away.
     const shown = useMemo(() => {
         if (!globe || !extruded || !dimensions) return parts;
-        const viewport = globeViewport(viewState, dimensions.width, dimensions.height);
-        return parts.filter(part => isNearSide(viewport, centreOf(part.polygon)));
+        return parts.filter(part => isNearSide(viewState, dimensions.height, centreOf(part.polygon)));
     }, [parts, globe, extruded, viewState, dimensions]);
+    // Close in, the tallest column would reach past the globe's camera.
+    const heightScale = useMemo(() => {
+        const scale = height / 100;
+        if (!globe || !extruded || !dimensions) return scale;
+        const tallest = shown.reduce((most, part) => Math.max(most, part.cell.density ?? 0), 0) * HEIGHT_PER_DENSITY;
+        return Math.min(scale, maxGlobeHeight(viewState.zoom, dimensions.height) / Math.max(tallest, 1));
+    }, [height, globe, extruded, dimensions, shown, viewState.zoom]);
     const highlightedObjectIndex = inspected
         ? shown.findIndex(part => part.cell.id === inspected.id) : -1;
     // Dark in both themes, like the flat basemap.
@@ -151,14 +157,14 @@ export default function Population() {
         getPolygon: part => part.polygon,
         getFillColor: part => colorForCell(part.cell),
         getElevation: part => (part.cell.density ?? 0) * HEIGHT_PER_DENSITY,
-        elevationScale: height / 100,
+        elevationScale: heightScale,
         extruded,
         material: false,
         opacity: opacity / 100,
         pickable: true,
         highlightedObjectIndex,
         highlightColor: [255, 255, 255, 105],
-    })], [background, shown, globe, extruded, height, opacity, highlightedObjectIndex]);
+    })], [background, shown, globe, extruded, heightScale, opacity, highlightedObjectIndex]);
 
     // Keeps the settings, selected cell and place.
     function switchMode(next) {
@@ -172,19 +178,18 @@ export default function Population() {
         const { longitude, latitude, zoom } = toMapViewState(viewState, mapElement.current.clientHeight || dimensions.height);
         setViewState({
             ...INITIAL_VIEW,
+            ...flatView.current,
             longitude,
             latitude,
             zoom: Math.max(zoom, INITIAL_VIEW.minZoom),
-            pitch: extruded ? flatView.current.pitch || 38 : 0,
-            bearing: flatView.current.bearing,
-            maxPitch: extruded ? 60 : 0,
         });
     }
 
     function changeView(use3D) {
         setExtruded(use3D);
-        if (globe) return;
-        setViewState(previous => ({ ...previous, pitch: use3D ? 38 : 0, maxPitch: use3D ? 60 : 0 }));
+        const tilt = { pitch: use3D ? 38 : 0, maxPitch: use3D ? 60 : 0 };
+        if (globe) flatView.current = { ...flatView.current, ...tilt };
+        else setViewState(previous => ({ ...previous, ...tilt }));
     }
 
     function pickTouchCell({ nativeEvent, target }) {
@@ -291,7 +296,9 @@ export default function Population() {
                         <label><input type="radio" name="population-view" checked={extruded} onChange={() => changeView(true)} /> 3D</label>
                     </fieldset>
                     {globe && extruded && (
-                        <p className="population-resolution">The globe can’t tilt; 3D heights show towards its edge.</p>
+                        <p className="population-resolution">The globe can’t tilt; 3D heights show towards its edge.
+                            {heightScale < height / 100 && " They are lowered this close in, to stay below the camera."}
+                        </p>
                     )}
                     <label className="population-range">
                         <span>Opacity</span>

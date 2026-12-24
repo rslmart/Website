@@ -162,10 +162,10 @@ describe("Tides page", () => {
         );
         await screen.findByText("2 CO-OPS current stations");
         const flat = lastDeckProps.current.viewState;
-        act(() => lastDeckProps.current.onHover({ object: byId("tide-arrows").props.data[1] }));
+        act(() => lastDeckProps.current.onHover({ object: byId("tide-arrows").props.data[0] }));
         fireEvent.click(screen.getByRole("button", { name: "Globe" }));
 
-        expect(screen.getByText(/Test Gate: \d+\.\d+ kn/)).toBeVisible();
+        expect(screen.getByText(/Test Narrows: \d+\.\d+ kn/)).toBeVisible();
         expect(screen.getByText("2026-06-15 00:00 UTC")).toBeVisible();
         expect(screen.getByText(/made with Natural Earth/)).toBeVisible();
         expect(screen.queryByTestId("mock-map")).toBeNull();
@@ -173,8 +173,9 @@ describe("Tides page", () => {
             "globe-ocean", "tide-height-surface", "globe-land",
             "tide-arrows", "tide-arrow-heads", "tide-arrow-targets",
         ]);
-        // Heads are lines along the ground: icon angles are screen angles.
-        expect(byId("tide-arrow-heads").props.data).toHaveLength(4);
+        // The Pacific station is behind the globe. Heads are two lines along the
+        // ground: icon angles are screen angles.
+        expect(byId("tide-arrow-heads").props.data).toHaveLength(2);
         expect(byId("tide-height-surface").props.globe).toBe(true);
         // The ocean is under the lowest exaggerated tide, and land drawn over it
         // and the arrows are cut at the horizon rather than by depth.
@@ -183,6 +184,20 @@ describe("Tides page", () => {
             expect(byId(id).props.parameters.depthCompare).toBe("always");
             expect(byId(id).props.extensions).toHaveLength(1);
         }
+        const turn = (viewState) => act(() => lastDeckProps.current.onViewStateChange({ viewState }));
+        const globeView = lastDeckProps.current.viewState;
+        // Behind the edge no part of an arrow is left to pick, though its head could reach over.
+        turn({ longitude: 91, latitude: 20, zoom: 1.75 });
+        expect(byId("tide-arrows")).toBeUndefined();
+        // Close in, the raised surface stays below the camera.
+        fireEvent.change(screen.getByRole("slider"), { target: { value: "10000" } });
+        turn({ longitude: -74, latitude: 40.6, zoom: 11 });
+        const { verticalExaggeration } = byId("tide-height-surface").props;
+        expect(verticalExaggeration * 20).toBeLessThan((1.5 * window.innerHeight * 40.03e6) / (512 * 2 ** 11) / 1.5);
+        expect(verticalExaggeration).toBeGreaterThan(500);
+        expect(screen.getByText(/Lowered this close in/)).toBeInTheDocument();
+        turn(globeView);
+        expect(byId("tide-height-surface").props.verticalExaggeration).toBe(10000);
         // A pick of the ocean has no object.
         act(() => lastDeckProps.current.onHover({ layer: byId("globe-ocean") }));
         expect(screen.getByText("Hover over a station for its predicted current.")).toBeVisible();

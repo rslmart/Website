@@ -202,6 +202,25 @@ export function azimuthTo(a, b) {
     );
 }
 
+// deck.gl's globe radius, in metres.
+const EARTH_RADIUS = 6370972;
+
+/** Metres from the ground to the globe's camera, which sits 1.5 screen heights up. */
+export const cameraAltitude = (zoom, height) => (1.5 * height * 2 * Math.PI * EARTH_RADIUS) / (512 * 2 ** zoom);
+
+/** The tallest a raised shape can be (metres) and stay well clear of the camera's near plane. */
+export const maxGlobeHeight = (zoom, height) => cameraAltitude(zoom, height) / 2;
+
+/** Degrees of arc from the centre of the view to the globe's edge. */
+export const horizonDegrees = (zoom, height) => Math.acos(1 / (1 + cameraAltitude(zoom, height) / EARTH_RADIUS)) / RAD;
+
+/** Whether the ground at [lng, lat] is turned towards the globe's viewer. */
+export function isNearSide({longitude, latitude, zoom}, height, point) {
+    const centre = toVector([longitude, latitude]);
+    const cos = toVector(point).reduce((sum, value, axis) => sum + value * centre[axis], 0);
+    return cos > Math.cos(horizonDegrees(zoom, height) * RAD);
+}
+
 /** Splits {from, to, ...} segments along the great circle into pieces of at most `maxDegrees`. */
 export function subdivideSegments(segments, maxDegrees = GLOBE_RESOLUTION) {
     const out = [];
@@ -244,7 +263,7 @@ const GLOBE_COLORS = {
 // Metres below the surface, so data drawn at zero stays on top even where its
 // flat triangles and segments dip between vertices.
 const OCEAN_ALTITUDE = -8000;
-const LAND_ALTITUDE = -5000;
+export const LAND_ALTITUDE = -5000;
 
 const WORLD_RING = [[-180, 90], [0, 90], [180, 90], [180, -90], [0, -90], [-180, -90]];
 // The same object every time, so the sphere is only built once.

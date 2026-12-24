@@ -9,7 +9,7 @@ The Map / Globe switch (`../components/globe.jsx`) keeps the grid settings, sele
 - **Visible area.** The globe's `getBounds()` is wrong once its edge is on screen, so chunks come from the ground under a grid of screen points plus the on-screen horizon (`grid.js`). Chunks on the far side are not requested; the single 200 km overview is the whole world, as on the flat map.
 - **Square size.** The globe's zoom runs 0.5 ahead of the flat map's, and the minimum zooms above allow for it, so switching keeps the size. The globe shows a little less ground, so near the eight-request cap it can show a finer size than the flat map.
 - **Far side.** Flat squares are cut at the horizon. A 3D column is dropped whole once the centre of its footprint is past the horizon, so it cannot poke up from behind or be picked there.
-- **3D.** The globe cannot tilt, so heights show only away from the centre of the screen.
+- **3D.** The globe cannot tilt, so heights show only away from the centre of the screen. Close in, they are scaled down so the tallest column stays below the camera (`maxGlobeHeight`).
 
 ## Source and method
 

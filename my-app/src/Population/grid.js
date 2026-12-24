@@ -1,5 +1,5 @@
 import { WebMercatorViewport } from "@deck.gl/core";
-import { destinationPoint, GLOBE_VIEW, GLOBE_ZOOM_BOOST } from "../components/globe";
+import { destinationPoint, GLOBE_VIEW, GLOBE_ZOOM_BOOST, horizonDegrees } from "../components/globe";
 
 export const GRID_SIZES = [1, 2, 5, 10, 20, 50, 100];
 export const OVERVIEW_SIZE = 200;
@@ -106,24 +106,13 @@ export function viewportMollweideBounds(viewState, width, height) {
     return boxes;
 }
 
-export function globeViewport(viewState, width, height) {
-    return GLOBE_VIEW.makeViewport({ width, height, viewState });
-}
-
-/** Whether the ground at [lng, lat] is turned towards the globe's viewer. */
-export function isNearSide(viewport, [longitude, latitude]) {
-    const at = viewport.projectPosition([longitude, latitude, 0]);
-    const camera = viewport.cameraPosition;
-    return at.reduce((sum, value, axis) => sum + value * (camera[axis] - value), 0) > 0;
-}
-
 const SCREEN_STEPS = 48;
 
 /* The globe's getBounds() is wrong once its edge is on screen, and a box would
  * reach round to the far side. So: the ground under a grid of screen points,
  * plus the points of the horizon that are on screen, each as an empty box. */
 function globeMollweideBounds(viewState, width, height) {
-    const viewport = globeViewport(viewState, width, height);
+    const viewport = GLOBE_VIEW.makeViewport({ width, height, viewState });
     const points = [];
     for (let column = 0; column <= SCREEN_STEPS; column += 1) {
         for (let row = 0; row <= SCREEN_STEPS; row += 1) {
@@ -135,8 +124,7 @@ function globeMollweideBounds(viewState, width, height) {
         }
     }
     const centre = [viewport.longitude, viewport.latitude];
-    const radius = Math.hypot(...viewport.projectPosition([...centre, 0]));
-    const horizon = Math.acos(radius / Math.hypot(...viewport.cameraPosition)) * 180 / Math.PI;
+    const horizon = horizonDegrees(viewState.zoom, height);
     for (let degrees = 0; degrees < 360; degrees += 1) {
         const [longitude, latitude] = destinationPoint(centre, degrees * Math.PI / 180, horizon - 0.1);
         const [x, y] = viewport.project([longitude, latitude]);
