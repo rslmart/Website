@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { MapView } from "@deck.gl/core";
 import MapGlobeSwitch, {
     GLOBE_VIEW,
+    azimuthTo,
+    destinationPoint,
     subdivideSegments,
     toGlobeViewState,
     toMapViewState,
@@ -31,8 +34,26 @@ describe("globe view", () => {
 
     it("keeps the place when switching there and back", () => {
         const map = { longitude: 150, latitude: 55, zoom: 3, pitch: 0, bearing: 0 };
-        const back = toMapViewState(toGlobeViewState(map));
+        const back = toMapViewState(toGlobeViewState(map), size.height);
         expect(back).toEqual({ ...map, zoom: expect.closeTo(3, 8) });
+    });
+
+    it("switches to a map view that deck.gl can centre on a northern place", () => {
+        const view = toMapViewState({ longitude: -40, latitude: 61.8582, zoom: 2.1 }, size.height);
+        const Controller = new MapView().ControllerType;
+        const makeViewport = (viewState) => new MapView().makeViewport({ ...size, viewState });
+        const controller = new Controller({ makeViewport, onViewStateChange() {}, onStateChange() {} });
+        const shown = new controller.ControllerState({ makeViewport, ...size, ...view }).getViewportProps();
+        expect(shown.latitude).toBeCloseTo(61.8582, 3);
+        expect(shown.zoom).toBeLessThan(2);
+    });
+
+    it("finds the way back along a great circle that passes near the pole", () => {
+        const from = [44.897, 86.529];
+        const tip = destinationPoint(from, 1.2, 8);
+        const home = destinationPoint(tip, azimuthTo(tip, from), 8);
+        expect(home[0]).toBeCloseTo(from[0], 6);
+        expect(home[1]).toBeCloseTo(from[1], 6);
     });
 
     it("drags off the pole without flipping to the other side", () => {

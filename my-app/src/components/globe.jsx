@@ -9,7 +9,7 @@
    - renders <DeckGL key={mode}> with GLOBE_VIEW and GLOBE_CONTROLLER;
    - puts globeBackgroundLayers(theme) first, so the far side is hidden and
      cannot be picked (a pick of these layers has no `object`);
-   - gives its flat data layers GLOBE_DATA_PARAMETERS;
+   - spreads GLOBE_DATA_PROPS into its flat data layers;
    - keeps straight segments short (subdivideSegments), or they cut under
      the surface. */
 
@@ -18,6 +18,7 @@ import {
     _GlobeController as GlobeController,
     _GlobeView as GlobeView,
     _GlobeViewport as GlobeViewport,
+    LayerExtension,
 } from '@deck.gl/core';
 import {BitmapLayer, SolidPolygonLayer} from '@deck.gl/layers';
 
@@ -27,9 +28,33 @@ const GLOBE_MAX_ZOOM = 11;
 export const GLOBE_CONTROLLER = {minZoom: GLOBE_MIN_ZOOM, maxZoom: GLOBE_MAX_ZOOM};
 // Degrees per tile when flat shapes are bent onto the sphere.
 const GLOBE_RESOLUTION = 2;
+
+/* The ocean and land sit a little below the data, so at the globe's edge a thin
+   strip from just past the horizon would still show and answer the pointer.
+   This drops every point the camera could not see on a bare sphere. */
+class HorizonExtension extends LayerExtension {
+    static extensionName = 'HorizonExtension';
+
+    getShaders() {
+        return {
+            inject: {
+                'vs:#decl': 'out float globeFront;',
+                'vs:DECKGL_FILTER_GL_POSITION': `
+                    vec3 fromCentre = geometry.position.xyz;
+                    globeFront = dot(fromCentre, project.cameraPosition) - dot(fromCentre, fromCentre);`,
+                'fs:#decl': 'in float globeFront;',
+                'fs:#main-start': 'if (globeFront < 0.0) discard;',
+            },
+        };
+    }
+}
+
 // Flat data must not hide other flat data; only the ocean and land below it
 // (and any 3D shapes) write depth.
-export const GLOBE_DATA_PARAMETERS = {depthWriteEnabled: false};
+export const GLOBE_DATA_PROPS = {
+    parameters: {depthWriteEnabled: false},
+    extensions: [new HorizonExtension()],
+};
 
 const RAD = Math.PI / 180;
 const MAX_LATITUDE = 85.051129;
@@ -111,13 +136,19 @@ const GLOBE_ZOOM_BOOST = 0.5;
 const place = ({longitude, latitude}, zoom) => ({longitude, latitude, zoom, pitch: 0, bearing: 0});
 
 export function toGlobeViewState(mapViewState) {
-    const zoom = mapViewState.zoom - latitudeZoom(mapViewState.latitude) + GLOBE_ZOOM_BOOST;
-    return place(mapViewState, clamp(zoom, GLOBE_MIN_ZOOM, GLOBE_MAX_ZOOM));
+    return place(mapViewState, clamp(mapViewState.zoom + GLOBE_ZOOM_BOOST, GLOBE_MIN_ZOOM, GLOBE_MAX_ZOOM));
 }
 
-export function toMapViewState(globeViewState) {
-    const zoom = globeViewState.zoom + latitudeZoom(globeViewState.latitude) - GLOBE_ZOOM_BOOST;
-    return place(globeViewState, zoom);
+// The flat map cannot show past its top and bottom edges, so it can only centre
+// a northern or southern place if it is zoomed in far enough. Nearer the poles
+// than this that zoom would be too close, so the centre stops here.
+const MAX_MAP_CENTRE = 80;
+
+export function toMapViewState(globeViewState, height) {
+    const latitude = clamp(globeViewState.latitude, -MAX_MAP_CENTRE, MAX_MAP_CENTRE);
+    // Share of the map's height between the centre and its nearer edge.
+    const edge = 0.5 - Math.asinh(Math.tan(Math.abs(latitude) * RAD)) / (2 * Math.PI);
+    return place({...globeViewState, latitude}, Math.max(globeViewState.zoom - GLOBE_ZOOM_BOOST, Math.log2(height / (2 * 512 * edge))));
 }
 
 /* ---- Geometry ---- */
@@ -139,6 +170,17 @@ const toVector = ([lng, lat]) => [
     Math.cos(lat * RAD) * Math.sin(lng * RAD),
     Math.sin(lat * RAD),
 ];
+
+/** The azimuth (radians, clockwise from north) at which the great circle from `a` to `b` leaves `a`. */
+export function azimuthTo(a, b) {
+    const dLng = (b[0] - a[0]) * RAD;
+    const phiA = a[1] * RAD;
+    const phiB = b[1] * RAD;
+    return Math.atan2(
+        Math.sin(dLng) * Math.cos(phiB),
+        Math.cos(phiA) * Math.sin(phiB) - Math.sin(phiA) * Math.cos(phiB) * Math.cos(dLng),
+    );
+}
 
 /** Splits {from, to, ...} segments along the great circle into pieces of at most `maxDegrees`. */
 export function subdivideSegments(segments, maxDegrees = GLOBE_RESOLUTION) {

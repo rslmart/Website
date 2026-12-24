@@ -181,9 +181,11 @@ plate, the layer boxes and the centre of the view. The shared parts are in
   globe's coastline follows.
 - **Far side.** The sphere sits a few kilometres below the surface and writes
   depth; flat data layers don't. That hides the far side and blocks picks
-  through the globe.
+  through the globe. A small shader extension drops the strip just past the
+  horizon, which would otherwise show at the edge.
 - **Zoom.** `viewState.zoom` on the globe keeps one size at every latitude, so
-  arrows, teeth and dashes are still sized in pixels from it.
+  arrows, teeth and dashes are still sized in pixels from it. Switching to the
+  map zooms in if it must to centre a far northern or southern place, up to 80°.
 - **Dragging** turns the globe by how far the pointer moved, and zooming is
   about the centre. deck.gl 9.2's own globe drag flips the view over a pole.
 - **Straight lines** cut under the sphere if they are long, so arrows are

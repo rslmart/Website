@@ -12,8 +12,9 @@ import ControlsFab from '../components/ControlsFab';
 import MobileDrawer from '../components/MobileDrawer';
 import MapGlobeSwitch, {
     GLOBE_CONTROLLER,
-    GLOBE_DATA_PARAMETERS,
+    GLOBE_DATA_PROPS,
     GLOBE_VIEW,
+    azimuthTo,
     destinationPoint,
     globeBackgroundLayers,
     subdivideSegments,
@@ -277,7 +278,9 @@ export function buildVelocityArrows(points, zoom = DESKTOP_ZOOM, plates, {globe 
         };
         segments.push({from, to: tip, ...meta});
         const barbLen = lenDeg * VELOCITY_BARB_FRAC;
-        for (const bAz of [az + Math.PI - VELOCITY_BARB_ANGLE, az + Math.PI + VELOCITY_BARB_ANGLE]) {
+        // A great circle's bearing changes along the way, most of all near the poles.
+        const back = globe ? azimuthTo(tip, from) : az + Math.PI;
+        for (const bAz of [back - VELOCITY_BARB_ANGLE, back + VELOCITY_BARB_ANGLE]) {
             segments.push({from: tip, to: move(tip, bAz, barbLen), ...meta});
         }
     }
@@ -577,8 +580,8 @@ function Tectonics() {
     );
 
     const velocityArrows = useMemo(
-        () => (data ? buildVelocityArrows(data.velocity, viewState.zoom, data.plates, {globe}) : []),
-        [data, viewState.zoom, globe],
+        () => (data && visibility.velocity ? buildVelocityArrows(data.velocity, viewState.zoom, data.plates, {globe}) : []),
+        [data, visibility.velocity, viewState.zoom, globe],
     );
 
     const background = useMemo(() => (globe ? globeBackgroundLayers(theme) : []), [globe, theme]);
@@ -586,7 +589,7 @@ function Tectonics() {
     const layers = useMemo(() => {
         if (!data) return background;
         const out = [...background];
-        const onGlobe = globe ? {parameters: GLOBE_DATA_PARAMETERS} : {};
+        const onGlobe = globe ? GLOBE_DATA_PROPS : {};
 
         if (visibility.plates) {
             out.push(
@@ -744,7 +747,9 @@ function Tectonics() {
     const switchMode = (next) => {
         modeRef.current = next;
         setMode(next);
-        setViewState(next === 'globe' ? toGlobeViewState : toMapViewState);
+        setViewState((prev) => (
+            next === 'globe' ? toGlobeViewState(prev) : toMapViewState(prev, measured.height)
+        ));
         setTapTip(null);
     };
 
