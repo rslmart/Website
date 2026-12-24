@@ -16,6 +16,7 @@ import MobileDrawer from "../components/MobileDrawer";
 import MapGlobeSwitch, {
     GLOBE_CONTROLLER,
     GLOBE_DATA_PROPS,
+    GLOBE_MARKER_PROPS,
     GLOBE_VIEW,
     globeBackgroundLayers,
     subdivideSegments,
@@ -320,21 +321,22 @@ const getLineDataFromStormTrackPoints = (storms) => {
     return line_list
 };
 
-const getStormLineLayer = (storms, settings, onChange, globe) => new LineLayer({
-    id: 'line-layer',
-    // A long straight segment would cut under the globe's surface.
-    data: globe
-        ? subdivideSegments(getLineDataFromStormTrackPoints(Object.values(storms)))
-        : getLineDataFromStormTrackPoints(Object.values(storms)),
-    getSourcePosition: d => d.from,
-    getTargetPosition: d => d.to,
-    getColor: d => d.color,
-    wrapLongitude: !globe,
-    ...(globe ? GLOBE_DATA_PROPS : {}),
-    ...settings,
-    pickable: true,
-    onClick: info => onChange({ target: { name: "selectStorm", value: info.object.source }}),
-});
+const getStormLineLayer = (storms, settings, onChange, globe) => {
+    const segments = getLineDataFromStormTrackPoints(Object.values(storms));
+    return new LineLayer({
+        id: 'line-layer',
+        // A long straight segment would cut under the globe's surface.
+        data: globe ? subdivideSegments(segments) : segments,
+        getSourcePosition: d => d.from,
+        getTargetPosition: d => d.to,
+        getColor: d => d.color,
+        wrapLongitude: !globe,
+        ...(globe ? GLOBE_DATA_PROPS : {}),
+        ...settings,
+        pickable: true,
+        onClick: info => onChange({ target: { name: "selectStorm", value: info.object.source }}),
+    });
+};
 
 // Wind rings are stored wrapped to ±180. The flat map draws them as they are;
 // on the globe a ring across 180° would stretch the other way round the world,
@@ -514,7 +516,7 @@ const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWin
     layers.push(
         getStormLineLayer(storms, lineSettings, onChange, globe),
         getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual,
-            {...scatterplotSettings, ...(globe ? GLOBE_DATA_PROPS : {})})
+            {...scatterplotSettings, ...(globe ? GLOBE_MARKER_PROPS : {})})
     );
     // Polygons are drawn for the open storm only, while its track is shown.
     const shown = stormInfo && Object.values(storms).includes(stormInfo);
@@ -760,7 +762,7 @@ class Hurricane extends Component {
             layers = getGridLayerMaxWind(data, view.gridSettings);
         } else {
             layers = getScatterplotLayer(data, hoverInfo => this.setState({hoverInfo}), stormInfo => {}, null,
-                {...view.scatterplotSettings, ...(globe ? GLOBE_DATA_PROPS : {})});
+                {...view.scatterplotSettings, ...(globe ? GLOBE_MARKER_PROPS : {})});
         }
         // The globe draws its own ocean and land, dark in both themes like the
         // basemap: the category colours are tuned against it.

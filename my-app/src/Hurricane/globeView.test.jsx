@@ -109,6 +109,16 @@ describe("hurricane globe", () => {
         expect(lastDeckProps.current.getTooltip({ layer: layer("globe-ocean") })).toBeUndefined();
     });
 
+    it.each([PLOT_TYPES.STORM, "Scatter Plot"])("hides far-side points whole in the %s view", async (plotType) => {
+        await renderPage();
+        fireEvent.change(document.querySelector("#plotType"), { target: { value: plotType } });
+        expect(points().props.billboard).toBeFalsy();
+        toGlobe();
+        // Lying on the ground, a big marker's rim passes the horizon test when its centre does not.
+        expect(points().props.billboard).toBe(true);
+        expect(points().props.extensions.length).toBe(1);
+    });
+
     it("splits long track segments, and a piece still opens its storm at the source point", async () => {
         await renderPage();
         const flat = layer("line-layer").props.data.length;

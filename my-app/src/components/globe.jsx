@@ -9,7 +9,8 @@
    - renders <DeckGL key={mode}> with GLOBE_VIEW and GLOBE_CONTROLLER;
    - puts globeBackgroundLayers(theme) first, so the far side is hidden and
      cannot be picked (a pick of these layers has no `object`);
-   - spreads GLOBE_DATA_PROPS into its flat data layers;
+   - spreads GLOBE_DATA_PROPS into its flat data layers, and
+     GLOBE_MARKER_PROPS into its scatterplots;
    - keeps straight segments short (subdivideSegments), or they cut under
      the surface. */
 
@@ -54,6 +55,15 @@ class HorizonExtension extends LayerExtension {
 export const GLOBE_DATA_PROPS = {
     parameters: {depthWriteEnabled: false},
     extensions: [new HorizonExtension()],
+};
+
+// For ScatterplotLayer. A marker turned to the viewer is hidden or shown whole,
+// by its centre; one lying on the ground can poke past the globe's edge from
+// the far side. Its lower half would dip into the sphere, so depth is ignored.
+export const GLOBE_MARKER_PROPS = {
+    billboard: true,
+    parameters: {depthWriteEnabled: false, depthCompare: 'always'},
+    extensions: GLOBE_DATA_PROPS.extensions,
 };
 
 const RAD = Math.PI / 180;
