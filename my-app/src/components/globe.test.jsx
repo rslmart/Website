@@ -72,6 +72,21 @@ describe("globe view", () => {
         expect(moved.latitude).toBeLessThan(60);
     });
 
+    it("keeps the centre while a double-click near the globe's edge zooms in", () => {
+        // Holding the pointer's place, as deck.gl does, ends on the far side here.
+        const from = { longitude: 150, latitude: 20, zoom: 2.1 };
+        const Controller = GLOBE_VIEW.ControllerType;
+        const controller = new Controller({ makeViewport: viewport, onViewStateChange() {}, onStateChange() {} });
+        controller.props = { ...size, ...from };
+        const { transitionInterpolator } = controller._getTransitionProps({ around: [720, 168] });
+        const { start, end } = transitionInterpolator.initializeProps(from, { ...from, zoom: 3.1 });
+        for (const t of [0.5, 1]) {
+            const shown = transitionInterpolator.interpolateProps(start, end, t);
+            expect(shown.longitude).toBeCloseTo(150, 6);
+            expect(shown.latitude).toBeCloseTo(20, 6);
+        }
+    });
+
     it("splits a long segment into short pieces along the great circle", () => {
         const pieces = subdivideSegments([{ from: [0, 80.5], to: [180, 80.5], id: "over-the-pole" }]);
         expect(pieces.length).toBe(10);

@@ -116,6 +116,12 @@ class SteadyGlobeController extends GlobeController {
         super(options);
         this.ControllerState = steadyState(this.ControllerState);
     }
+
+    // Animate zooms about the centre too. Holding the pointer's place, as deck.gl
+    // does, can swing the globe half way round near its edge.
+    _getTransitionProps() {
+        return super._getTransitionProps();
+    }
 }
 
 class SteadyGlobeView extends GlobeView {
