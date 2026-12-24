@@ -262,12 +262,14 @@ export function buildVelocityArrows(points, zoom = DESKTOP_ZOOM, plates, {globe 
             ? destinationPoint(point, azimuth, degrees)
             : [point[0] + (Math.sin(azimuth) * degrees) / cosLat, point[1] + Math.cos(azimuth) * degrees]);
         let from = [p.lon, p.lat];
+        let az = (p.azimuthDeg * Math.PI) / 180;
         if (Number.isFinite(p.stepAzimuth)) {
             const left = ((p.stepAzimuth - 90) * Math.PI) / 180;
             from = move(from, left, VELOCITY_ARROW_OFFSET_PX * degPerPxLat);
+            // North differs at the shifted spot, a lot near a pole; turn with it.
+            if (globe) az += azimuthTo(from, [p.lon, p.lat]) + Math.PI - left;
         }
         const lenDeg = velocityArrowLengthPx(p.speed) * degPerPxLat;
-        const az = (p.azimuthDeg * Math.PI) / 180;
         const tip = move(from, az, lenDeg);
         const meta = {
             plateBound: p.plateBound,

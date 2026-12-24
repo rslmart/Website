@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { azimuthTo } from "../components/globe";
 import { lastDeckProps } from "../test/mocks/deckglReact.jsx";
 import { server } from "../test/networkGuard";
 import Tectonics, {
@@ -708,6 +709,17 @@ describe("boundary dashes and subduction teeth", () => {
         expect(aleutianTooth.to[1]).toBeGreaterThan(aleutianTooth.from[1]);
         // SEQ 3056 runs north. South America is east of the trench.
         expect(andesTooth.to[0]).toBeGreaterThan(andesTooth.from[0]);
+    });
+});
+
+describe("globe motion arrows", () => {
+    it("keeps an arrow's angle to its boundary when it is shifted beside the pole", () => {
+        // The boundary heads 352 degrees and the plate moves along it, so the
+        // arrow leaves at a right angle to the shift away from the boundary.
+        const point = { lon: 44.897, lat: 86.529, stepAzimuth: 352, azimuthDeg: 352, speed: 20, plateBound: "NA-EU" };
+        const [shaft] = buildVelocityArrows([point], 0, undefined, { globe: true });
+        const turn = azimuthTo(shaft.from, shaft.to) - azimuthTo(shaft.from, [point.lon, point.lat]);
+        expect(Math.sin(turn)).toBeCloseTo(-1, 6);
     });
 });
 
