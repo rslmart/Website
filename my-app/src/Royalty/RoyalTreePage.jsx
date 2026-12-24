@@ -1801,6 +1801,9 @@ class RoyalTree extends Component {
     const lanes = buildReignLanes(this.loadedPayloads, this.loadedSelected);
     const domain = sharedDomain(lanes, new Date().getFullYear());
     const railCollapsed = this.isRailCollapsed();
+    const showYearRuler = this.state.layoutMode === 'timeline' && !this.state.focusedPersonId;
+    // Desktop controls on the left step past the 52px year ruler.
+    const panelLeft = showYearRuler ? 66 : 20;
     return (
         <div className="royal-tree-container" style={{ position: 'relative' }}>
           <HomeButton />
@@ -1824,7 +1827,7 @@ class RoyalTree extends Component {
           <div
               className="royal-tree-year-ruler"
               ref={this.yearRulerRef}
-              hidden={this.state.layoutMode !== 'timeline' || !!this.state.focusedPersonId}
+              hidden={!showYearRuler}
               aria-hidden="true"
           >
             <div className="royal-tree-year-ruler-caption">Year</div>
@@ -1969,7 +1972,7 @@ class RoyalTree extends Component {
           )}
 
           {!isMobile && (
-              <div className="filter-panel-container">
+              <div className="filter-panel-container" style={{ left: panelLeft }}>
                 <FilterPanel
                     selectedMonarchs={this.state.selectedMonarchs}
                     requestedMonarchs={this.state.requestedMonarchs}
@@ -2030,7 +2033,7 @@ class RoyalTree extends Component {
               open={this.state.helpOpen}
               onOpen={() => this.setState({ helpOpen: true })}
               onClose={this.closeHelp}
-              fabPosition={isMobile ? { top: 12, right: 12 } : { bottom: 20, left: 20 }}
+              fabPosition={isMobile ? { top: 12, right: 12 } : { bottom: 20, left: panelLeft }}
           />
 
           <div className="royal-tree-attribution">

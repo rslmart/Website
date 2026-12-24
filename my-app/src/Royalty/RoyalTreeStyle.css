@@ -95,8 +95,7 @@
 
 .filter-panel-container {
     position: absolute;
-    top: 72px;
-    left: 20px;
+    top: 72px; /* left comes from the page, which clears the year ruler */
     z-index: 1000;
     pointer-events: auto;
 }
