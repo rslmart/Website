@@ -2,7 +2,7 @@ import React, {Component} from 'react';
 import DeckGL from '@deck.gl/react';
 import {GridLayer, HeatmapLayer} from '@deck.gl/aggregation-layers';
 import {BitmapLayer, LineLayer, PolygonLayer, ScatterplotLayer} from '@deck.gl/layers';
-import {WebMercatorViewport} from '@deck.gl/core';
+import {COORDINATE_SYSTEM, WebMercatorViewport} from '@deck.gl/core';
 import {AttributionControl, Map} from 'react-map-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import FilterPanel from "./filter-panel";
@@ -13,6 +13,15 @@ import HelpPanel from "./help-panel";
 import HomeButton from "../components/HomeButton";
 import ControlsFab from "../components/ControlsFab";
 import MobileDrawer from "../components/MobileDrawer";
+import MapGlobeSwitch, {
+    GLOBE_CONTROLLER,
+    GLOBE_DATA_PROPS,
+    GLOBE_VIEW,
+    globeBackgroundLayers,
+    subdivideSegments,
+    toGlobeViewState,
+    toMapViewState,
+} from "../components/globe";
 import { withViewport } from "../hooks/useViewport";
 import { isolateMapControls } from "../hooks/mapControls";
 import CategoryLegend, { DENSITY_COLORS } from "./category-legend";
@@ -87,6 +96,9 @@ export const PLOT_TYPES = {
     GRID: "Grid",
     MAX_WIND_GRID: "Max Wind Grid"
 };
+
+// These draw by screen or ground distance in ways deck.gl's globe can't.
+const FLAT_ONLY_PLOT_TYPES = [PLOT_TYPES.HEATMAP, PLOT_TYPES.GRID, PLOT_TYPES.MAX_WIND_GRID];
 
 // IBTrACS basin codes (global). storm.basin is set to the storm's first basin.
 export const BASINS = {
@@ -308,23 +320,34 @@ const getLineDataFromStormTrackPoints = (storms) => {
     return line_list
 };
 
-const getStormLineLayer = (storms, settings, onChange) => new LineLayer({
+const getStormLineLayer = (storms, settings, onChange, globe) => new LineLayer({
     id: 'line-layer',
-    data: getLineDataFromStormTrackPoints(Object.values(storms)),
+    // A long straight segment would cut under the globe's surface.
+    data: globe
+        ? subdivideSegments(getLineDataFromStormTrackPoints(Object.values(storms)))
+        : getLineDataFromStormTrackPoints(Object.values(storms)),
     getSourcePosition: d => d.from,
     getTargetPosition: d => d.to,
     getColor: d => d.color,
-    wrapLongitude: true,
+    wrapLongitude: !globe,
+    ...(globe ? GLOBE_DATA_PROPS : {}),
     ...settings,
     pickable: true,
     onClick: info => onChange({ target: { name: "selectStorm", value: info.object.source }}),
 });
 
-const getMaxWindAreaLayer = (track_points) => new PolygonLayer({
+// Wind rings are stored wrapped to ±180. The flat map draws them as they are;
+// on the globe a ring across 180° would stretch the other way round the world,
+// so each vertex is brought within half a turn of the first.
+const unwrapRing = (ring) => ring.map(([lon, lat]) => [lon - 360 * Math.round((lon - ring[0][0]) / 360), lat]);
+const ringAccessor = (key, globe) => (globe ? point => unwrapRing(point[key]) : point => point[key]);
+
+const getMaxWindAreaLayer = (track_points, globe) => new PolygonLayer({
     id: 'max-wind-polygon-layer',
+    ...(globe ? GLOBE_DATA_PROPS : {}),
     data: track_points,
     lineWidthMinPixels: 1,
-    getPolygon: point => point.max_wind_poly,
+    getPolygon: ringAccessor('max_wind_poly', globe),
     getFillColor: d => {
         const color = [...getColorFromWindSpeed(d.wind)];
         color[3] = 60;
@@ -336,14 +359,15 @@ const getMaxWindAreaLayer = (track_points) => new PolygonLayer({
 const wind_area_keys = ["34_ne_poly", "34_se_poly", "34_sw_poly", "34_nw_poly", "50_ne_poly", "50_se_poly", "50_sw_poly",
     "50_nw_poly", "64_ne_poly", "64_se_poly", "64_sw_poly", "64_nw_poly"];
 
-const getWindAreaLayers = (track_points, selectedPoint) => {
-    return wind_area_keys.map(key => getWindAreaLayer(track_points.filter(point => point[key]), key, selectedPoint));
+const getWindAreaLayers = (track_points, selectedPoint, globe) => {
+    return wind_area_keys.map(key => getWindAreaLayer(track_points.filter(point => point[key]), key, selectedPoint, globe));
 }
-const getWindAreaLayer = (track_points, key, selectedPoint) => new PolygonLayer({
+const getWindAreaLayer = (track_points, key, selectedPoint, globe) => new PolygonLayer({
     id: `wind-area-polygon-layer-${key}`,
+    ...(globe ? GLOBE_DATA_PROPS : {}),
     data: track_points,
     lineWidthMinPixels: 1,
-    getPolygon: point => point[key],
+    getPolygon: ringAccessor(key, globe),
     getFillColor: d => {
         let color = [0,0,0,0];
         // Same bins as the category legend. 64 kt is Cat 1, 50 kt is a
@@ -439,10 +463,12 @@ const nearestGridsatFrame = (frames, sid, dateTime) => {
     return best;
 };
 
-const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPercent) => {
+const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPercent, globe) => {
     if (!stormInfo || !selectedPoint) return null;
     const percent = Number(opacityPercent);
     const opacity = Number.isFinite(percent) ? Math.min(1, Math.max(0, percent / 100)) : 0.6;
+    // The frames are spaced like Web Mercator, which the globe is not.
+    const onGlobe = globe ? {...GLOBE_DATA_PROPS, _imageCoordinateSystem: COORDINATE_SYSTEM.CARTESIAN} : {};
     if (GRIDSAT_LOCAL_SIDS.has(stormInfo.id)) {
         const frame = nearestGridsatFrame(frames, stormInfo.id, selectedPoint.date_time);
         if (!frame) return null;
@@ -452,6 +478,7 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPerce
             bounds: frame.bounds,
             opacity,
             pickable: false,
+            ...onGlobe,
         });
     }
     const stamp = nearestGridsatStamp(selectedPoint.date_time);
@@ -468,6 +495,7 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPerce
         bounds,
         opacity,
         pickable: false,
+        ...onGlobe,
         onError: () => {
             catalog.report(url);
             return true;
@@ -475,29 +503,30 @@ const getGridsatLayer = (stormInfo, frames, selectedPoint, catalog, opacityPerce
     });
 };
 
-const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWindPoly, stormInfo, selectedPoint, scatterplotSettings, lineSettings, gridsatFrames, catalog, gridsatOpacity, polygons) => {
+const getStormLayers = (storms, setHoverInfo, onChange, showMaxWindPoly, showWindPoly, stormInfo, selectedPoint, scatterplotSettings, lineSettings, gridsatFrames, catalog, gridsatOpacity, polygons, globe) => {
     const track_points = Object.values(storms).flatMap(storm => storm["track_points"]);
     const selectedPointActual = stormInfo ? stormInfo.track_points[selectedPoint] : null;
     const layers = [];
-    const gridsat = getGridsatLayer(stormInfo, gridsatFrames, selectedPointActual, catalog, gridsatOpacity);
+    const gridsat = getGridsatLayer(stormInfo, gridsatFrames, selectedPointActual, catalog, gridsatOpacity, globe);
     if (gridsat) layers.push(gridsat);
     // The line sits under the points. deck.gl picks the topmost pickable
     // layer, so a click on a fix still hits the point.
     layers.push(
-        getStormLineLayer(storms, lineSettings, onChange),
-        getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual, scatterplotSettings)
+        getStormLineLayer(storms, lineSettings, onChange, globe),
+        getScatterplotLayer(track_points, setHoverInfo, onChange, selectedPointActual,
+            {...scatterplotSettings, ...(globe ? GLOBE_DATA_PROPS : {})})
     );
     // Polygons are drawn for the open storm only, while its track is shown.
     const shown = stormInfo && Object.values(storms).includes(stormInfo);
     const shapes = shown ? polygonPoints(stormInfo, polygons) : [];
     if (showMaxWindPoly) {
         layers.push(
-            getMaxWindAreaLayer(shapes.filter(point => point.max_wind_poly))
+            getMaxWindAreaLayer(shapes.filter(point => point.max_wind_poly), globe)
         )
     }
     if (showWindPoly) {
         layers.push(
-            getWindAreaLayers(shapes, selectedPointActual)
+            getWindAreaLayers(shapes, selectedPointActual, globe)
         )
     }
     return layers;
@@ -582,7 +611,11 @@ class Hurricane extends Component {
             intensity: 1,
             threshold: 0.1
         },
+        // 'map' or 'globe'. viewState is in whichever one's units.
+        mode: 'map',
         plotType: PLOT_TYPES.STORM,
+        // The flat-only view to return to after visiting the globe.
+        flatPlotType: null,
         basin: "ALL",
         storms: {},
         dataSource: {},
@@ -711,13 +744,14 @@ class Hurricane extends Component {
 
     layersFor(state) {
         const { only6Hour, dataSource, data, view } = filteredStormData(state);
+        const globe = view.mode === 'globe';
         let layers;
         if (view.plotType === PLOT_TYPES.STORM) {
             layers = getStormLayers(data, hoverInfo => this.setState({hoverInfo}), this.onChange,
                 view.showMaxWindPoly, view.showWindPoly, view.stormInfo, view.selectedPoint, view.scatterplotSettings, view.lineSettings, view.gridsatFrames, {
                     miss: view.gridsatMiss || {},
                     report: (url) => this.noteGridsatMiss(url),
-                }, view.gridsatSettings && view.gridsatSettings.opacity, view.polygons);
+                }, view.gridsatSettings && view.gridsatSettings.opacity, view.polygons, globe);
         } else if (view.plotType === PLOT_TYPES.HEATMAP) {
             layers = getHeatmapLayer(data, view.heatmapSettings);
         } else if (view.plotType === PLOT_TYPES.GRID) {
@@ -725,10 +759,35 @@ class Hurricane extends Component {
         } else if (view.plotType === PLOT_TYPES.MAX_WIND_GRID) {
             layers = getGridLayerMaxWind(data, view.gridSettings);
         } else {
-            layers = getScatterplotLayer(data, hoverInfo => this.setState({hoverInfo}), stormInfo => {}, null, view.scatterplotSettings);
+            layers = getScatterplotLayer(data, hoverInfo => this.setState({hoverInfo}), stormInfo => {}, null,
+                {...view.scatterplotSettings, ...(globe ? GLOBE_DATA_PROPS : {})});
         }
+        // The globe draws its own ocean and land, dark in both themes like the
+        // basemap: the category colours are tuned against it.
+        if (globe) layers = [globeBackgroundLayers('dark'), layers];
         return { only6Hour, dataSource, data, layers };
     }
+
+    // Keeps the storm, point, filters, settings and place. A view the globe
+    // can't draw gives way to Storm there, and returns with the flat map.
+    switchMode = (mode) => {
+        const height = this.state.height || window.innerHeight;
+        this.setState(prev => {
+            const partial = {
+                mode,
+                hoverInfo: {},
+                viewState: mode === 'globe' ? toGlobeViewState(prev.viewState) : toMapViewState(prev.viewState, height),
+            };
+            if (mode === 'globe' && FLAT_ONLY_PLOT_TYPES.includes(prev.plotType)) {
+                partial.plotType = PLOT_TYPES.STORM;
+                partial.flatPlotType = prev.plotType;
+            } else if (mode === 'map' && prev.flatPlotType) {
+                partial.plotType = prev.flatPlotType;
+                partial.flatPlotType = null;
+            }
+            return { ...partial, ...this.layersFor({ ...prev, ...partial }) };
+        });
+    };
 
     onChange = (evt) => {
         this.dropLinkFor(evt && evt.target);
@@ -760,6 +819,8 @@ class Hurricane extends Component {
                 const found = Object.values(layers.data);
                 if (found.length === 1) partial.viewState = this.viewStateForStorm(found[0], true);
             }
+            // A view chosen on the globe is the one to keep.
+            if (name === "plotType") partial.flatPlotType = null;
             // Hover is written by the layer and otherwise stays put.
             if (name === "exitStorm" || name === "plotType") {
                 partial.hoverInfo = {};
@@ -1173,6 +1234,7 @@ class Hurricane extends Component {
     render() {
         const isMobile = this.props.viewport && this.props.viewport.isMobile;
         const isShort = this.props.viewport && this.props.viewport.isShort;
+        const globe = this.state.mode === 'globe';
         return (
             <div className="mobile-dvh hurricane-page" style={{width: "100vw", height: "100vh"}} ref={ (divElement) => { this.divElement = divElement } } onTouchStart={this.clearHover}>
                 <style>{`
@@ -1197,30 +1259,36 @@ class Hurricane extends Component {
                     }
                 `}</style>
                 <HomeButton />
+                <MapGlobeSwitch mode={this.state.mode} onChange={this.switchMode} isMobile={!!isMobile} />
+                {/* Remounted per mode: deck.gl mis-draws when the view type changes in place. */}
                 <DeckGL
+                    key={this.state.mode}
+                    {...(globe ? { views: GLOBE_VIEW } : {})}
                     viewState={this.state.viewState}
-                    controller={{ keyboard: false }}
+                    controller={globe ? { ...GLOBE_CONTROLLER, keyboard: false } : { keyboard: false }}
                     onViewStateChange={({ viewState }) => this.setState({ viewState })}
                     layers={this.state.layers}
                     getTooltip={({object}) => this.getToolTip(object)}
                 >
-                    <Map
-                        reuseMaps
-                        mapboxAccessToken={import.meta.env.VITE_MAPBOX_TOKEN}
-                        mapStyle={MAP_STYLE}
-                        attributionControl={false}
-                        keyboard={false}
-                        onLoad={isolateMapControls}
-                    >
-                        {/* On phones the Controls button covers the
-                            bottom-right corner, so the attribution moves
-                            beside the logo. */}
-                        <AttributionControl
-                            key={isMobile ? 'mobile' : 'desktop'}
-                            position={isMobile ? 'bottom-left' : 'bottom-right'}
-                            compact={isMobile ? false : undefined}
-                        />
-                    </Map>
+                    {!globe && (
+                        <Map
+                            reuseMaps
+                            mapboxAccessToken={import.meta.env.VITE_MAPBOX_TOKEN}
+                            mapStyle={MAP_STYLE}
+                            attributionControl={false}
+                            keyboard={false}
+                            onLoad={isolateMapControls}
+                        >
+                            {/* On phones the Controls button covers the
+                                bottom-right corner, so the attribution moves
+                                beside the logo. */}
+                            <AttributionControl
+                                key={isMobile ? 'mobile' : 'desktop'}
+                                position={isMobile ? 'bottom-left' : 'bottom-right'}
+                                compact={isMobile ? false : undefined}
+                            />
+                        </Map>
+                    )}
 
                     {this.state.hoverInfo && this.state.hoverInfo.object && (
                         <div
@@ -1344,6 +1412,7 @@ class Hurricane extends Component {
                         filterPanelOpen={this.state.filterPanelOpen}
                         plotType={this.state.plotType}
                         plotTypeOptions={PLOT_TYPES}
+                        flatOnlyPlotTypes={globe ? FLAT_ONLY_PLOT_TYPES : undefined}
                         basin={this.state.basin}
                         basinOptions={BASINS}
                         name={this.state.name}
@@ -1402,6 +1471,7 @@ class Hurricane extends Component {
                             plotType={this.state.plotType}
                         />
                         <SourcesPanel
+                            globe={globe}
                             open={this.state.sourcesOpen}
                             dataThrough={this.state.dataThrough}
                             toggle={() => this.setState(prevState => ({ sourcesOpen: !prevState.sourcesOpen }))}
@@ -1423,6 +1493,7 @@ class Hurricane extends Component {
                             filterPanelOpen
                             plotType={this.state.plotType}
                             plotTypeOptions={PLOT_TYPES}
+                            flatOnlyPlotTypes={globe ? FLAT_ONLY_PLOT_TYPES : undefined}
                             basin={this.state.basin}
                             basinOptions={BASINS}
                             name={this.state.name}
@@ -1464,7 +1535,7 @@ class Hurricane extends Component {
                             plotType={this.state.plotType}
                         />
                         <div className="mobile-drawer-section">Data &amp; imagery sources</div>
-                        <SourcesPanel embedded dataThrough={this.state.dataThrough} />
+                        <SourcesPanel embedded globe={globe} dataThrough={this.state.dataThrough} />
                     </MobileDrawer>
                 )}
                 <CategoryLegend isMobile={!!isMobile} plotType={this.state.plotType} />

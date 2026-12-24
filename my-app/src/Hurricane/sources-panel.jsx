@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { GlobeCredit } from "../components/globe";
 
 const SOURCES = [
     {
@@ -45,12 +46,14 @@ function DataThrough({ dataThrough }) {
     );
 }
 
-function SourcesPanel({ open, toggle, embedded, dataThrough }) {
+function SourcesPanel({ open, toggle, embedded, dataThrough, globe }) {
+    // The globe has no Mapbox basemap; it draws its own coastlines.
+    const sources = globe ? SOURCES.filter((source) => source.label !== "Basemap") : SOURCES;
     if (embedded) {
         return (
             <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--color-text-muted)" }}>
                 <DataThrough dataThrough={dataThrough} />
-                {SOURCES.map((source) => (
+                {sources.map((source) => (
                     <div key={source.name} style={{ marginBottom: 6 }}>
                         <div style={{ color: "var(--color-text-faint)" }}>{source.label}</div>
                         <a href={source.href} target="_blank" rel="noopener noreferrer" style={linkStyle}>
@@ -58,6 +61,7 @@ function SourcesPanel({ open, toggle, embedded, dataThrough }) {
                         </a>
                     </div>
                 ))}
+                {globe && <GlobeCredit />}
             </div>
         );
     }
@@ -107,7 +111,7 @@ function SourcesPanel({ open, toggle, embedded, dataThrough }) {
                 </button>
             </div>
             <DataThrough dataThrough={dataThrough} />
-            {SOURCES.map((source) => (
+            {sources.map((source) => (
                 <div key={source.name} style={{ marginBottom: 4 }}>
                     <div style={{ color: "var(--color-text-faint)" }}>{source.label}</div>
                     <a href={source.href} target="_blank" rel="noopener noreferrer" style={linkStyle}>
@@ -115,6 +119,7 @@ function SourcesPanel({ open, toggle, embedded, dataThrough }) {
                     </a>
                 </div>
             ))}
+            {globe && <GlobeCredit />}
         </div>
     );
 }

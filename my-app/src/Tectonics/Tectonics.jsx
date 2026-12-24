@@ -649,7 +649,7 @@ function Tectonics() {
                     getColor: cssColorToRgba(ink, 200, [40, 40, 40, 200]),
                     getWidth: 1.2,
                     widthUnits: 'pixels',
-                    wrapLongitude: true,
+                    wrapLongitude: !globe,
                     pickable: true,
                 })
             );
@@ -666,7 +666,7 @@ function Tectonics() {
                 getWidth: BOUNDARY_WIDTH,
                 widthUnits: 'pixels',
                 widthMinPixels: BOUNDARY_MIN_WIDTH,
-                wrapLongitude: true,
+                wrapLongitude: !globe,
                 pickable: true,
                 pickingRadius: BOUNDARY_PICKING_RADIUS,
                 autoHighlight: true,
@@ -686,7 +686,7 @@ function Tectonics() {
                     getColor: (d) => d.color,
                     getWidth: TOOTH_WIDTH,
                     widthUnits: 'pixels',
-                    wrapLongitude: true,
+                    wrapLongitude: !globe,
                     pickable: false,
                 })
             );

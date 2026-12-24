@@ -20,7 +20,7 @@ import {
     _GlobeViewport as GlobeViewport,
     LayerExtension,
 } from '@deck.gl/core';
-import {BitmapLayer, SolidPolygonLayer} from '@deck.gl/layers';
+import {SolidPolygonLayer} from '@deck.gl/layers';
 
 const GLOBE_MIN_ZOOM = 0;
 // deck.gl's globe turns into a flat projection above zoom 12.
@@ -222,9 +222,9 @@ export function subdivideSegments(segments, maxDegrees = GLOBE_RESOLUTION) {
 
 /* ---- Ocean and land ---- */
 
-// The land outline is the Tides page's ocean mask (ocean opaque white, land
-// transparent): 0.25 degrees, 23 KB, fetched only once a globe is drawn.
-const OCEAN_MASK_URL = () => process.env.PUBLIC_URL + '/tides/ocean-mask.png';
+// Natural Earth land with the large lakes cut out (built by
+// globeLand.build.mjs): 310 KB, fetched only once a globe is drawn.
+const LAND_URL = () => process.env.PUBLIC_URL + '/globe/land.json.gz';
 
 const GLOBE_COLORS = {
     light: {ocean: [204, 210, 211], land: [236, 235, 227]},
@@ -233,48 +233,64 @@ const GLOBE_COLORS = {
 
 // Metres below the surface, so data drawn at zero stays on top even where its
 // flat triangles and segments dip between vertices.
-const LAND_ALTITUDE = -8000;
-const OCEAN_ALTITUDE = -5000;
+const OCEAN_ALTITUDE = -8000;
+const LAND_ALTITUDE = -5000;
 
 const WORLD_RING = [
     [-180, 90], [0, 90], [180, 90], [180, -90], [0, -90], [-180, -90],
-].map(([lng, lat]) => [lng, lat, LAND_ALTITUDE]);
+].map(([lng, lat]) => [lng, lat, OCEAN_ALTITUDE]);
+// The same object every time, so the sphere is only built once.
+const ONE_SHAPE = {length: 1};
 
-const MASK_BOUNDS = [[-180, -90], [-180, 90], [180, 90], [180, -90]]
-    .map(([lng, lat]) => [lng, lat, OCEAN_ALTITUDE]);
+async function fetchLand(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Failed to load ${url} (${response.status})`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // Some servers inflate the file on the way, others send it as it is.
+    const gzipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
+    const body = gzipped ? new Response(bytes).body.pipeThrough(new DecompressionStream('gzip')) : bytes;
+    const polygons = await new Response(body).json();
+    return polygons.map((rings) => rings.map((ring) => ring.map(([lng, lat]) => [lng, lat, LAND_ALTITUDE])));
+}
+
+// Kept for the next globe. A failed load is tried again.
+let land = null;
+const loadLand = (url) => {
+    land ??= fetchLand(url).catch((error) => {
+        land = null;
+        throw error;
+    });
+    return land;
+};
 
 export function globeBackgroundLayers(theme) {
     const colors = GLOBE_COLORS[theme] ?? GLOBE_COLORS.light;
     return [
-        // A solid sphere in the land colour. It is there before the mask
+        // A solid sphere in the ocean colour. It is there before the land
         // loads, and it is the layer that blocks picks through the globe.
         // Its data is a bare length, so a pick of it carries no object.
         new SolidPolygonLayer({
-            id: 'globe-land',
-            data: {length: 1},
+            id: 'globe-ocean',
+            data: ONE_SHAPE,
             getPolygon: () => WORLD_RING,
-            getFillColor: colors.land,
+            getFillColor: colors.ocean,
             updateTriggers: {getFillColor: [theme]},
             pickable: true,
         }),
-        new BitmapLayer({
-            id: 'globe-ocean',
-            image: OCEAN_MASK_URL(),
-            bounds: MASK_BOUNDS,
-            tintColor: colors.ocean,
-            // Texels crowd together toward the poles; without this they smear.
-            textureParameters: {maxAnisotropy: 16},
+        new SolidPolygonLayer({
+            id: 'globe-land',
+            data: LAND_URL(),
+            fetch: loadLand,
+            getPolygon: (rings) => rings,
+            getFillColor: colors.land,
+            updateTriggers: {getFillColor: [theme]},
         }),
     ];
 }
 
-/** Credit for the land outline; show it while the globe is up. */
+/** Credit for the coastlines; show it while the globe is up. */
 export function GlobeCredit() {
-    return (
-        <div>
-            Globe land outline from the FES2022 tide model (CNES; LEGOS, NOVELTIS and CLS; AVISO).
-        </div>
-    );
+    return <div>Globe coastlines and lakes: made with Natural Earth.</div>;
 }
 
 /* ---- Switch ---- */

@@ -36,6 +36,7 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                         <li style={li}><strong>Tap a point</strong> on a track to open that storm, then use the slider or <strong>Play</strong> to step through it with satellite images.</li>
                         <li style={li}><strong>Controls</strong> (bottom-right) finds a storm by name, changes the years, and switches to scatter, heatmap or grid views. Tap a search result to open that storm.</li>
                         <li style={li}>The address bar links to the open storm and point. Share it to show someone the same view.</li>
+                        <li style={li}><strong>Map / Globe</strong> (top) shows the same storms on a globe you can turn. Heatmap and Grid views need the flat map.</li>
                     </ul>
                 </>
             ) : (
@@ -44,6 +45,12 @@ function HelpPanel({ isMobile, open, onOpen, onClose, fabPosition = { top: 20, l
                 Explore every tropical cyclone in the IBTrACS record with track data and
                 infrared satellite imagery. Pan with W, A, S, and D. Scroll or pinch to zoom.
                 Arrow keys step through a selected storm and do not move the map.
+            </p>
+
+            <p>
+                <strong>Map / Globe</strong> (top-right) shows the same storms on a globe you can turn, keeping
+                the open storm and filters. The globe has no place names, and Heatmap and both Grid views
+                need the flat map.
             </p>
 
             <h3 style={sectionTitle}>Display modes</h3>

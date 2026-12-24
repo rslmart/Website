@@ -174,11 +174,15 @@ plate, the layer boxes and the centre of the view. The shared parts are in
 [`../components/globe.jsx`](../components/globe.jsx):
 
 - **Ocean and land.** The Mapbox basemap can't be drawn on this globe. The
-  module draws a land-coloured sphere and, over it, the Tides page's
-  `public/tides/ocean-mask.png` (23 KB, FES2022b coverage at 0.25°, credited
-  in the legend), tinted with the ocean colour. It is fetched only when the
-  globe is first opened. If the Tides pipeline regenerates the mask, the
-  globe's coastline follows.
+  module draws an ocean-coloured sphere and, over it, the land from
+  `public/globe/land.json.gz` (310 KB), fetched only when a globe is first
+  drawn. It is [Natural Earth](https://www.naturalearthdata.com/) 1:50m land
+  and lakes (vector release 5.1.2), public domain
+  ([terms of use](https://www.naturalearthdata.com/about/terms-of-use/),
+  checked 2026-12-25). Lakes over 1,000 km² are holes in the land. To rebuild,
+  from `my-app/` (downloads about 2.5 MB):
+  `node src/components/globeLand.build.mjs`. The Tides page keeps its own
+  ocean mask.
 - **Far side.** The sphere sits a few kilometres below the surface and writes
   depth; flat data layers don't. That hides the far side and blocks picks
   through the globe. A small shader extension drops the strip just past the
@@ -193,7 +197,7 @@ plate, the layer boxes and the centre of the view. The shared parts are in
 
 On the globe, orogens are drawn without their outline, which would otherwise
 trace the cut at ±180°. There are no place names, no tilting, and the view
-stops at 85° latitude. Coastlines are soft when zoomed in; close-up work
+stops at 85° latitude. Coastlines are generalised (1:50m), so close-up work
 belongs on the flat map.
 
 ## Regenerating and checking the data

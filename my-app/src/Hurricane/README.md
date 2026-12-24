@@ -10,6 +10,25 @@ basemap.
 - Loading and expanding them: [`stormData.js`](stormData.js)
 - Dataset metadata: [`../../public/hurricane/meta.json`](../../public/hurricane/meta.json) (`source`, `version`, `generatedAt`, `dataThrough`, `minSeason`, `maxSeason`, `latestTrackPoint`; the Lambda adds `latestSource` and `latestSourceSha256`)
 
+## Map and globe
+
+A Map / Globe switch draws the storms on deck.gl's experimental `_GlobeView`,
+using the shared [`../components/globe.jsx`](../components/globe.jsx) (see the
+[Tectonics README](../Tectonics/README.md#map-and-globe) for how the globe
+works and where its coastlines come from). Map is the default. Switching keeps
+the open storm and point, filters, settings and the centre of the view.
+
+- The globe is dark in both themes, like the basemap.
+- Heatmap, Grid and Max Wind Grid can't be drawn on this globe. They are
+  disabled there; switching with one open shows Storm, and switching back
+  returns to it.
+- Track segments are split so they follow the surface.
+- Wind rings are stored wrapped to ±180°; on the globe each is unwrapped so a
+  ring across 180° stays in one piece. (The flat map draws such a ring the
+  long way round the world.)
+- Satellite frames are spaced like Web Mercator, so the globe layer says so
+  (`_imageCoordinateSystem`).
+
 ## Data sources
 
 | Data | Source | Used for |

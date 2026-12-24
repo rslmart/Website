@@ -1,11 +1,14 @@
 import { render, screen } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MapView } from "@deck.gl/core";
+import { server } from "../test/networkGuard";
 import MapGlobeSwitch, {
     GLOBE_VIEW,
     azimuthTo,
     destinationPoint,
+    globeBackgroundLayers,
     subdivideSegments,
     toGlobeViewState,
     toMapViewState,
@@ -95,6 +98,18 @@ describe("globe view", () => {
         expect(pieces.every((piece) => piece.id === "over-the-pole")).toBe(true);
         // The short way from 0E to 180E at 80.5N is over the pole, not along the parallel.
         expect(pieces[4].to[1]).toBeCloseTo(90, 5);
+    });
+});
+
+describe("globe land", () => {
+    it("is loaded below the surface, and tried again after a failure", async () => {
+        const land = globeBackgroundLayers("light").find((layer) => layer.id === "globe-land");
+        const url = new URL(land.props.data, window.location.href).href;
+        server.use(http.get(url, () => new HttpResponse(null, { status: 503 }), { once: true }));
+        await expect(land.props.fetch(url)).rejects.toThrow("503");
+        server.use(http.get(url, () => HttpResponse.json([[[[1, 2], [3, 2], [3, 4], [1, 2]]]])));
+        const [[ring]] = await land.props.fetch(url);
+        expect(ring[0]).toEqual([1, 2, -5000]);
     });
 });
 

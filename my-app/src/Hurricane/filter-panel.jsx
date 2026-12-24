@@ -27,7 +27,7 @@ function FilterPanel(props) {
     const {filterPanelOpen, plotType, plotTypeOptions, basin, basinOptions, name, matchCount, olderSeasons, latestFrom, systemStatus, systemStatusOptions,
         minYear, maxYear, seasonMin, seasonMax, minMonth, maxMonth, minWind, maxWind,
         filterByPressure, minPressure, maxPressure, landfall, showSpurs, showMaxWindPoly, showWindPoly,
-        stormOpen, only6Hour, onChange, toggleFilterPanel, embedded, results, onSelectStorm} = props;
+        stormOpen, only6Hour, onChange, toggleFilterPanel, embedded, results, onSelectStorm, flatOnlyPlotTypes} = props;
 
     const PLOT_TYPE_DESCRIPTIONS = {
         STORM: "Showing the entire tracks of storm systems.",
@@ -39,11 +39,12 @@ function FilterPanel(props) {
 
     const controlPanelStyles = {
         position: 'absolute',
-        top: 0,
+        // Below the Map / Globe switch.
+        top: 48,
         right: 0,
         maxWidth: '320px',
         // Stops above the Settings and sources buttons.
-        maxHeight: 'calc(100vh - 98px)',
+        maxHeight: 'calc(100vh - 146px)',
         overflowY: 'auto',
         backgroundColor: 'var(--color-surface)',
         boxShadow: 'var(--shadow-panel)',
@@ -61,10 +62,13 @@ function FilterPanel(props) {
                     <div>
                         <div key={'plotType'} className="select" style={{marginTop: 10}}>
                             <label htmlFor="plotType">Mode: </label>
-                            <select id="plotType" name="plotType" value={plotType} onChange={evt => onChange(evt)}>
+                            <select id="plotType" name="plotType" value={plotType} onChange={evt => onChange(evt)}
+                                aria-describedby={flatOnlyPlotTypes ? "plotTypeNote" : undefined}>
                                 {Object.values(plotTypeOptions).map(option =>
-                                    <option key={option} value={option}>{option}</option>)}
+                                    <option key={option} value={option}
+                                        disabled={!!flatOnlyPlotTypes && flatOnlyPlotTypes.includes(option)}>{option}</option>)}
                             </select>
+                            {flatOnlyPlotTypes && <div id="plotTypeNote">Heatmap and Grid views need the flat map.</div>}
                         </div>
 
                         <div key={'basin'} className="select" style={{marginTop: 10}}>
@@ -335,7 +339,7 @@ function FilterPanel(props) {
                     onClick={evt => toggleFilterPanel(evt)}
                     style={{
                         position: "absolute",
-                        top: 20,
+                        top: 68,
                         right: 20,
                         border: "none",
                         backgroundColor: "var(--color-surface)",

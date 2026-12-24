@@ -119,7 +119,7 @@ describe("Tectonics plates layer and credit", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Globe" }));
         // Ocean and land go underneath, and no flat data layer writes depth.
-        expect(layers().map((l) => l.id)).toEqual(["globe-land", "globe-ocean", "plates", "boundaries"]);
+        expect(layers().map((l) => l.id)).toEqual(["globe-ocean", "globe-land", "plates", "boundaries"]);
         expect(layer("plates").props.parameters).toEqual({ depthWriteEnabled: false });
         expect(layer("boundaries").props.parameters).toEqual({ depthWriteEnabled: false });
         expect(screen.queryByTestId("mock-map")).not.toBeInTheDocument();
