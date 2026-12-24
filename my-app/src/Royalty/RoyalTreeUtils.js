@@ -563,51 +563,53 @@ export function connectedGroups(ids, pool) {
   return groups;
 }
 
-// The house view's default people: the shown members and their spouses, plus
-// only the relatives that join groups which would otherwise stand apart.
-// Linking relatives are drawn from the full view's connecting ancestors
-// (intraConnect), so groups joined today stay joined. Starting from the
-// largest group, each step adds the shortest chain of relatives to the
-// nearest group not yet joined.
-function membersAndSpouses(startIds, pool) {
+// The people of a house view: the shown members and their spouses, whichever of
+// the two records the marriage. With allRelatives, every connecting ancestor is
+// added too (intraConnect). Otherwise only the relatives that join groups which
+// would stand apart: working out from each group, largest first, each step adds
+// the shortest chain through those same ancestors to the nearest group not yet
+// joined, so everyone connected in the full view stays connected.
+function houseViewPeople(startIds, pool, allRelatives) {
+  const members = new Set(startIds);
   const people = new Set(startIds);
-  startIds.forEach(id => (pool[id]?.spouse || []).forEach(spouse => {
-    if (pool[spouse]) people.add(spouse);
+  Object.keys(pool).forEach(id => (pool[id].spouse || []).forEach(spouse => {
+    if (members.has(id) && pool[spouse]) people.add(spouse);
+    if (members.has(spouse)) people.add(id);
   }));
-  const groups = connectedGroups([...people], pool);
-  if (groups.length < 2) return people;
+  const full = new Set([...people, ...intraConnect(startIds, pool)]);
+  if (allRelatives) return full;
 
-  const candidates = new Set(people);
-  intraConnect(startIds, pool).forEach(qid => candidates.add(qid));
-  const links = familyLinks([...candidates], pool);
+  const groups = connectedGroups([...people], pool).sort((x, y) => y.length - x.length);
+  const links = familyLinks([...full], pool);
   const groupOf = {};
   groups.forEach((group, index) => group.forEach(id => { groupOf[id] = index; }));
-  groups.sort((x, y) => y.length - x.length);
-  const joined = new Set(groups[0].map(id => groupOf[id]));
-  const reached = new Set(groups[0]);
-  for (;;) {
-    const from = {};
-    const queue = [...reached];
-    const seen = new Set(queue);
-    let hit = null;
-    for (let i = 0; i < queue.length && !hit; i++) {
-      for (const next of links[queue[i]] || []) {
-        if (seen.has(next)) continue;
-        seen.add(next);
-        from[next] = queue[i];
-        if (next in groupOf && !joined.has(groupOf[next])) { hit = next; break; }
-        queue.push(next);
+  const apart = new Set(groups.keys());
+  groups.forEach((group, start) => {
+    if (!apart.delete(start)) return;
+    const reached = new Set(group);
+    for (;;) {
+      const from = {};
+      const queue = [...reached];
+      const seen = new Set(queue);
+      let hit = null;
+      for (let i = 0; i < queue.length && !hit; i++) {
+        for (const next of links[queue[i]] || []) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          from[next] = queue[i];
+          if (apart.has(groupOf[next])) { hit = next; break; }
+          queue.push(next);
+        }
       }
+      if (!hit) return;
+      for (let id = from[hit]; !reached.has(id); id = from[id]) {
+        people.add(id);
+        reached.add(id);
+      }
+      apart.delete(groupOf[hit]);
+      groups[groupOf[hit]].forEach(id => reached.add(id));
     }
-    if (!hit) break;
-    for (let id = from[hit]; id && !reached.has(id); id = from[id]) {
-      people.add(id);
-      reached.add(id);
-    }
-    const index = groupOf[hit];
-    joined.add(index);
-    groups.find(group => groupOf[group[0]] === index).forEach(id => reached.add(id));
-  }
+  });
   return people;
 }
 
@@ -638,7 +640,6 @@ export function mergeMonarchies(
   // Houses alone show members and spouses unless every connecting relative is
   // asked for. A view with a monarchy keeps the full connecting ancestry.
   const housesOnly = payloads.length > 0 && payloads.every(p => p.type === 'house');
-  const trimHouse = housesOnly && !rankOptions.allRelatives;
   const data = {};
   const membership = {};
   const nodeMonarchyIndex = {};
@@ -673,7 +674,10 @@ export function mergeMonarchies(
     });
 
     if (isHouse) {
-      (trimHouse ? membersAndSpouses(startIds, pool) : intraConnect(startIds, pool)).forEach(qid => {
+      const people = housesOnly
+          ? houseViewPeople(startIds, pool, rankOptions.allRelatives)
+          : intraConnect(startIds, pool);
+      people.forEach(qid => {
         if (qid in data) return;
         const person = pool[qid];
         if (!person) return;
@@ -886,9 +890,8 @@ export function kinOf(node) {
   return kin;
 }
 
-// A house has no succession order, so its view opens on the ruler born last
-// (or the first one listed when no birth year is known).
-export function latestBornRuler(people) {
+// The person born last, or the first one listed when no birth year is known.
+export function latestBorn(people) {
   let best = null;
   let bestYear = -Infinity;
   people.forEach(person => {

@@ -9,7 +9,7 @@ import HomeButton from "../components/HomeButton";
 import ControlsFab from "../components/ControlsFab";
 import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
-import { convertToChart, kinOf, latestBornRuler, mergeMonarchies, setPortraitIds, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
+import { convertToChart, kinOf, latestBorn, mergeMonarchies, setPortraitIds, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
 import SuccessionRail from './SuccessionRail';
 import { isQid, readTreeLink, writeTreeLink } from './treeLink';
 import { buildReignLanes, railCollapsedForWidth, sharedDomain } from './reignBars';
@@ -965,7 +965,8 @@ class RoyalTree extends Component {
   // criteria 5–7 measure at (DEFAULT_MIN_ZOOM in zoomTier.js).
   // A tree too big to fit opens on the latest ruler of the monarchy chosen
   // last, because the middle of the whole tree is often empty. A view of
-  // houses alone opens on the ruler born last.
+  // houses alone opens on the ruler born last, or on the member born last when
+  // the house has no ruler.
   fitView = ({ opening = false } = {}) => {
     const cy = this.cy;
     if (!cy) return;
@@ -979,12 +980,13 @@ class RoyalTree extends Component {
       });
       if (opening) {
         const rulers = this.state.monarchOrder.at(-1)?.monarchs;
+        const drawn = (ids) => [...ids]
+          .map((id) => cy.getElementById(id))
+          .filter((node) => node.nonempty())
+          .map((node) => node.data());
         const latest = rulers
           ? rulers.findLast(({ id }) => cy.getElementById(id).nonempty())?.id
-          : latestBornRuler(this.state.highlightedNodes
-            .map((id) => cy.getElementById(id))
-            .filter((node) => node.nonempty())
-            .map((node) => node.data()));
+          : latestBorn(drawn(this.state.highlightedNodes)) ?? latestBorn(drawn(this.state.memberFlag));
         if (latest) {
           cy.center(cy.getElementById(latest));
           // Below the middle, because the ancestors are above.
@@ -1266,6 +1268,7 @@ class RoyalTree extends Component {
     cy.viewport(fit);
     this.zoomTierReady = false;
     this.applyZoomTier();
+    this.syncKin();
     this.setState({
       focusBadges: model.badges.map((badge) => ({
         id: badge.id,
@@ -1436,8 +1439,9 @@ class RoyalTree extends Component {
       return;
     }
 
+    this.clearLineage();
     this.cy.nodes().removeClass('searched');
-    node.removeClass('faded').addClass('searched');
+    node.addClass('searched');
 
     const duration = zoomAnimationMs(500);
     if (duration === 0) {

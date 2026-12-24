@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 import NodeToolTip from "./NodeToolTip";
 import {
     HOUSE_LINE_COLORS,
+    connectedGroups,
     convertToChart,
     createLabel,
     dataAsOfText,
     houseBranches,
     kinOf,
-    latestBornRuler,
+    latestBorn,
     mergeMonarchies,
     monarchImageUrl,
     monarchyColors,
@@ -252,15 +253,30 @@ describe("house views", () => {
             q: person("q", "Q", { "sex or gender": "female", father: "gq", spouse: ["p"] }),
             r: person("r", "R", { father: "p", mother: "q", spouse: ["w"] }),
             w: person("w", "W", { "sex or gender": "female", spouse: ["r"] }),
+            // Only her own record names the marriage.
+            w2: person("w2", "Second wife", { "sex or gender": "female", spouse: ["r"] }),
         };
         const house = { type: "house", members: { p: 6, q: 6, r: 6 }, monarchList: ["r"], nodes };
         const ids = (merged) => Object.keys(merged.data).sort();
-        expect(ids(mergeMonarchies([house], ["H"]))).toEqual(["p", "q", "r", "w"]);
+        expect(ids(mergeMonarchies([house], ["H"]))).toEqual(["p", "q", "r", "w", "w2"]);
         const all = mergeMonarchies([house], ["H"], undefined, { allRelatives: true });
-        expect(ids(all)).toEqual(["gp", "gq", "p", "q", "r"]);
+        expect(ids(all)).toEqual(["gp", "gq", "p", "q", "r", "w", "w2"]);
         // With a monarchy selected, houses keep the full connecting ancestry.
         const mixed = mergeMonarchies([house, { nodes: { m: person("m", "M") }, monarchList: ["m"] }], ["H", "M"]);
         expect(ids(mixed)).toEqual(["gp", "gq", "m", "p", "q", "r"]);
+    });
+
+    it("join a second family that the largest one cannot reach", () => {
+        const nodes = {
+            a: person("a", "A"), b: person("b", "B", { father: "a" }), c: person("c", "C", { father: "b" }),
+            top: person("top", "Shared ancestor"),
+            s: person("s", "S", { father: "top" }), t: person("t", "T", { father: "top" }),
+            u: person("u", "U", { father: "s" }), v: person("v", "V", { father: "t" }),
+        };
+        const house = { type: "house", members: { a: 6, b: 6, c: 6, u: 6, v: 6 }, monarchList: [], nodes };
+        const merged = mergeMonarchies([house], ["H"]);
+        const groups = connectedGroups(Object.keys(merged.data), merged.data).map((group) => group.sort());
+        expect(groups).toEqual([["a", "b", "c"], expect.arrayContaining(["s", "t", "u", "v"])]);
     });
 
     it("colour lines by branch below the first split, and leave other views alone", () => {
@@ -282,12 +298,12 @@ describe("house views", () => {
     });
 
     it("open on the ruler born last", () => {
-        expect(latestBornRuler([
+        expect(latestBorn([
             person("old", "Old", { "date of birth": "+1500-01-01T00:00:00Z" }),
             person("new", "New", { "date of birth": "+1700-01-01T00:00:00Z" }),
             person("unknown", "Unknown"),
         ])).toBe("new");
-        expect(latestBornRuler([person("only", "Only")])).toBe("only");
+        expect(latestBorn([person("only", "Only")])).toBe("only");
     });
 });
 
