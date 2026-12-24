@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import DeckGL from "@deck.gl/react";
 import { MapView } from "@deck.gl/core";
-import { IconLayer, LineLayer } from "@deck.gl/layers";
+import { IconLayer, LineLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { AttributionControl, Map } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
+import MapGlobeSwitch, {
+    azimuthTo, destinationPoint, GLOBE_CONTROLLER, GLOBE_DATA_PROPS, GLOBE_MARKER_PROPS, GLOBE_VIEW,
+    globeBackgroundLayers, GlobeCredit, toGlobeViewState, toMapViewState,
+} from "../components/globe";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
 import { useViewport } from "../hooks/useViewport";
@@ -36,6 +40,18 @@ const MAP_STYLE = "mapbox://styles/mapbox/dark-v9";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 const MAP_VIEW = new MapView({ repeat: true });
 const TEXTURE_PARAMETERS = { addressModeU: "repeat" };
+
+const ARROW_ALTITUDE = 12000;
+/** No summed constituent height exceeds this (m), so the globe's ocean sphere
+ * sits this far, exaggerated, below the surface. */
+const MAX_TIDE_M = 20;
+/* Arrows lie over the raised surface and land; only the far side is cut. */
+const GLOBE_ARROW_PROPS = {
+    ...GLOBE_DATA_PROPS,
+    parameters: { depthWriteEnabled: false, depthCompare: "always" },
+};
+const HEAD_PX = 9;
+const HEAD_ANGLE = Math.PI / 7;
 
 /** Sim minutes per real second at each playback speed. */
 const PLAY_SPEEDS = [
@@ -87,19 +103,24 @@ export function formatUtc(ms) {
 }
 
 /** One arrow record for a station at a prepared harmonic frame. */
-export function arrowForStation(station, frame, zoom) {
+export function arrowForStation(station, frame, zoom, globe = false) {
     const current = predictStation(station, frame);
     const km = current.speedKn * kmPerKnot(zoom);
     const rad = (current.direction * Math.PI) / 180;
-    const dLat = (km * Math.cos(rad)) / 111.32;
-    const dLng = (km * Math.sin(rad)) / (111.32 * Math.cos((station.lat * Math.PI) / 180));
+    // On the globe the shaft follows a great circle, so it holds its bearing near the poles.
+    const [toLng, toLat] = globe
+        ? destinationPoint([station.lng, station.lat], rad, km / 111.32)
+        : [
+            station.lng + (km * Math.sin(rad)) / (111.32 * Math.cos((station.lat * Math.PI) / 180)),
+            station.lat + (km * Math.cos(rad)) / 111.32,
+        ];
     return {
         id: station.id,
         name: station.name,
         lng: station.lng,
         lat: station.lat,
-        toLng: station.lng + dLng,
-        toLat: station.lat + dLat,
+        toLng,
+        toLat,
         speedKn: current.speedKn,
         direction: current.direction,
         color: colorForSpeed(current.speedKn),
@@ -138,6 +159,18 @@ const HEAD_ICON = {
 
 const MIN_DRAW_KN = 0.05;
 
+/* Icon angles are screen angles, so on the globe each head is two lines. */
+export function arrowBarbs(arrows, zoom) {
+    const degrees = (HEAD_PX * 360) / (512 * 2 ** zoom);
+    return arrows.flatMap((arrow) => {
+        const tip = [arrow.toLng, arrow.toLat];
+        const back = azimuthTo(tip, [arrow.lng, arrow.lat]);
+        return [-HEAD_ANGLE, HEAD_ANGLE].map((turn) => ({
+            ...arrow, from: tip, to: destinationPoint(tip, back + turn, degrees),
+        }));
+    });
+}
+
 export default function Tides() {
     const [timeMs, setTimeMs] = useState(() => Date.now());
     const [playing, setPlaying] = useState(false);
@@ -147,6 +180,11 @@ export default function Tides() {
     const [result, setResult] = useState(null); // {stations, meta} | {error}
     const [viewState, setViewState] = useState(INITIAL_VIEW);
     const [hovered, setHovered] = useState(null);
+    const [mode, setMode] = useState("map");
+    const globe = mode === "globe";
+    const mapRef = useRef(null);
+    // The flat map's tilt and zoom limits, kept while the globe is up.
+    const flatView = useRef(INITIAL_VIEW);
     const { isMobile } = useViewport();
     const rafRef = useRef(null);
     const lastTickRef = useRef(null);
@@ -191,14 +229,20 @@ export default function Tides() {
     const arrows = useMemo(() => {
         const list = [];
         for (const station of stations) {
-            const arrow = arrowForStation(station, frame, viewState.zoom);
+            const arrow = arrowForStation(station, frame, viewState.zoom, globe);
             if (arrow.speedKn >= MIN_DRAW_KN) list.push(arrow);
         }
         return list;
-    }, [stations, frame, viewState.zoom]);
+    }, [stations, frame, viewState.zoom, globe]);
+
+    const oceanDepth = surfaceVisible ? MAX_TIDE_M * verticalExaggeration : 0;
+    const [ocean, land] = useMemo(() => (globe
+        // Dark in both themes, like the flat basemap.
+        ? globeBackgroundLayers("dark", { oceanAltitude: -8000 - oceanDepth, landOnTop: true })
+        : []), [globe, oceanDepth]);
 
     const layers = useMemo(() => {
-        const list = [];
+        const list = globe ? [ocean] : [];
         if (surfaceVisible) {
             const textures = Object.fromEntries(
                 ["m2", "s2", "n2", "k1", "o1", "p1"].map((name) => [
@@ -214,16 +258,21 @@ export default function Tides() {
                 verticalExaggeration,
                 opacity: 0.9,
                 pickable: false,
+                globe,
+                extensions: globe ? GLOBE_DATA_PROPS.extensions : [],
             }));
         }
+        if (globe) list.push(land);
         if (!arrows.length) return list;
         const lineWidth = viewState.zoom > 7 ? 2 : 1;
+        const onGlobe = globe ? GLOBE_ARROW_PROPS : {};
         list.push(
             new LineLayer({
+                ...onGlobe,
                 id: "tide-arrows",
                 data: arrows,
-                getSourcePosition: (d) => [d.lng, d.lat, 12000],
-                getTargetPosition: (d) => [d.toLng, d.toLat, 12000],
+                getSourcePosition: (d) => [d.lng, d.lat, ARROW_ALTITUDE],
+                getTargetPosition: (d) => [d.toLng, d.toLat, ARROW_ALTITUDE],
                 getColor: (d) => d.color,
                 getWidth: lineWidth,
                 pickable: true,
@@ -232,11 +281,39 @@ export default function Tides() {
                     getColor: timeMs,
                 },
             }),
+        );
+        if (globe) {
+            list.push(
+                new LineLayer({
+                    ...onGlobe,
+                    id: "tide-arrow-heads",
+                    data: arrowBarbs(arrows, viewState.zoom),
+                    getSourcePosition: (d) => [...d.from, ARROW_ALTITUDE],
+                    getTargetPosition: (d) => [...d.to, ARROW_ALTITUDE],
+                    getColor: (d) => d.color,
+                    getWidth: lineWidth,
+                    pickable: true,
+                }),
+                // Thin lines are hard to hover or tap; this takes the flat head's place.
+                new ScatterplotLayer({
+                    ...GLOBE_MARKER_PROPS,
+                    id: "tide-arrow-targets",
+                    data: arrows,
+                    getPosition: (d) => [d.toLng, d.toLat, ARROW_ALTITUDE],
+                    radiusUnits: "pixels",
+                    getRadius: 7,
+                    getFillColor: [0, 0, 0, 0],
+                    pickable: true,
+                }),
+            );
+            return list;
+        }
+        list.push(
             new IconLayer({
                 id: "tide-arrow-heads",
                 data: arrows,
                 getIcon: () => HEAD_ICON,
-                getPosition: (d) => [d.toLng, d.toLat, 12000],
+                getPosition: (d) => [d.toLng, d.toLat, ARROW_ALTITUDE],
                 getColor: (d) => d.color,
                 getSize: 15,
                 getAngle: (d) => d.direction,
@@ -249,28 +326,46 @@ export default function Tides() {
             }),
         );
         return list;
-    }, [arrows, viewState.zoom, timeMs, frame, surfaceVisible, verticalExaggeration]);
+    }, [arrows, viewState.zoom, timeMs, frame, surfaceVisible, verticalExaggeration, globe, ocean, land]);
 
     const hoveredArrow = hovered ? arrows.find((a) => a.id === hovered.id) ?? null : null;
+
+    // Keeps the time, settings, station and place.
+    const switchMode = (next) => {
+        setMode(next);
+        if (next === "globe") {
+            flatView.current = viewState;
+            setViewState(toGlobeViewState(viewState));
+            return;
+        }
+        const height = mapRef.current.clientHeight || window.innerHeight;
+        const { longitude, latitude, zoom } = toMapViewState(viewState, height);
+        setViewState({ ...flatView.current, longitude, latitude, zoom });
+    };
 
     return (
         <main className="tides-page">
             <HomeButton />
+            <MapGlobeSwitch mode={mode} onChange={switchMode} isMobile={isMobile} />
             <section
+                ref={mapRef}
                 className="tides-map"
                 aria-label="Global tide height and United States tidal currents map"
+                data-view-mode={mode}
                 data-surface-visible={surfaceVisible}
                 data-vertical-exaggeration={verticalExaggeration}
             >
+                {/* Remounted per mode: deck.gl mis-draws when the view type changes in place. */}
                 <DeckGL
-                    views={MAP_VIEW}
+                    key={mode}
+                    views={globe ? GLOBE_VIEW : MAP_VIEW}
                     viewState={viewState}
                     onViewStateChange={(e) => setViewState(e.viewState)}
-                    controller={{ dragRotate: false }}
+                    controller={globe ? GLOBE_CONTROLLER : { dragRotate: false }}
                     layers={layers}
                     onHover={({ object }) => setHovered(object ?? null)}
                 >
-                    {MAPBOX_TOKEN && (
+                    {MAPBOX_TOKEN && !globe && (
                         <Map
                             reuseMaps
                             mapboxAccessToken={MAPBOX_TOKEN}
@@ -367,6 +462,12 @@ export default function Tides() {
                                 ? `${hoveredArrow.name}: ${hoveredArrow.speedKn.toFixed(2)} kn toward ${hoveredArrow.direction.toFixed(0)}°`
                                 : `${isMobile ? "Tap" : "Hover over"} a station for its predicted current.`}
                         </p>
+                        {globe && (
+                            <div className="tides-attribution">
+                                <GlobeCredit />
+                                Tide heights run up to the coast from the nearest ocean cells.
+                            </div>
+                        )}
                         {/* Folded on phones, so the panel leaves room for the map. */}
                         <details className="tides-more" open={!isMobile}>
                         <summary>More</summary>

@@ -110,7 +110,7 @@ does not extrapolate over land. Texture pixels whose four source corners are
 all masked remain masked.
 
 A custom deck.gl/luma.gl layer draws a two-degree geographic mesh, clipped at
-Mapbox's ±85.051129° Mercator limit. Its vertex
+Mapbox's ±85.051129° Mercator limit (the globe runs to ±90°). Its vertex
 shader displaces by the harmonic height times the labeled vertical
 exaggeration (default 2000×, adjustable 0–10000×); its fragment shader samples
 at full 0.25° texture resolution and applies the −2…+2 m color ramp. The
@@ -191,6 +191,23 @@ node my-app/src/Tides/pipeline/validate.mjs --check  # offline tolerance re-chec
 responses are not committed; only the derived JSON.
 
 ## Page
+
+### Globe
+
+The Map / Globe switch (`../components/globe.jsx`) keeps the time, settings,
+station and place; the flat map's 45° tilt returns with it. The globe cannot
+tilt, has no basemap, and is dark in both themes like the flat one.
+
+- The ocean sphere sits 20 m × the exaggeration below the surface, under any
+  summed constituent height, so troughs never dip into it.
+- The shared Natural Earth land is drawn over the surface. It is finer than the
+  0.25° ocean mask, so on the globe the shader gives coastal and near-coast land
+  texels a height weighted from the ocean cells within three of them (display
+  only: no gaps along the coast and no pale fringe where the sample blends
+  with land's zeros). The flat map is unchanged.
+- Arrows ignore depth and are cut at the horizon. Shafts follow great circles
+  and heads are two lines, because icon angles are screen angles; an invisible
+  7 px circle at each tip makes them easy to hover.
 
 `../Tides.jsx` follows the Population/Hurricane react-map-gl + deck.gl
 pattern (no shared map component is extracted). Arrows are a deck.gl

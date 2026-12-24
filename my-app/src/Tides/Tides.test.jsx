@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { lastDeckProps } from "../test/mocks/deckglReact";
 import { server } from "../test/networkGuard";
+import { createTideMesh } from "./TideSurfaceLayer";
 import Tides from "./Tides";
 
 /* The payload served in tests is plain JSON at the .gz URL; the loader
@@ -149,6 +150,53 @@ describe("Tides page", () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it("shows the same time and station on the globe and restores the flat camera", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 5, 15, 0, 0));
+        server.use(http.get("*/tides/stations.json.gz", () => HttpResponse.json(payload)));
+        render(
+            <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                <Tides />
+            </MemoryRouter>,
+        );
+        await screen.findByText("2 CO-OPS current stations");
+        const flat = lastDeckProps.current.viewState;
+        act(() => lastDeckProps.current.onHover({ object: byId("tide-arrows").props.data[1] }));
+        fireEvent.click(screen.getByRole("button", { name: "Globe" }));
+
+        expect(screen.getByText(/Test Gate: \d+\.\d+ kn/)).toBeVisible();
+        expect(screen.getByText("2026-06-15 00:00 UTC")).toBeVisible();
+        expect(screen.getByText(/made with Natural Earth/)).toBeVisible();
+        expect(screen.queryByTestId("mock-map")).toBeNull();
+        expect(layers().map((l) => l.id)).toEqual([
+            "globe-ocean", "tide-height-surface", "globe-land",
+            "tide-arrows", "tide-arrow-heads", "tide-arrow-targets",
+        ]);
+        // Heads are lines along the ground: icon angles are screen angles.
+        expect(byId("tide-arrow-heads").props.data).toHaveLength(4);
+        expect(byId("tide-height-surface").props.globe).toBe(true);
+        // The ocean is under the lowest exaggerated tide, and land drawn over it
+        // and the arrows are cut at the horizon rather than by depth.
+        expect(byId("globe-ocean").props.getPolygon()[0][2]).toBeLessThan(-20 * 2000);
+        for (const id of ["globe-land", "tide-arrows", "tide-arrow-targets"]) {
+            expect(byId(id).props.parameters.depthCompare).toBe("always");
+            expect(byId(id).props.extensions).toHaveLength(1);
+        }
+        // A pick of the ocean has no object.
+        act(() => lastDeckProps.current.onHover({ layer: byId("globe-ocean") }));
+        expect(screen.getByText("Hover over a station for its predicted current.")).toBeVisible();
+
+        fireEvent.click(screen.getByRole("button", { name: "Map" }));
+        expect(lastDeckProps.current.viewState).toEqual({ ...flat, latitude: expect.closeTo(flat.latitude), zoom: expect.closeTo(flat.zoom) });
+        expect(byId("globe-ocean")).toBeUndefined();
+    });
+
+    it("stops the surface mesh at Mercator's edge on the map and at the poles on the globe", () => {
+        const latitudes = (mesh) => Array.from(mesh.positions).filter((_, i) => i % 3 === 1);
+        expect(Math.max(...latitudes(createTideMesh()))).toBeCloseTo(85.051, 2);
+        expect(Math.max(...latitudes(createTideMesh(2, 90)))).toBe(90);
+        expect(Math.min(...latitudes(createTideMesh(2, 90)))).toBe(-90);
     });
 
     it("shows an error panel when the data fails to load", async () => {

@@ -246,9 +246,7 @@ const GLOBE_COLORS = {
 const OCEAN_ALTITUDE = -8000;
 const LAND_ALTITUDE = -5000;
 
-const WORLD_RING = [
-    [-180, 90], [0, 90], [180, 90], [180, -90], [0, -90], [-180, -90],
-].map(([lng, lat]) => [lng, lat, OCEAN_ALTITUDE]);
+const WORLD_RING = [[-180, 90], [0, 90], [180, 90], [180, -90], [0, -90], [-180, -90]];
 // The same object every time, so the sphere is only built once.
 const ONE_SHAPE = {length: 1};
 
@@ -273,8 +271,11 @@ const loadLand = (url) => {
     return land;
 };
 
-export function globeBackgroundLayers(theme) {
+// [ocean, land]. A page whose data dips below the surface lowers the ocean
+// under it and, with landOnTop, draws the land after its data to clip it.
+export function globeBackgroundLayers(theme, {oceanAltitude = OCEAN_ALTITUDE, landOnTop = false} = {}) {
     const colors = GLOBE_COLORS[theme] ?? GLOBE_COLORS.light;
+    const ocean = WORLD_RING.map(([lng, lat]) => [lng, lat, oceanAltitude]);
     return [
         // A solid sphere in the ocean colour. It is there before the land
         // loads, and it is the layer that blocks picks through the globe.
@@ -282,9 +283,9 @@ export function globeBackgroundLayers(theme) {
         new SolidPolygonLayer({
             id: 'globe-ocean',
             data: ONE_SHAPE,
-            getPolygon: () => WORLD_RING,
+            getPolygon: () => ocean,
             getFillColor: colors.ocean,
-            updateTriggers: {getFillColor: [theme]},
+            updateTriggers: {getPolygon: [oceanAltitude], getFillColor: [theme]},
             pickable: true,
         }),
         new SolidPolygonLayer({
@@ -294,6 +295,8 @@ export function globeBackgroundLayers(theme) {
             getPolygon: (rings) => rings,
             getFillColor: colors.land,
             updateTriggers: {getFillColor: [theme]},
+            // Over the data it cannot rely on depth to hide the far side.
+            ...(landOnTop ? {...GLOBE_DATA_PROPS, parameters: {depthWriteEnabled: false, depthCompare: 'always'}} : {}),
         }),
     ];
 }

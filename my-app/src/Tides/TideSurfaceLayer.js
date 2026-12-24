@@ -5,6 +5,7 @@ const uniformBlock = `\
 uniform tideUniforms {
   float verticalExaggeration;
   float opacity;
+  float globe;
   vec2 m2;
   vec2 s2;
   vec2 n2;
@@ -21,6 +22,7 @@ const tideUniforms = {
     uniformTypes: {
         verticalExaggeration: "f32",
         opacity: "f32",
+        globe: "f32",
         m2: "vec2<f32>",
         s2: "vec2<f32>",
         n2: "vec2<f32>",
@@ -101,19 +103,51 @@ vec3 ramp(float h) {
   if (t < 0.5) return mix(zero, midPositive, t * 2.0);
   return mix(midPositive, high, (t - 0.5) * 2.0);
 }
+// The height at a coastal point, smoothly from the ocean cells within three of
+// it, nearest weighing most. On the globe the finer coastline is drawn over this
+// surface, so water the coarse mask calls land still needs a height, and the
+// plain sample is pale wherever it blends with land's zeros.
+bool nearbyElevation(vec2 uv, out float h) {
+  vec2 size = vec2(textureSize(maskTexture, 0));
+  vec2 point = uv * size - 0.5;
+  float sum = 0.0;
+  float total = 0.0;
+  for (int y = -2; y <= 3; y++) {
+    for (int x = -2; x <= 3; x++) {
+      vec2 cell = floor(point) + vec2(x, y);
+      float away = distance(cell, point);
+      vec2 at = (cell + 0.5) / size;
+      if (away >= 3.0 || textureLod(maskTexture, at, 0.0).r < 0.5) continue;
+      float weight = pow(1.0 - away / 3.0, 3.0) / (away * away + 0.05);
+      sum += weight * elevationAt(at);
+      total += weight;
+    }
+  }
+  h = sum / max(total, 1e-6);
+  return total > 0.0;
+}
 void main(void) {
-  if (textureLod(maskTexture, vUv, 0.0).r < 0.5) discard;
-  float h = elevationAt(vUv);
+  float ocean = textureLod(maskTexture, vUv, 0.0).r;
+  float h;
+  if (tide.globe < 0.5 || ocean >= 0.99 || !nearbyElevation(vUv, h)) {
+    if (ocean < 0.5) discard;
+    h = elevationAt(vUv);
+  }
   vec3 normal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
-  float shade = 0.82 + 0.18 * abs(normal.z);
+  // Up is +z on the flat map and away from the centre on the globe.
+  vec3 up = tide.globe > 0.5 ? normalize(vPosition) : vec3(0.0, 0.0, 1.0);
+  float shade = 0.82 + 0.18 * abs(dot(normal, up));
   fragColor = vec4(ramp(h) * shade, tide.opacity);
   geometry.uv = vUv;
   DECKGL_FILTER_COLOR(fragColor, geometry);
 }
 `;
 
-/** A two-degree Mercator-safe mesh; fragments retain 0.25-degree detail. */
-export function createTideMesh(stepDegrees = 2) {
+// Web Mercator is infinite at the poles; Mapbox ends here. The globe runs to 90.
+const MERCATOR_LATITUDE = 85.051129;
+
+/** A two-degree mesh; fragments retain 0.25-degree detail. */
+export function createTideMesh(stepDegrees = 2, maxLatitude = MERCATOR_LATITUDE) {
     const columns = Math.round(360 / stepDegrees) + 1;
     const rows = Math.round(180 / stepDegrees) + 1;
     const positions = new Float32Array(columns * rows * 3);
@@ -121,8 +155,7 @@ export function createTideMesh(stepDegrees = 2) {
     const indices = new Uint32Array((columns - 1) * (rows - 1) * 6);
     let index = 0;
     for (let y = 0; y < rows; y += 1) {
-        // Web Mercator is infinite at the poles; Mapbox ends at 85.051129°.
-        const lat = -85.051129 + y * (170.102258 / (rows - 1));
+        const lat = -maxLatitude + y * ((2 * maxLatitude) / (rows - 1));
         for (let x = 0; x < columns; x += 1) {
             const vertex = y * columns + x;
             const lon = -180 + x * stepDegrees;
@@ -156,7 +189,7 @@ export default class TideSurfaceLayer extends Deck.Layer {
     }
 
     _getModel() {
-        const mesh = createTideMesh();
+        const mesh = createTideMesh(2, this.props.globe ? 90 : MERCATOR_LATITUDE);
         return new Model(this.context.device, {
             ...this.getShaders(),
             id: this.props.id,
@@ -176,10 +209,10 @@ export default class TideSurfaceLayer extends Deck.Layer {
 
     draw() {
         const { model } = this.state;
-        const { states, verticalExaggeration, opacity } = this.props;
+        const { states, verticalExaggeration, opacity, globe } = this.props;
         const textureNames = ["m2Texture", "s2Texture", "n2Texture", "k1Texture", "o1Texture", "p1Texture", "maskTexture"];
         if (!model || !states || textureNames.some((name) => !this.props[name])) return;
-        const props = { verticalExaggeration, opacity };
+        const props = { verticalExaggeration, opacity, globe: globe ? 1 : 0 };
         ["m2", "s2", "n2", "k1", "o1", "p1"].forEach((name, i) => {
             props[name] = states[i];
             props[`${name}Texture`] = this.props[`${name}Texture`];
@@ -203,4 +236,5 @@ TideSurfaceLayer.defaultProps = {
     states: { type: "array", value: null, compare: true },
     verticalExaggeration: { type: "number", value: 2000, min: 0 },
     opacity: { type: "number", value: 0.9, min: 0, max: 1 },
+    globe: false,
 };
