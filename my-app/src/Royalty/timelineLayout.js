@@ -6,7 +6,7 @@
 // A row band is 25 years, so 200px. A collision may move a node down by at
 // most one nudge step, which is the person height plus dagre's rank spacing.
 
-import { formatDate } from './formatDate';
+import { decadeMiddle, formatDate } from './formatDate';
 import { extractYear } from './RoyalTreeUtils';
 import {
   DAGRE_OPTIONS,
@@ -410,17 +410,18 @@ function deathYear(value) {
   const year = extractYear(value);
   if (year != null) return { year, approximate: false };
   if (value?.precision === 8) {
-    const start = extractYear(value.time);
-    if (start != null) return { year: start + 5, approximate: true };
+    const stored = extractYear(value.time);
+    if (stored != null) return { year: decadeMiddle(stored), approximate: true };
   }
   return null;
 }
 
 /**
- * @param {Array<{id, x, y, birth: number, imputed: boolean, death, halfWidth: number}>} people
+ * @param {Array<{id, x, birth: number, imputed: boolean, death, halfWidth: number}>} people
  *   birth is the year the person is placed at; death is the raw record value.
  * @param {number} thisYear the end of the bar for someone still living.
- * @returns {Array<{id, x, y1, y2, attachX, attachY, dashed: boolean}>} No bar when the end is unknown.
+ * @returns {Array<{id, x, y1, y2, dashed: boolean}>} x is relative to the person, so the bar
+ *   follows a dragged portrait. No bar when the end is unknown.
  */
 export function lifespanBars(people, thisYear = new Date().getFullYear()) {
   const placed = [];
@@ -437,22 +438,12 @@ export function lifespanBars(people, thisYear = new Date().getFullYear()) {
     // whose life overlaps his son's.
     const free = (x) => [-1, 0, 1].every((step) => (columns.get(Math.floor(x / LIFESPAN_LANE) + step) || [])
       .every((bar) => Math.abs(bar.x - x) >= LIFESPAN_LANE - 1 || bar.y2 < y1 || bar.y1 > y2));
-    const attachX = person.x - person.halfWidth;
-    let x = attachX - LIFESPAN_GAP;
+    let x = person.x - person.halfWidth - LIFESPAN_GAP;
     for (let lane = 1; lane < LIFESPAN_LANES && !free(x); lane += 1) x -= LIFESPAN_LANE;
-    const bar = {
-      id: person.id,
-      x,
-      y1,
-      y2,
-      attachX,
-      attachY: Math.min(Math.max(person.y, y1), y2),
-      dashed: person.imputed || end.approximate,
-    };
     const key = Math.floor(x / LIFESPAN_LANE);
-    if (columns.has(key)) columns.get(key).push(bar);
-    else columns.set(key, [bar]);
-    placed.push(bar);
+    if (columns.has(key)) columns.get(key).push({ x, y1, y2 });
+    else columns.set(key, [{ x, y1, y2 }]);
+    placed.push({ id: person.id, x: x - person.x, y1, y2, dashed: person.imputed || end.approximate });
   });
   return placed;
 }

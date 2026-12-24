@@ -233,23 +233,26 @@ describe('timeline year assignment', () => {
 
   it('draws a bar from birth to death, side by side for overlapping lives', () => {
     const at = (id, birth, death, extra = {}) => ({
-      id, x: 0, y: birth * TIMELINE_PX_PER_YEAR, birth, imputed: false, death, halfWidth: 60, ...extra,
+      id, x: 0, birth, imputed: false, death, halfWidth: 60, ...extra,
     });
     const year = (time, precision = 9) => ({ time: `${time}-01-01T00:00:00Z`, precision });
     const bars = Object.fromEntries(lifespanBars([
       at('father', 1500, year('1560')),
       at('son', 1530, year('1590')),
-      at('decade', 900, year('1010', 8), { imputed: true, birth: 969 }),
+      at('decade', 969, year('1014', 8), { imputed: true }),
+      at('bce', -1400, year('-1370', 8)),
       at('unknown', 1700, undefined),
       at('century', 1700, year('1701', 7)),
       at('living', 1980, undefined),
     ], 2026).map((bar) => [bar.id, bar]));
-    expect(Object.keys(bars).sort()).toEqual(['decade', 'father', 'living', 'son']);
+    expect(Object.keys(bars).sort()).toEqual(['bce', 'decade', 'father', 'living', 'son']);
     expect([bars.father.y1, bars.father.y2]).toEqual([1500, 1560].map((y) => y * TIMELINE_PX_PER_YEAR));
     expect(bars.father.dashed).toBe(false);
     expect(bars.father.x).toBeLessThan(-60);
     expect(bars.son.x).toBeLessThan(bars.father.x - 5);
     expect(bars.decade).toMatchObject({ y2: 1015 * TIMELINE_PX_PER_YEAR, dashed: true });
+    // Stored as 1371 BCE, labelled 1370s BCE, so the middle is 1375 BCE.
+    expect(bars.bce.y2).toBe(-1374 * TIMELINE_PX_PER_YEAR);
     expect(bars.living.y2).toBe(2026 * TIMELINE_PX_PER_YEAR);
   });
 

@@ -30,6 +30,18 @@ function historicalYear(astro) {
   return [1 - astro, true];
 }
 
+// First year of the decade the label names, counted in its own era: 1010 for
+// "1010s", 1370 for "1370s BCE".
+function decadeBase(astro) {
+  return Math.floor((astro < 0 ? 1 - astro : astro) / 10) * 10;
+}
+
+// Astronomical year in the middle of that decade.
+export function decadeMiddle(astro) {
+  const middle = decadeBase(astro) + 5;
+  return astro < 0 ? 1 - middle : middle;
+}
+
 export function formatDate(when) {
   if (when == null || when === '') return '?';
   if (typeof when === 'string') {
@@ -60,8 +72,7 @@ export function formatDate(when) {
       const n = astro >= 0 ? Math.floor(astro / 100) + 1 : Math.floor((year - 1) / 100) + 1;
       return `c. ${ordinal(n)} century${era}`;
     }
-    const base = astro >= 0 ? Math.floor(astro / 10) * 10 : Math.floor(year / 10) * 10;
-    return `${base}s${era}`;
+    return `${decadeBase(astro)}s${era}`;
   }
   const [year, bce] = historicalYear(astro);
   const era = bce ? ' BCE' : '';

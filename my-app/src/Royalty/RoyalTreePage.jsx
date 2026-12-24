@@ -810,7 +810,6 @@ class RoyalTree extends Component {
         people.push({
           id: node.id(),
           x,
-          y,
           birth: placed.year,
           imputed: placed.imputed,
           death: node.data('date of death'),
@@ -851,21 +850,25 @@ class RoyalTree extends Component {
     const view = cy.extent();
     context.setTransform(ratio * zoom, 0, 0, ratio * zoom, ratio * pan.x, ratio * pan.y);
     this.lifespans.forEach((bar) => {
-      if (bar.y2 < view.y1 || bar.y1 > view.y2 || bar.attachX < view.x1 || bar.x > view.x2) return;
+      if (bar.y2 < view.y1 || bar.y1 > view.y2) return;
       const node = cy.getElementById(bar.id);
       if (node.empty()) return;
+      const { x: nodeX, y: nodeY } = node.position();
+      const x = nodeX + bar.x;
+      if (nodeX < view.x1 || x > view.x2) return;
+      const attachY = Math.min(Math.max(nodeY, bar.y1), bar.y2);
       context.globalAlpha = node.hasClass('faded') ? 0.1 : 0.65;
       context.strokeStyle = node.data('color') || '#666';
       context.beginPath();
       context.lineWidth = 2;
-      context.moveTo(bar.x, bar.attachY);
-      context.lineTo(bar.attachX, bar.attachY);
+      context.moveTo(x, attachY);
+      context.lineTo(nodeX, attachY); // the portrait covers the inner end
       context.stroke();
       context.beginPath();
       context.lineWidth = 6;
       context.setLineDash(bar.dashed ? [12, 6] : []);
-      context.moveTo(bar.x, bar.y1);
-      context.lineTo(bar.x, bar.y2);
+      context.moveTo(x, bar.y1);
+      context.lineTo(x, bar.y2);
       context.stroke();
       context.setLineDash([]);
     });

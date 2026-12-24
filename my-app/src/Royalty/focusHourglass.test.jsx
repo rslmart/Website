@@ -7,7 +7,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import cytoscape from 'cytoscape';
 import { convertToChart } from './RoyalTreeUtils';
-import { MONARCH_SIZE_STYLE, PERSON_SIZE_STYLE } from './royalTreeLayout';
+import { MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, PERSON_SIZE_STYLE } from './royalTreeLayout';
 import NodeToolTip from './NodeToolTip';
 import {
   FOCUS_FONT,
@@ -204,7 +204,8 @@ const PAGE_STYLE = [
     style: { ...MONARCH_SIZE_STYLE, label: 'data(shortLabel)', 'font-size': 18 },
   },
   focusNodeStyle(),
-  { selector: 'node[type = "marriage"]', style: { width: 5, height: 5, label: '' } },
+  { selector: 'node[type = "marriage"]', style: { ...MARRIAGE_SIZE_STYLE, label: '' } },
+  { selector: 'node[markSize]', style: { width: 'data(markSize)', height: 'data(markSize)', 'border-width': 1 } },
 ];
 
 function assertHourglassFits(pool, focusId, highlighted) {
@@ -234,6 +235,8 @@ function assertHourglassFits(pool, focusId, highlighted) {
     if (node.type !== 'marriage') {
       element.classes = 'focus-on';
       applyFocusFields(data, pool[node.id] || node, layout, !!node.monarch);
+    } else {
+      data.markSize = layout.markSize;
     }
     elements.push(element);
   }
