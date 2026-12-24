@@ -2,6 +2,7 @@
 import React from 'react';
 import './RoyalTreeStyle.css'
 import { formatDate } from './formatDate';
+import { isQid } from './treeLink';
 
 // Reading order. The name is the heading, so `label` is not a row.
 const FIELD_ORDER = [
@@ -124,12 +125,46 @@ export function tooltipRows(data) {
     return rows;
 }
 
-const NodeToolTip = ({ data, onFocus }) => {
+// Everyone with a Q-id has a Wikidata page. Monarchs of the loaded trees
+// nearly always have an English Wikipedia article, which Wikidata's redirect
+// finds from the id; other people often have none, so they get Wikidata only.
+export function sourceLinks(data) {
+    if (!data || data.type === 'marriage' || !isQid(data.id)) return [];
+    const links = [{ name: 'Wikidata', href: `https://www.wikidata.org/wiki/${data.id}` }];
+    if (data.monarch) {
+        links.push({ name: 'Wikipedia', href: `https://www.wikidata.org/wiki/Special:GoToLinkedPage/enwiki/${data.id}` });
+    }
+    return links;
+}
+
+// Copies the address, which already names the trees and this person. A
+// browser without clipboard access says so instead of throwing.
+function CopyLinkButton() {
+    const [status, setStatus] = React.useState('');
+    const copy = () => {
+        let copying;
+        try {
+            copying = navigator.clipboard.writeText(window.location.href);
+        } catch (error) {
+            copying = Promise.reject(error);
+        }
+        Promise.resolve(copying).then(() => setStatus('Link copied'), () => setStatus('Could not copy'));
+    };
+    return (
+        <>
+            <button type="button" className="royal-tree-source-link" onClick={copy}>Copy link</button>
+            <span role="status" className="royal-tree-copy-status">{status}</span>
+        </>
+    );
+}
+
+const NodeToolTip = ({ data, onFocus, pinned = false }) => {
     if (!data) return null;
 
     const title = String(data.label || '').split('\n')[0];
     const showFocus = typeof onFocus === 'function' && data.id && data.type !== 'marriage';
     const rows = tooltipRows(data);
+    const links = sourceLinks(data);
 
     return (
         <div>
@@ -164,6 +199,24 @@ const NodeToolTip = ({ data, onFocus }) => {
                     </span>
                 </div>
             ))}
+
+            {(links.length > 0 || (pinned && isQid(data.id))) && (
+                <div className="royal-tree-source-links">
+                    {links.map((link) => (
+                        <a
+                            key={link.name}
+                            className="royal-tree-source-link"
+                            href={link.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${title} on ${link.name} (opens in a new tab)`}
+                        >
+                            {link.name}
+                        </a>
+                    ))}
+                    {pinned && isQid(data.id) && <CopyLinkButton key={data.id} />}
+                </div>
+            )}
         </div>
     );
 };

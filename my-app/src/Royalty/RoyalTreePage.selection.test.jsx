@@ -102,6 +102,8 @@ async function renderLoadedA() {
 describe("RoyalTreePage deferred selection", () => {
     beforeEach(() => {
         cytoscape.instances.length = 0;
+        // The page writes the selection to the address; start each test clean.
+        window.history.replaceState(null, "", "/");
         window.localStorage.setItem("royaltyHelpSeen", "1");
         vi.spyOn(console, "error").mockImplementation(() => {});
     });

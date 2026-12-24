@@ -1,6 +1,6 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { dynastyColor, formatReignYear } from './reignBars';
+import { MARK_WIDTH, dynastyColor, formatReignYear, placeMarks } from './reignBars';
 import './RoyalTreeStyle.css';
 
 function barLabel(bar) {
@@ -12,15 +12,19 @@ function barLabel(bar) {
 
 function barLayout(bar, domain) {
   const span = domain.end - domain.start;
-  const year = bar.missing ? bar.markerYear : bar.start;
+  const year = bar.start;
   if (year == null || !(span > 0)) return null;
-  const end = bar.missing ? year : (bar.openEnded || bar.end == null ? domain.end : bar.end);
+  const end = bar.openEnded || bar.end == null ? domain.end : bar.end;
   const left = ((year - domain.start) / span) * 100;
   const width = ((end - year) / span) * 100;
   // Shorter reigns sit on top, so a few months is not hidden by the next reign.
-  const zIndex = bar.missing ? 0 : Math.max(1, 200 - Math.round(end - year));
+  const zIndex = Math.max(1, 200 - Math.round(end - year));
   return { left, width, zIndex };
 }
+
+const ROW = 16;
+// Used until the track has been measured (and in tests, which have no layout).
+const DEFAULT_TRACK_WIDTH = 1000;
 
 function SuccessionRail({
   lanes,
@@ -31,6 +35,42 @@ function SuccessionRail({
   onSelect,
 }) {
   const count = lanes.length;
+  const axisRef = React.useRef(null);
+  const [trackWidth, setTrackWidth] = React.useState(0);
+  React.useEffect(() => {
+    const element = axisRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => setTrackWidth(element.clientWidth));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const width = trackWidth || DEFAULT_TRACK_WIDTH;
+  const button = (bar, key, style) => {
+    const active = bar.id === highlightId;
+    return (
+      <button
+        key={key}
+        type="button"
+        className={[
+          'succession-rail-bar',
+          bar.missing ? 'is-gap' : '',
+          bar.openEnded ? 'is-open' : '',
+          active ? 'is-active' : '',
+        ].filter(Boolean).join(' ')}
+        style={style}
+        title={barLabel(bar)}
+        aria-label={barLabel(bar)}
+        aria-current={active ? 'true' : undefined}
+        data-person={bar.id}
+        data-order={bar.order}
+        data-start={bar.start ?? ''}
+        data-end={bar.end ?? ''}
+        data-open={bar.openEnded ? 'true' : 'false'}
+        data-missing={bar.missing ? 'true' : 'false'}
+        onClick={() => onSelect(bar.id)}
+      />
+    );
+  };
   return (
     <section
       className={`succession-rail${collapsed ? ' is-collapsed' : ''}`}
@@ -55,61 +95,47 @@ function SuccessionRail({
       <div id="succession-rail-lanes" hidden={collapsed}>
         <div className="succession-rail-axis" aria-hidden="true">
           <span />
-          <span className="succession-rail-axis-track">
+          <span className="succession-rail-axis-track" ref={axisRef}>
             <span>{formatReignYear(domain.start)}</span>
             <span>{formatReignYear(Math.round((domain.start + domain.end) / 2))}</span>
             <span>{formatReignYear(domain.end)}</span>
           </span>
         </div>
-        {lanes.map((lane) => (
-          <div className="succession-rail-lane" key={lane.monarchy} data-lane={lane.monarchy}>
-            <span className="succession-rail-name" title={lane.monarchy.replace(/_/g, ' ')}>
-              <span className="succession-rail-swatch" style={{ background: lane.color }} />
-              {lane.monarchy.replace(/_/g, ' ')}
-            </span>
-            <div
-              className="succession-rail-track"
-              data-lane-track={lane.monarchy}
-              style={{ height: lane.rowCount * 16 + 4 }}
-            >
-              {lane.bars.map((bar, index) => {
-                const layout = barLayout(bar, domain);
-                if (!layout) return null;
-                const active = bar.id === highlightId;
-                return (
-                  <button
-                    key={`${bar.id}-${bar.start ?? 'gap'}-${index}`}
-                    type="button"
-                    className={[
-                      'succession-rail-bar',
-                      bar.missing ? 'is-gap' : '',
-                      bar.openEnded ? 'is-open' : '',
-                      active ? 'is-active' : '',
-                    ].filter(Boolean).join(' ')}
-                    style={{
-                      left: `${layout.left}%`,
-                      width: bar.missing ? '8px' : `${layout.width}%`,
-                      top: 2 + bar.row * 16,
-                      zIndex: layout.zIndex,
-                      backgroundColor: bar.missing ? 'transparent' : dynastyColor(bar.family, lane.color),
-                      borderColor: bar.missing ? dynastyColor(bar.family, '#1c1c1c') : undefined,
-                    }}
-                    title={barLabel(bar)}
-                    aria-label={barLabel(bar)}
-                    aria-current={active ? 'true' : undefined}
-                    data-person={bar.id}
-                    data-order={bar.order}
-                    data-start={bar.start ?? ''}
-                    data-end={bar.end ?? ''}
-                    data-open={bar.openEnded ? 'true' : 'false'}
-                    data-missing={bar.missing ? 'true' : 'false'}
-                    onClick={() => onSelect(bar.id)}
-                  />
-                );
-              })}
+        {lanes.map((lane) => {
+          const marks = placeMarks(lane.bars, domain, width);
+          return (
+            <div className="succession-rail-lane" key={lane.monarchy} data-lane={lane.monarchy}>
+              <span className="succession-rail-name" title={lane.monarchy.replace(/_/g, ' ')}>
+                <span className="succession-rail-swatch" style={{ background: lane.color }} />
+                {lane.monarchy.replace(/_/g, ' ')}
+              </span>
+              <div
+                className="succession-rail-track"
+                data-lane-track={lane.monarchy}
+                style={{ height: (lane.rowCount + marks.rows) * ROW + 4 }}
+              >
+                {lane.bars.map((bar, index) => {
+                  if (bar.missing) return null;
+                  const layout = barLayout(bar, domain);
+                  if (!layout) return null;
+                  return button(bar, `${bar.id}-${bar.start}-${index}`, {
+                    left: `${layout.left}%`,
+                    width: `${layout.width}%`,
+                    top: 2 + bar.row * ROW,
+                    zIndex: layout.zIndex,
+                    backgroundColor: dynastyColor(bar.family, lane.color),
+                  });
+                })}
+                {marks.marks.map(({ bar, x, row }) => button(bar, `${bar.id}-gap-${bar.order}`, {
+                  left: `${(x / width) * 100}%`,
+                  width: `${MARK_WIDTH}px`,
+                  top: 2 + (lane.rowCount + row) * ROW,
+                  borderColor: dynastyColor(bar.family, '#1c1c1c'),
+                }))}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

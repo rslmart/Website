@@ -11,6 +11,7 @@ import MobileDrawer from "../components/MobileDrawer";
 import { withViewport } from "../hooks/useViewport";
 import { convertToChart, mergeMonarchies, setPortraitIds, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS, zoomAnimationMs, readRoyaltyIndex, dataAsOfText } from './RoyalTreeUtils';
 import SuccessionRail from './SuccessionRail';
+import { isQid, readTreeLink, writeTreeLink } from './treeLink';
 import { buildReignLanes, railCollapsedForWidth, sharedDomain } from './reignBars';
 import {
   DEFAULT_FOCUS_DOWN,
@@ -155,7 +156,7 @@ class RoyalTree extends Component {
     this.zoomTierName = 'overview';
     this.tierSwitches = [];
     // Zoom and pan to restore when Back leaves focus. The focused person
-    // itself lives in state.focusedPersonId, not in the URL.
+    // itself lives in state.focusedPersonId (the URL's focus=).
     this.focusBackStack = [];
     this.treeSnapshot = null;
     this.badgeLayerRef = React.createRef();
@@ -168,6 +169,9 @@ class RoyalTree extends Component {
     this.layoutMode = readLayoutMode();
     this.focusedLayoutMode = this.layoutMode;
     this.relayoutMode = false;
+    // A ?person= or ?focus= link still waiting for its trees to draw. Anything
+    // the visitor does meanwhile drops it (updateLink).
+    this.pendingLink = null;
 
     this.state = {
       selectedMonarchs: [DEFAULT_MONARCHY],
@@ -252,12 +256,7 @@ class RoyalTree extends Component {
     // A shared person also highlights the bloodline, which is what a tap did before.
     cyInstance.on('tap', 'node', (evt) => {
       const node = evt.target;
-      if (node.data('type') !== 'marriage') {
-        this.setState(
-          { showNodeToolTip: true, tooltipData: node.data(), tooltipPinned: true, railHighlightId: node.id() },
-          () => this.panNodeAboveSheet(node),
-        );
-      }
+      if (node.data('type') !== 'marriage') this.openDetails(node);
       this.highlightSharedLineage(node);
     });
 
@@ -282,6 +281,17 @@ class RoyalTree extends Component {
     cyInstance.on('drag', 'node', () => {
       this.setState({ showNodeToolTip: false, tooltipPinned: false });
     });
+  };
+
+  openDetails = (node) => {
+    this.setState(
+      { showNodeToolTip: true, tooltipData: node.data(), tooltipPinned: true, railHighlightId: node.id() },
+      () => this.panNodeAboveSheet(node),
+    );
+  };
+
+  closeDetails = () => {
+    this.setState({ showNodeToolTip: false, tooltipPinned: false });
   };
 
   // When a shared node is clicked, dim the graph and light up the shortest
@@ -630,8 +640,36 @@ class RoyalTree extends Component {
           this.applyStoredLayoutMode();
           if (complete && elements.length) this.fitView({ opening: true });
         }
+        if (complete) this.restoreLink();
       }
     }
+  };
+
+  // Opens the linked person once their trees are drawn. A person or focus who
+  // is not in them is skipped, and the address then drops them.
+  restoreLink = () => {
+    const link = this.pendingLink;
+    if (!link) return;
+    this.pendingLink = null;
+    const findPerson = () => (link.person ? this.cy.getElementById(link.person) : null);
+    if (link.focus && personPool(this.loadedPayloads)[link.focus]) {
+      this.handleFocus(link.focus, () => {
+        const node = findPerson();
+        if (node && node.nonempty()) this.openDetails(node);
+      });
+      return;
+    }
+    // Opening someone writes the address when the state lands; otherwise the
+    // stale person and focus are dropped now.
+    const node = findPerson();
+    if (node && node.nonempty()) this.zoomToNode(link.person);
+    else this.syncLink();
+  };
+
+  syncLink = () => {
+    const { selectedMonarchs, showNodeToolTip, tooltipPinned, tooltipData, focusedPersonId } = this.state;
+    const person = showNodeToolTip && tooltipPinned && isQid(tooltipData?.id) ? tooltipData.id : null;
+    writeTreeLink({ trees: selectedMonarchs, person, focus: focusedPersonId }, [DEFAULT_MONARCHY]);
   };
 
   // Show the canvas again after applyGraph hid it.
@@ -936,7 +974,7 @@ class RoyalTree extends Component {
     });
   };
 
-  handleFocus = (personId) => {
+  handleFocus = (personId, after) => {
     if (!personId || !this.cy || this.applying) return;
     if (!this.state.focusedPersonId) {
       const view = { zoom: this.cy.zoom(), pan: { ...this.cy.pan() } };
@@ -952,7 +990,10 @@ class RoyalTree extends Component {
       focusExpandedDown: {},
       showNodeToolTip: false,
       tooltipPinned: false,
-    }, () => this.drawFocus());
+    }, () => {
+      this.drawFocus();
+      if (typeof after === 'function') after();
+    });
   };
 
   stepFocus = (dir, delta) => {
@@ -1296,14 +1337,17 @@ class RoyalTree extends Component {
       } catch (e) {
         houseOptions = [];
       }
-      const initial = monarchyOptions.includes(DEFAULT_MONARCHY)
+      const fallback = monarchyOptions.includes(DEFAULT_MONARCHY)
           ? DEFAULT_MONARCHY
           : monarchyOptions[0];
+      const link = readTreeLink(window.location.search, [...monarchyOptions, ...houseOptions.map((house) => house.id)]);
+      const initial = link && link.trees.length ? link.trees : [fallback];
       const portraitIds = await portraits;
       if (this.unmounted) return;
       setPortraitIds(portraitIds);
+      this.pendingLink = link ? { ...link, trees: initial } : null;
       this.setState({ monarchyOptions, houseOptions, dataAsOf: dataAsOfText(royaltyIndex) });
-      await this.loadMonarchies([initial]);
+      await this.loadMonarchies(initial);
     } catch (error) {
       console.error('Failed to load monarchy index:', error);
       this.setState({ loading: false, error: error.message });
@@ -1311,6 +1355,7 @@ class RoyalTree extends Component {
   }
 
   componentDidUpdate(prevProps, prevState) {
+    this.updateLink(prevState);
     if (prevState.layoutMode !== this.state.layoutMode || prevState.focusedPersonId !== this.state.focusedPersonId) {
       this.syncYearRuler();
     }
@@ -1328,6 +1373,28 @@ class RoyalTree extends Component {
     if (this.state.showNodeToolTip && this.state.tooltipData?.id) {
       const node = cy.getElementById(this.state.tooltipData.id);
       this.panNodeAboveSheet(node);
+    }
+  }
+
+  // The visitor wins over a waiting link: opening someone, focusing or picking
+  // other trees drops it. Hover never pins, so it never writes the address.
+  updateLink(prevState) {
+    const state = this.state;
+    const link = this.pendingLink;
+    if (link && (
+      (state.tooltipPinned && !prevState.tooltipPinned)
+      || (state.focusedPersonId && state.focusedPersonId !== prevState.focusedPersonId)
+      || (state.requestedMonarchs !== prevState.requestedMonarchs
+        && state.requestedMonarchs.join(',') !== link.trees.join(','))
+    )) {
+      this.pendingLink = null;
+      this.syncLink();
+      return;
+    }
+    if (this.pendingLink) return;
+    if (['selectedMonarchs', 'showNodeToolTip', 'tooltipPinned', 'tooltipData', 'focusedPersonId']
+      .some((key) => state[key] !== prevState[key])) {
+      this.syncLink();
     }
   }
 
@@ -1715,19 +1782,31 @@ class RoyalTree extends Component {
                       <button
                           type="button"
                           className="mobile-sheet-close"
-                          onClick={() => this.setState({ showNodeToolTip: false, tooltipPinned: false })}
+                          onClick={this.closeDetails}
                           aria-label="Close"
                       >
                         &times;
                       </button>
                     </div>
-                    <NodeToolTip data={this.state.tooltipData} onFocus={this.handleFocus} />
+                    <NodeToolTip data={this.state.tooltipData} onFocus={this.handleFocus} pinned={this.state.tooltipPinned} />
                   </div>
               ) : (
                   <div className="node-tooltips">
+                    {/* Hover previews close when the pointer leaves; a pinned card needs a visible way out. */}
+                    {this.state.tooltipPinned && (
+                      <button
+                          type="button"
+                          className="node-tooltips-close"
+                          onClick={this.closeDetails}
+                          aria-label="Close details"
+                      >
+                        &times;
+                      </button>
+                    )}
                     <NodeToolTip
                       data={this.state.tooltipData}
                       onFocus={this.handleFocus}
+                      pinned={this.state.tooltipPinned}
                     />
                   </div>
               )

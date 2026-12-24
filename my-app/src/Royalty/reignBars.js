@@ -234,6 +234,37 @@ function placeUndated(bars) {
   return bars;
 }
 
+// Undated marks sit on their own row(s) under the reigns, never on top of a
+// dated bar. In list order, each is as near its spot between the dated
+// neighbours as the room allows and at least MARK_PITCH px from the one
+// before, so a run with no years between its neighbours still shows every
+// ruler. A run is not spread across years, so no date is implied. When the
+// track is too narrow for one row, the marks split evenly over more rows.
+export const MARK_WIDTH = 8;
+export const MARK_PITCH = 10;
+
+export function placeMarks(bars, domain, width) {
+  const marks = bars.filter((bar) => bar.missing && bar.markerYear != null);
+  if (!marks.length || !(width > 0)) return { marks: [], rows: 0 };
+  const last = Math.max(0, width - MARK_WIDTH);
+  const perRow = Math.floor(last / MARK_PITCH) + 1;
+  const rows = Math.ceil(marks.length / perRow);
+  const placed = [];
+  for (let row = 0; row < rows; row += 1) {
+    const chunk = marks.slice(Math.floor((row * marks.length) / rows), Math.floor(((row + 1) * marks.length) / rows));
+    const xs = [];
+    chunk.forEach((bar, index) => {
+      const spot = Math.min(last, Math.max(0, yearToX(bar.markerYear, domain, width)));
+      xs.push(index ? Math.max(spot, xs[index - 1] + MARK_PITCH) : spot);
+    });
+    for (let index = xs.length - 1; index >= 0; index -= 1) {
+      xs[index] = Math.min(xs[index], index === xs.length - 1 ? last : xs[index + 1] - MARK_PITCH);
+    }
+    chunk.forEach((bar, index) => placed.push({ bar, x: xs[index], row }));
+  }
+  return { marks: placed, rows };
+}
+
 function assignRows(bars) {
   const dated = bars.filter((bar) => !bar.missing);
   const ordered = [...dated].sort((a, b) => a.start - b.start || (a.end ?? 1e9) - (b.end ?? 1e9));

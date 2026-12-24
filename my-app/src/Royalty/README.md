@@ -138,8 +138,42 @@ Everyone else renders as a solid coloured node.
 
 `focusedPersonId` on the page state is the Wikidata id of the person in focus,
 or `null` when the full tree is showing. The hourglass depth and the expanded
-`+k` branches are separate fields. The page does not write `focusedPersonId`,
-or anything else about focus, to the URL.
+`+k` branches are separate fields and are not in the URL.
+
+## Person details and shareable links
+
+Clicking or tapping a person pins their details (a sheet on phones, a card
+with a close button on desktops). Everyone with a Q-id gets a Wikidata link;
+monarchs of the loaded trees also get a Wikipedia link through Wikidata's
+`Special:GoToLinkedPage/enwiki/<Qid>` redirect, so the payload carries no
+article titles. Marriage nodes get no links.
+
+[`treeLink.js`](treeLink.js) keeps the view in the address:
+`?trees=England,France&person=Q12345&focus=Q67890`.
+
+- `trees` is the selection, left out when it is the default (England).
+- `person` is the person whose details are pinned open. Hover never writes it.
+- `focus` is `focusedPersonId`.
+
+The page writes the address with `history.replaceState` whenever the
+committed selection, the pinned person or the focus changes, and keeps other
+query parameters (such as `measure`) and the hash. On load it reads the link,
+ignores unknown trees and malformed ids, loads the trees (the node-cap warning
+still applies) and, once they are drawn, opens the person or the focus.
+Someone who is in none of the trees is skipped and dropped from the address.
+A link still waiting for its trees is dropped as soon as the visitor pins
+someone, focuses or picks other trees, so it never overrides them.
+
+## Undated reigns on the strip
+
+A ruler with no dated reign has a dashed mark instead of a bar. The mark's
+spot is spaced between the neighbouring dated reigns (`placeUndated`). When
+those neighbours touch, or the gap is narrower than the marks, the spots
+coincide, so `placeMarks` puts the marks on their own row(s) under the bars,
+in list order, at least 10 px apart and each as close to its spot as the room
+allows; a track too narrow for one row splits them evenly over more rows.
+Before this change 192 of 426 undated marks across all trees overlapped
+another at a 1200 px track (313 at 300 px); after it none do.
 
 ## Regenerating the data
 
