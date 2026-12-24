@@ -280,6 +280,21 @@ def test_walk_uses_inverse_edges_and_does_not_pick_a_parent_tie(tmp_path):
         assert "father" not in retriever.get_person("Q13")
 
 
+def test_walk_links_a_child_of_a_fixed_parent_before_the_child_is_loaded(tmp_path):
+    # parent_fixes.json: Q1230482's mother was Q1528 (a wrong mother claim).
+    # The child still names Q1528 as father, so Q1528's child link stays, even
+    # when Q1528 is expanded before the child's record is in the cache.
+    assert wdqs.parent_fixes()["Q1230482"] == {"mother": ["Q1528", None]}
+    records = {
+        "Q1528": {"id": "Q1528", "child": [{"rank": "normal", "id": "Q1230482"}]},
+        "Q1230482": {"id": "Q1230482", "father": {"rank": "normal", "value": {"id": "Q1528"}}},
+    }
+    with Store(str(tmp_path)) as s:
+        wdqs.store_typed(s, records)
+        retriever = graph.Retriever(s, offline=True, counters=Counter())
+        assert graph.bfs("Q1528", "Q1230482", retriever) == ["Q1528", "Q1230482"]
+
+
 def test_walk_does_not_call_the_live_inverse_lookup(tmp_path, monkeypatch):
     calls = []
 

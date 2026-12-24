@@ -46,9 +46,10 @@ class Retriever:
         self.parents = {}
         self.linked = set()
 
-    def get_people(self, ids):
+    def get_people(self, ids, touch=True):
         ids = list(dict.fromkeys(ids))
-        self.touched.update(ids)
+        if touch:
+            self.touched.update(ids)
         need = [q for q in ids if q not in self.cache and q not in self.absent]
         if need:
             self._load(need)
@@ -127,7 +128,14 @@ class Retriever:
             if isinstance(parent, str):
                 self._connect(parent, qid)
         for child in person.get("child") or []:
-            if isinstance(child, str) and not wdqs.stale_child(qid, child, self.cache.get(child)):
+            if not isinstance(child, str):
+                continue
+            rec = self.cache.get(child)
+            if rec is None and wdqs.stale_child(qid, child, None):
+                # A fixed parent: decide on the child's own record, so load it
+                # first (without adding it to the tree's members).
+                rec = self.get_people([child], touch=False)[child]
+            if not wdqs.stale_child(qid, child, rec):
                 self._connect(qid, child)
 
     def _connect(self, parent, child):
