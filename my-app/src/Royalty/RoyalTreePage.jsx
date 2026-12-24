@@ -27,7 +27,7 @@ import {
   restoreView,
   usableFocusViewport,
 } from './focusHourglass';
-import { PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, toLayoutElements, packComponents, positionsById, assignLayoutBands, bandWidths, visibleSuccession, bracketFarSpouses } from './royalTreeLayout';
+import { PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, toLayoutElements, packComponents, positionsById, assignLayoutBands, bandWidths, visibleSuccession, bracketFarSpouses, layoutOptionsFromSearch } from './royalTreeLayout';
 import {
   TIMELINE_PX_PER_YEAR,
   assignTimelineY,
@@ -1721,7 +1721,7 @@ class RoyalTree extends Component {
     try {
       const layoutInput = toLayoutElements(elements);
       mark('worker');
-      layout = await requestLayout(layoutInput);
+      layout = await requestLayout(layoutInput, layoutOptionsFromSearch(window.location.search));
       mark('setState-merged');
     } catch (error) {
       if (token !== this.renderToken || this.unmounted) return;

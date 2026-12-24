@@ -14,6 +14,7 @@
 
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
+import { familyLayout } from './familyLayout';
 
 cytoscape.use(dagre);
 
@@ -91,9 +92,12 @@ export function toLayoutElements(elements) {
       if (d.band != null) data.band = d.band;
       if (d.monarch) data.monarch = true;
       if (d['sex or gender']) data.sex = d['sex or gender'];
+      if (d.isBridge) data.bridge = true;
       out.push({ group: 'nodes', data });
     } else if (d.relation !== 'succession' && !d.crossBand) {
-      out.push({ group: 'edges', data: { source: d.source, target: d.target } });
+      const data = { source: d.source, target: d.target };
+      if (d.relation === 'sibling') data.relation = 'sibling';
+      out.push({ group: 'edges', data });
     }
   });
   return out;
@@ -381,9 +385,13 @@ function layoutSupernode(comp, ranker) {
 }
 
 // Lay out one connected component. Returns flat [x0, y0, x1, y1, ...] in the
-// component's node order. `couple` is 'off' (plain dagre) or 'supernode'.
+// component's node order. `couple` is 'off' (plain dagre), 'supernode', or
+// 'family' (familyLayout.js, the trial behind ?layout=family).
 function layoutComponent(comp, ranker, couple) {
   if (couple === 'supernode') return layoutSupernode(comp, ranker);
+  if (couple === 'family') {
+    return readXY(comp.nodes(), familyLayout(comp.nodes().map(n => n.data()), comp.edges().map(e => e.data())));
+  }
   runDagre(comp, ranker);
   return readXY(comp.nodes());
 }
@@ -421,11 +429,20 @@ function componentKey(comp, ranker, couple) {
   const parts = [couple, ranker];
   comp.nodes().forEach(n => parts.push(
     n.id() + (n.data('type') === 'marriage' ? '*' : '') + (n.data('monarch') ? 'M' : '')
-        + (n.data('sex') || '').charAt(0),
+        + (n.data('sex') || '').charAt(0) + (n.data('bridge') ? 'b' : ''),
   ));
   parts.push('|');
-  comp.edges().forEach(e => parts.push(e.data('source') + '>' + e.data('target')));
+  comp.edges().forEach(e => parts.push(e.data('source') + (e.data('relation') ? '~' : '>') + e.data('target')));
   return parts.join(',');
+}
+
+// Layout options from the address: ?layout=family tries familyLayout.js.
+export function layoutOptionsFromSearch(search) {
+  try {
+    return new URLSearchParams(search).get('layout') === 'family' ? { couple: 'family' } : {};
+  } catch (e) {
+    return {};
+  }
 }
 
 export function clearLayoutCache() {
@@ -435,7 +452,7 @@ export function clearLayoutCache() {
 /**
  * Lay out a RoyalTree graph.
  * @param {Array} elements layout elements (see toLayoutElements), in page order.
- * @param {object} [options] { maxNetworkSimplexNodes, couple: 'supernode'|'off' }
+ * @param {object} [options] { maxNetworkSimplexNodes, couple: 'supernode'|'off'|'family' }
  * @returns {{components: Array<{ids: string[], xy: number[], medianYear: number|null, ranker: string, cached: boolean, band: number|null}>, ms: number}}
  */
 export function layoutGraph(elements, options = {}) {
