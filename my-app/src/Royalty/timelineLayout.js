@@ -396,3 +396,63 @@ export function assignTimelineY(nodes, edges) {
     maxNudge,
   };
 }
+
+// Lifespan bars, drawn beside each portrait in Timeline. A bar runs from the
+// birth year to the death year on the same scale as the ruler, so it starts at
+// the true year even when the portrait was nudged down.
+const LIFESPAN_GAP = 9;
+const LIFESPAN_LANE = 11;
+const LIFESPAN_LANES = 4;
+const LIVING_MAX_AGE = 110;
+
+// The year of death, or the middle of the decade when only that is known.
+function deathYear(value) {
+  const year = extractYear(value);
+  if (year != null) return { year, approximate: false };
+  if (value?.precision === 8) {
+    const start = extractYear(value.time);
+    if (start != null) return { year: start + 5, approximate: true };
+  }
+  return null;
+}
+
+/**
+ * @param {Array<{id, x, y, birth: number, imputed: boolean, death, halfWidth: number}>} people
+ *   birth is the year the person is placed at; death is the raw record value.
+ * @param {number} thisYear the end of the bar for someone still living.
+ * @returns {Array<{id, x, y1, y2, attachX, attachY, dashed: boolean}>} No bar when the end is unknown.
+ */
+export function lifespanBars(people, thisYear = new Date().getFullYear()) {
+  const placed = [];
+  const columns = new Map();
+  [...people].sort((a, b) => a.birth - b.birth).forEach((person) => {
+    let end = person.death ? deathYear(person.death) : null;
+    if (!person.death && !person.imputed && thisYear - person.birth <= LIVING_MAX_AGE) {
+      end = { year: thisYear, approximate: false };
+    }
+    if (!end || end.year <= person.birth) return;
+    const y1 = person.birth * TIMELINE_PX_PER_YEAR;
+    const y2 = end.year * TIMELINE_PX_PER_YEAR;
+    // Step outwards past the bars of others in the same column, such as a father
+    // whose life overlaps his son's.
+    const free = (x) => [-1, 0, 1].every((step) => (columns.get(Math.floor(x / LIFESPAN_LANE) + step) || [])
+      .every((bar) => Math.abs(bar.x - x) >= LIFESPAN_LANE - 1 || bar.y2 < y1 || bar.y1 > y2));
+    const attachX = person.x - person.halfWidth;
+    let x = attachX - LIFESPAN_GAP;
+    for (let lane = 1; lane < LIFESPAN_LANES && !free(x); lane += 1) x -= LIFESPAN_LANE;
+    const bar = {
+      id: person.id,
+      x,
+      y1,
+      y2,
+      attachX,
+      attachY: Math.min(Math.max(person.y, y1), y2),
+      dashed: person.imputed || end.approximate,
+    };
+    const key = Math.floor(x / LIFESPAN_LANE);
+    if (columns.has(key)) columns.get(key).push(bar);
+    else columns.set(key, [bar]);
+    placed.push(bar);
+  });
+  return placed;
+}

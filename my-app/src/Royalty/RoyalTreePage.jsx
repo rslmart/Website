@@ -31,6 +31,7 @@ import { PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, toLayoutEle
 import {
   TIMELINE_PX_PER_YEAR,
   assignTimelineY,
+  lifespanBars,
   formatAxisYear,
   formatImputedYear,
   labelWithImputedBirth,
@@ -167,6 +168,8 @@ class RoyalTree extends Component {
     this.badgeLayerRef = React.createRef();
     this.yearRulerRef = React.createRef();
     this.yearTicksRef = React.createRef();
+    this.lifespanRef = React.createRef();
+    this.lifespans = [];
     // Packed generation positions and the labels they were drawn with.
     // Timeline mode changes y only, and the toggle restores these.
     this.generationPositions = new Map();
@@ -590,6 +593,7 @@ class RoyalTree extends Component {
     });
 
     this.bindGraphEvents(cy);
+    cy.on('render', this.drawLifespans);
 
     return cy;
   };
@@ -795,12 +799,24 @@ class RoyalTree extends Component {
       });
     });
     const assigned = assignTimelineY(nodes, edges);
+    const people = [];
     cy.nodes().forEach((node) => {
       const saved = this.generationPositions.get(node.id());
       const placed = assigned.positions.get(node.id());
       const x = saved ? saved.x : node.position('x');
       const y = placed && Number.isFinite(placed.y) ? placed.y : (saved ? saved.y : 0);
       node.position({ x, y });
+      if (placed && node.data('type') !== 'marriage') {
+        people.push({
+          id: node.id(),
+          x,
+          y,
+          birth: placed.year,
+          imputed: placed.imputed,
+          death: node.data('date of death'),
+          halfWidth: node.outerWidth() / 2,
+        });
+      }
       const base = this.baseLabels.get(node.id());
       if (placed?.imputed && node.data('type') !== 'marriage') {
         node.data('birthImputed', formatImputedYear(placed.year));
@@ -809,6 +825,49 @@ class RoyalTree extends Component {
         node.removeData('birthImputed');
         if (base != null) node.data('label', base);
       }
+    });
+    this.lifespans = lifespanBars(people);
+  };
+
+  // The bars sit on their own canvas under the graph, so portraits and lines
+  // stay on top. Cytoscape's render event covers pan, zoom and highlighting.
+  drawLifespans = () => {
+    const canvas = this.lifespanRef.current;
+    const context = canvas?.getContext?.('2d');
+    const cy = this.cy;
+    if (!context || !cy || cy.destroyed()) return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(cy.width() * ratio);
+    const height = Math.round(cy.height() * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, width, height);
+    if (this.layoutMode !== 'timeline' || this.state.focusedPersonId) return;
+    const zoom = cy.zoom();
+    const pan = cy.pan();
+    const view = cy.extent();
+    context.setTransform(ratio * zoom, 0, 0, ratio * zoom, ratio * pan.x, ratio * pan.y);
+    this.lifespans.forEach((bar) => {
+      if (bar.y2 < view.y1 || bar.y1 > view.y2 || bar.attachX < view.x1 || bar.x > view.x2) return;
+      const node = cy.getElementById(bar.id);
+      if (node.empty()) return;
+      context.globalAlpha = node.hasClass('faded') ? 0.1 : 0.65;
+      context.strokeStyle = node.data('color') || '#666';
+      context.beginPath();
+      context.lineWidth = 2;
+      context.moveTo(bar.x, bar.attachY);
+      context.lineTo(bar.attachX, bar.attachY);
+      context.stroke();
+      context.beginPath();
+      context.lineWidth = 6;
+      context.setLineDash(bar.dashed ? [12, 6] : []);
+      context.moveTo(bar.x, bar.y1);
+      context.lineTo(bar.x, bar.y2);
+      context.stroke();
+      context.setLineDash([]);
     });
   };
 
@@ -1757,6 +1816,7 @@ class RoyalTree extends Component {
               ref={this.containerRef}
               className="cytoscape-container"
           >
+            <canvas ref={this.lifespanRef} className="royal-tree-lifespans" aria-hidden="true" />
           </div>
           <div
               className="royal-tree-year-ruler"

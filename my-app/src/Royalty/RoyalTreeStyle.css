@@ -84,6 +84,15 @@
     pointer-events: auto;
 }
 
+/* Timeline lifespan bars, under the graph's own canvases. */
+.cytoscape-container > .royal-tree-lifespans {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
 .filter-panel-container {
     position: absolute;
     top: 72px;
