@@ -147,6 +147,9 @@ def test_missing_heading_and_period_fail():
         lists._links_from_egypt_period(egypt, "New Kingdom")
 
 
+TITLE_QIDS = {"Osman I": "Q1", "Orhan": "Q2", "Mehmed II": "Q3", "Murad I": "Q4", "Oliver Cromwell": "Q5"}
+
+
 def test_scrape_monarchy_keeps_humans_and_stop_after(monkeypatch):
     html = (FIXTURES / "navbox_title.html").read_bytes()
     lists._soup_cache.clear()
@@ -154,10 +157,11 @@ def test_scrape_monarchy_keeps_humans_and_stop_after(monkeypatch):
     def fake_get(url, params=None, timeout=None, **kwargs):
         if "api.php" in url:
             pages = {}
-            for index, title in enumerate(params["titles"].split("|"), start=1):
-                pages[str(index)] = {
+            for title in params["titles"].split("|"):
+                qid = TITLE_QIDS[title.replace("_", " ")]
+                pages[qid] = {
                     "title": title.replace("_", " "),
-                    "pageprops": {"wikibase_item": f"Q{index}"},
+                    "pageprops": {"wikibase_item": qid},
                 }
             return _Response(payload={"query": {"pages": pages}})
         return _Response(content=html)
@@ -182,7 +186,7 @@ def test_scrape_monarchy_keeps_humans_and_stop_after(monkeypatch):
     assert lists.scrape_monarchy(
         "https://en.wikipedia.org/wiki/Example", "navbox", "Ottoman sultans/caliphs",
         blocklist=frozenset({"Oliver_Cromwell"}), insert_after={"Murad_I": "Orhan"},
-    ) == ["Q1", "Q3", "Q4"]  # Osman, Murad (third title), Mehmed; Orhan is not human
+    ) == ["Q1", "Q4", "Q3"]  # Osman, Murad, Mehmed; Orhan is not human
     with pytest.raises(ValueError, match="insert_after: Bayezid_I is not in"):
         lists.scrape_monarchy(
             "https://en.wikipedia.org/wiki/Example", "navbox", "Ottoman sultans/caliphs",

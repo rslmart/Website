@@ -96,8 +96,8 @@ class Retriever:
                 ent = found.get(q)
                 records[q] = wikidata.parse_person(ent) if ent else {}
                 revs[q] = ent.get("lastrevid") if ent else 0  # 0: deleted/missing, not "unknown"
-                if ent:
-                    labels[q] = records[q].get("label")
+                if records[q].get("label"):  # never blank a label we already have
+                    labels[q] = records[q]["label"]
             self.store.put_many("person", records, "wbgetentities", revs)
             self.store.put_many("label", labels, "wbgetentities", revs)
             self.cache.update(records)

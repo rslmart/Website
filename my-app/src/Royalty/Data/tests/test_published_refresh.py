@@ -3,6 +3,9 @@
 Offline. The merge tests build typed records in memory. The file test reads
 the committed gzip payloads.
 """
+import os
+
+import refresh_published
 import validate
 from royaltree import wdqs
 
@@ -216,3 +219,30 @@ def test_published_pins_and_end_causes():
     # 3,842 office copies on 2026-12-23; the 2026-11-19 rebuild had left 6.
     assert causes >= 3800
     assert links == 0
+
+
+def test_refresh_stops_on_a_missing_payload_or_an_emptied_person(tmp_path, monkeypatch):
+    written = []
+    monkeypatch.setattr(refresh_published, "LOG_PATH", str(tmp_path / "refresh.log"))
+    monkeypatch.setattr(refresh_published, "write_changed", lambda *args: written.append(args))
+    monkeypatch.setattr(refresh_published.sys, "argv", ["refresh_published.py", "--from-cache"])
+
+    # Every person comes back, but Vseslav's record has only his id.
+    files, _originals = refresh_published.load_files()
+    records = {qid: {"id": qid, "mother": None} for qid in refresh_published.people_in(files)}
+    records["Q497915"] = {"id": "Q497915"}
+    monkeypatch.setattr(refresh_published, "load_cache", lambda: (records, {}))
+    assert refresh_published.main() == 1
+    assert "1 published people came back empty" in (tmp_path / "refresh.log").read_text()
+
+    # The index lists Kievan Rus but its file is gone.
+    public = tmp_path / "public"
+    public.mkdir()
+    for name in os.listdir(validate.PUBLIC_DIR):
+        source = os.path.join(validate.PUBLIC_DIR, name)
+        if name != "Kievan_Rus.json.gz" and os.path.isfile(source):
+            os.symlink(source, public / name)
+    monkeypatch.setattr(refresh_published, "PUBLIC_DIR", str(public))
+    assert refresh_published.main() == 1
+    assert "do not pass validate.py check" in (tmp_path / "refresh.log").read_text()
+    assert written == []

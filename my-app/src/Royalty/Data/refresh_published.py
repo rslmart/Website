@@ -75,6 +75,13 @@ def mother_of(record):
     return wdqs.link_qid(record.get("mother"))
 
 
+def emptied(found, records):
+    """People the fetch returned nothing for, though their published record
+    has parents, dates or offices that the empty answer would erase."""
+    return [qid for qid, copies in found.items()
+            if not set(records[qid]) - {"id"} and any(OWNED & set(person) for person in copies)]
+
+
 def unreadable(records):
     bad = []
     for qid, rec in records.items():
@@ -219,11 +226,11 @@ def write_changed(files, originals):
 
 def main():
     from_cache = "--from-cache" in sys.argv
+    if validate.run_check(PUBLIC_DIR) != 0:
+        log("the published files do not pass validate.py check; nothing written")
+        return 1
     files, originals = load_files()
     found = people_in(files)
-    if not found:
-        log("no published people found; nothing written")
-        return 1
     qids = sorted(found, key=lambda qid: (len(qid), qid))
     log(f"people={len(qids)} copies={sum(len(v) for v in found.values())} from_cache={from_cache}")
     try:
@@ -241,6 +248,10 @@ def main():
         return 1
     if set(records) != set(qids):
         log("fetch did not return every person; nothing written")
+        return 1
+    empty = emptied(found, records)
+    if empty:
+        log(f"{len(empty)} published people came back empty; nothing written. first={empty[:3]!r}")
         return 1
     for qid, mother in PINS.items():
         if mother_of(records[qid]) != mother:
