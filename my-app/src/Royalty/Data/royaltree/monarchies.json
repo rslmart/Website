@@ -436,7 +436,8 @@
         "page": "https://en.wikipedia.org/wiki/Grand_Prince_of_Kiev",
         "strategy": "tables",
         "param": [0, 1],
-        "blocklist": ["Olga_of_Kiev"]
+        "blocklist": ["Olga_of_Kiev"],
+        "insert_after": {"Vseslav_of_Polotsk": "Iziaslav_I_of_Kiev"}
       }
     ]
   },

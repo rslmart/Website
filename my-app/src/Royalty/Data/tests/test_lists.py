@@ -177,6 +177,17 @@ def test_scrape_monarchy_keeps_humans_and_stop_after(monkeypatch):
         "https://en.wikipedia.org/wiki/Example", "navbox", "Ottoman sultans/caliphs",
         stop_after="Orhan",
     ) == ["Q1"]
+    lists._soup_cache.clear()
+    # A ruler the page omits goes right after the named earlier title.
+    assert lists.scrape_monarchy(
+        "https://en.wikipedia.org/wiki/Example", "navbox", "Ottoman sultans/caliphs",
+        blocklist=frozenset({"Oliver_Cromwell"}), insert_after={"Murad_I": "Orhan"},
+    ) == ["Q1", "Q3", "Q4"]  # Osman, Murad (third title), Mehmed; Orhan is not human
+    with pytest.raises(ValueError, match="insert_after: Bayezid_I is not in"):
+        lists.scrape_monarchy(
+            "https://en.wikipedia.org/wiki/Example", "navbox", "Ottoman sultans/caliphs",
+            insert_after={"Murad_I": "Bayezid_I"},
+        )
 
 
 def test_check_unions_in_memory_and_writes_nothing(tmp_path, monkeypatch):
@@ -239,7 +250,7 @@ def test_a_failed_tree_does_not_stop_the_others(monkeypatch):
         },
     }
 
-    def scrape(url, strategy, param=None, blocklist=frozenset(), stop_after=None):
+    def scrape(url, strategy, param=None, blocklist=frozenset(), stop_after=None, insert_after=None):
         if "English" in url:
             raise ValueError("navbox titled 'English, Scottish, and British monarchs' not found")
         return ["Q10"]

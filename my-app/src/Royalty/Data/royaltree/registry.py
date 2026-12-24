@@ -11,7 +11,7 @@ REGISTRY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "monarc
 
 STRATEGIES = ("navbox", "tables", "heading", "egypt")
 ANCESTOR_MODES = ("none", "european", "deep")
-SOURCE_KEYS = {"page", "strategy", "param", "blocklist", "stop_after"}
+SOURCE_KEYS = {"page", "strategy", "param", "blocklist", "stop_after", "insert_after"}
 ENTRY_KEYS = {"ancestor", "sources", "union_of", "ensure_first"}
 QID_RE = re.compile(r"^Q[1-9][0-9]*$")
 PAGE_PREFIX = "https://en.wikipedia.org/wiki/"
@@ -54,6 +54,11 @@ def _check_source(name, index, source):
     stop_after = source.get("stop_after")
     if stop_after is not None and (not isinstance(stop_after, str) or not stop_after):
         _bad(where, "stop_after must be a title")
+    insert_after = source.get("insert_after", {})
+    if not isinstance(insert_after, dict) or any(
+            not isinstance(k, str) or not k or not isinstance(v, str) or not v
+            for k, v in insert_after.items()):
+        _bad(where, "insert_after must map a title to the title it follows")
 
 
 def _check_entry(name, entry, registry):

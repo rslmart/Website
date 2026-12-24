@@ -271,13 +271,16 @@ def _keep_humans(qids):
     return humans
 
 
-def scrape_monarchy(url, strategy, param=None, blocklist=frozenset(), stop_after=None):
+def scrape_monarchy(url, strategy, param=None, blocklist=frozenset(), stop_after=None,
+                    insert_after=None):
     """Scrape an ordered, humans-only list of Wikidata Q-IDs for one source.
 
     strategy: "navbox" (param=title text), "tables" (param=list of table
     indexes, or None for every wikitable), "heading" (param=heading keyword),
     or "egypt" (param=kingdom/period name).
     stop_after: optional title to truncate the list after (inclusive).
+    insert_after: optional {title: earlier title} for a ruler the source
+    page does not list; the title goes right after the earlier one.
     """
     soup = _get_soup(url)
     if strategy == "navbox":
@@ -292,6 +295,11 @@ def scrape_monarchy(url, strategy, param=None, blocklist=frozenset(), stop_after
         raise ValueError(f"unknown strategy: {strategy}")
 
     titles = [title for title in titles if title not in blocklist]
+    for title, earlier in (insert_after or {}).items():
+        if earlier not in titles:
+            raise ValueError(f"insert_after: {earlier} is not in {url}")
+        if title not in titles:
+            titles.insert(titles.index(earlier) + 1, title)
     if stop_after and stop_after in titles:
         titles = titles[: titles.index(stop_after) + 1]
     if not titles:
@@ -315,6 +323,7 @@ def scrape_entry(entry):
             source.get("param"),
             blocklist=frozenset(source.get("blocklist") or ()),
             stop_after=source.get("stop_after"),
+            insert_after=source.get("insert_after"),
         ))
     return _ordered_unique(qids)
 

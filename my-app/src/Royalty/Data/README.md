@@ -227,7 +227,8 @@ summary):
 
 Every tree is one entry in [`royaltree/monarchies.json`](royaltree/monarchies.json):
 the Wikipedia page, a strategy (`navbox`, `tables`, `heading` or `egypt`),
-that strategy's param, an optional title blocklist and `stop_after`, or
+that strategy's param, an optional title blocklist, `stop_after` and
+`insert_after` (`{title: earlier title}` for a ruler the page leaves out), or
 `union_of` other trees. `ancestor` is `european`, `deep` or `none`. The file
 is checked against that schema when the registry is imported.
 
@@ -246,8 +247,11 @@ Eurydice, Berenice I, Arsinoe I-III, Berenice II, Cleopatra I, Cleopatra IV,
 Cleopatra Selene) and Ptolemy Apion, king of Cyrene; Savoy, Thomas II (regent) and Thomas Francis of Carignano.
 Sicily and Goryeo block no one (Goryeo's table-header links and Ptolemaic's
 Cyrene and Cleopatra VI are dropped by the humans-only filter).
-Vseslav of Polotsk, who held Kiev in 1068-1069, is only in a note of the source
-table, so the Kievan Rus list misses him.
+Vseslav of Polotsk (Q497915), grand prince of Kiev from September 1068 to
+April 1069, is not on the source page at all (its table goes from Iziaslav I's
+1054 reign straight to Sviatoslav II in 1073), so Kievan Rus adds him with
+`insert_after`, right after Iziaslav I. Every other ruler in the page's two
+tables is in the list.
 
 **Adding a tree to a stale store.** `build` rewrites the combined files from
 every tree in the store, so on a store that predates hand-checked corrections it
