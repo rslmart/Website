@@ -160,7 +160,9 @@ committed selection, the pinned person or the focus changes, and keeps other
 query parameters (such as `measure`) and the hash. On load it reads the link,
 ignores unknown trees and malformed ids, loads the trees (the node-cap warning
 still applies) and, once they are drawn, opens the person or the focus.
-Someone who is in none of the trees is skipped and dropped from the address.
+Someone the default rank or connection settings leave out of the graph still
+gets their details, from the loaded record. Someone who is in none of the
+trees is skipped and dropped from the address.
 A link still waiting for its trees is dropped as soon as the visitor pins
 someone, focuses or picks other trees, so it never overrides them. Declining
 the node-cap warning on a linked view opens the default tree.

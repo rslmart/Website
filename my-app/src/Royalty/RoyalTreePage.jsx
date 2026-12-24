@@ -645,9 +645,11 @@ class RoyalTree extends Component {
     }
   };
 
-  // Opens the linked person once their trees are drawn. A person or focus who
-  // is not in them is skipped, and the address then drops them. Without a
-  // link, the address takes the trees just drawn.
+  // Opens the linked person once their trees are drawn. Someone the current
+  // rank or connection settings leave out of the graph still gets their
+  // details, from the loaded record. A person or focus who is not in the trees
+  // is skipped, and the address then drops them. Without a link, the address
+  // takes the trees just drawn.
   restoreLink = () => {
     const link = this.pendingLink;
     if (!link) {
@@ -655,11 +657,14 @@ class RoyalTree extends Component {
       return;
     }
     this.pendingLink = null;
+    const pool = personPool(this.loadedPayloads);
     const findPerson = () => (link.person ? this.cy.getElementById(link.person) : null);
-    if (link.focus && personPool(this.loadedPayloads)[link.focus]) {
+    const openRecord = () => this.setState({ showNodeToolTip: true, tooltipPinned: true, tooltipData: pool[link.person] });
+    if (link.focus && pool[link.focus]) {
       this.handleFocus(link.focus, () => {
         const node = findPerson();
         if (node && node.nonempty()) this.openDetails(node);
+        else if (pool[link.person]) openRecord();
       });
       return;
     }
@@ -667,6 +672,7 @@ class RoyalTree extends Component {
     // stale person and focus are dropped now.
     const node = findPerson();
     if (node && node.nonempty()) this.zoomToNode(link.person);
+    else if (pool[link.person]) openRecord();
     else this.syncLink();
   };
 

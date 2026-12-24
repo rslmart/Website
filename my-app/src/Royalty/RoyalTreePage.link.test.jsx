@@ -14,12 +14,14 @@ vi.mock("./layoutClient", async (importOriginal) => {
 });
 
 // One Q-id person per tree. The cytoscape mock has no nodes, so each graph it
-// creates answers getElementById for these people with a small fake node.
+// creates answers getElementById for the people added to it with a small fake
+// node. D Relative is in the France record but not drawn by default.
 const PEOPLE = {
     England: { id: "Q1", label: "A Monarch" },
     France: { id: "Q2", label: "B Monarch" },
     Spain: { id: "Q3", label: "C Monarch" },
 };
+const HIDDEN = { id: "Q4", label: "D Relative", "sex or gender": "female" };
 const MONARCHIES = Object.keys(PEOPLE);
 
 function okJson(value) {
@@ -30,7 +32,7 @@ function okJson(value) {
 function payload(monarchy) {
     const reign = { label: `monarch of ${monarchy}`, "start time": "+1500-01-01T00:00:00Z", "end time": "+1520-01-01T00:00:00Z" };
     const person = { ...PEOPLE[monarchy], "sex or gender": "male", "position held": [reign] };
-    return { nodes: { [person.id]: person }, extendedNodes: {}, monarchList: [person.id] };
+    return { nodes: { [person.id]: person }, extendedNodes: monarchy === "France" ? { Q4: HIDDEN } : {}, monarchList: [person.id] };
 }
 
 function fakeNode(person) {
@@ -49,7 +51,8 @@ class PatchingInstances extends Array {
     push(...instances) {
         instances.forEach((cy) => {
             cy.getElementById = (id) => {
-                const person = Object.values(PEOPLE).find((p) => p.id === id);
+                const drawn = cy.add.mock.calls.flat(2).some((element) => element?.data?.id === id);
+                const person = drawn && Object.values(PEOPLE).find((p) => p.id === id);
                 return person ? fakeNode(person) : { empty: () => true, nonempty: () => false };
             };
         });
@@ -110,6 +113,14 @@ describe("RoyalTree shareable links", () => {
         await waitFor(() => expect(title()).toBe("France, Spain"));
         await waitFor(() => expect(address()).toBe("/RoyalTree?trees=France,Spain"));
         expect(screen.queryByRole("link", { name: /B Monarch on Wikidata/ })).not.toBeInTheDocument();
+    });
+
+    it("opens the details of a linked person the default settings leave out of the graph", async () => {
+        window.history.replaceState(null, "", "/RoyalTree?trees=France&person=Q4");
+        mockFetches();
+        render(<MemoryRouter><RoyalTreePage /></MemoryRouter>);
+        expect(await screen.findByRole("link", { name: /^D Relative on Wikidata/ })).toBeInTheDocument();
+        expect(address()).toBe("/RoyalTree?trees=France&person=Q4");
     });
 
     it("ignores unknown trees and people and leaves a clean address", async () => {
