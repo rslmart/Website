@@ -2,6 +2,15 @@
 
 `/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and says which size it is showing ("Showing 200 km squares. Zoom in for smaller squares."). A "Show this size sooner as you zoom in" toggle (on by default) lets the requested width render below its usual minimum zoom whenever it fits within eight viewport requests; the eight-request cap still applies. One-kilometer cells are on-demand detail, never a world download.
 
+## Globe
+
+The Map / Globe switch (`../components/globe.jsx`) keeps the grid settings, selected cell and place.
+
+- **Visible area.** The globe's `getBounds()` is wrong once its edge is on screen, so chunks come from the ground under a grid of screen points plus the on-screen horizon (`grid.js`). Chunks on the far side are not requested; the single 200 km overview is the whole world, as on the flat map.
+- **Square size.** The globe's zoom runs 0.5 ahead of the flat map's, and the minimum zooms above allow for it, so switching keeps the size. The globe shows a little less ground, so near the eight-request cap it can show a finer size than the flat map.
+- **Far side.** Flat squares are cut at the horizon. A 3D column is dropped whole once the centre of its footprint is past the horizon, so it cannot poke up from behind or be picked there.
+- **3D.** The globe cannot tilt, so heights show only away from the centre of the screen.
+
 ## Source and method
 
 Source data are **GHS-POP R2023A, epoch 2020, V1.0**, by Schiavina, Freire, Carioli and MacManus, European Commission, Joint Research Centre. The source index contains 375 published land tiles. The tile notice attributes © European Union, 1995–2026 and licenses the data under CC BY 4.0. Terms checked 2026-11-23; the index and notice were rechecked 2026-11-29. [JRC dataset and citation](https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe) · [Tile reuse notice](https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_POP_GLOBE_R2023A/GHS_POP_E2020_GLOBE_R2023A_54009_1000/V1-0/tiles/copyright.txt) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

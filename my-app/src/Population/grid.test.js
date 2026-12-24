@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     cellGeometry, chunkKeysForBounds, decodeBinaryChunk, decodeChunk, forwardMollweide,
     inverseMollweide, mergeChunks, resolveGrid, splitDateline,
 } from "./grid";
+
+// The globe's viewport maths is deck.gl's own.
+vi.unmock("@deck.gl/core");
 
 const view = { longitude: 0, latitude: 0, zoom: 11, pitch: 0, bearing: 0 };
 
@@ -116,5 +119,34 @@ describe("global population grid", () => {
         const resolved = resolveGrid(5, zoom, 800, 600, { anyZoom: true });
         expect(resolved.size).toBe(20);
         expect(resolved.keys.length).toBe(4);
+    });
+});
+
+describe("globe viewport", () => {
+    // Chunk columns east (+) and south of the middle of the grid, 1,000 km each.
+    const chunks = (viewState, size = 100) => resolveGrid(size, viewState, 390, 400, { anyZoom: true, globe: true });
+    const columns = ({ keys }) => keys.map(key => Number(key.split("_")[0]));
+
+    it("asks for both sides of 180 degrees and nothing across the world", () => {
+        const resolved = chunks({ longitude: 180, latitude: -17, zoom: 5 });
+        expect(resolved.size).toBe(100);
+        expect(Math.min(...columns(resolved))).toBeLessThan(-14);
+        expect(Math.max(...columns(resolved))).toBeGreaterThan(14);
+        expect(columns(resolved).every(column => Math.abs(column) > 14)).toBe(true);
+    });
+
+    it("reaches round the pole, where the screen's corners give no bounds", () => {
+        const { keys } = chunks({ longitude: 0, latitude: 85, zoom: 5 });
+        const signs = new Set(keys.map(key => Math.sign(Number(key.split("_")[0]) + 0.5)));
+        expect(signs).toEqual(new Set([-1, 1]));
+        // Every chunk is in the far north, none on the other side of the globe.
+        expect(keys.every(key => Number(key.split("_")[1]) >= 6)).toBe(true);
+    });
+
+    it("shows the same size of square as the flat map it was switched from", () => {
+        // 1 km squares start at flat zoom 10.5, which is 11 on the globe.
+        const at = zoom => resolveGrid(1, { longitude: 0, latitude: 0, zoom }, 390, 400, { globe: true }).size;
+        expect(at(11)).toBe(1);
+        expect(at(10.9)).toBe(2);
     });
 });

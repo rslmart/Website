@@ -1,4 +1,5 @@
 import { WebMercatorViewport } from "@deck.gl/core";
+import { destinationPoint, GLOBE_VIEW, GLOBE_ZOOM_BOOST } from "../components/globe";
 
 export const GRID_SIZES = [1, 2, 5, 10, 20, 50, 100];
 export const OVERVIEW_SIZE = 200;
@@ -105,6 +106,50 @@ export function viewportMollweideBounds(viewState, width, height) {
     return boxes;
 }
 
+export function globeViewport(viewState, width, height) {
+    return GLOBE_VIEW.makeViewport({ width, height, viewState });
+}
+
+/** Whether the ground at [lng, lat] is turned towards the globe's viewer. */
+export function isNearSide(viewport, [longitude, latitude]) {
+    const at = viewport.projectPosition([longitude, latitude, 0]);
+    const camera = viewport.cameraPosition;
+    return at.reduce((sum, value, axis) => sum + value * (camera[axis] - value), 0) > 0;
+}
+
+const SCREEN_STEPS = 48;
+
+/* The globe's getBounds() is wrong once its edge is on screen, and a box would
+ * reach round to the far side. So: the ground under a grid of screen points,
+ * plus the points of the horizon that are on screen, each as an empty box. */
+function globeMollweideBounds(viewState, width, height) {
+    const viewport = globeViewport(viewState, width, height);
+    const points = [];
+    for (let column = 0; column <= SCREEN_STEPS; column += 1) {
+        for (let row = 0; row <= SCREEN_STEPS; row += 1) {
+            const pixel = [width * column / SCREEN_STEPS, height * row / SCREEN_STEPS];
+            const ground = viewport.unproject(pixel);
+            const [x, y] = viewport.project(ground);
+            // Off the globe, unproject answers with a point that is not under the pixel.
+            if (Math.hypot(x - pixel[0], y - pixel[1]) < 1) points.push(ground);
+        }
+    }
+    const centre = [viewport.longitude, viewport.latitude];
+    const radius = Math.hypot(...viewport.projectPosition([...centre, 0]));
+    const horizon = Math.acos(radius / Math.hypot(...viewport.cameraPosition)) * 180 / Math.PI;
+    for (let degrees = 0; degrees < 360; degrees += 1) {
+        const [longitude, latitude] = destinationPoint(centre, degrees * Math.PI / 180, horizon - 0.1);
+        const [x, y] = viewport.project([longitude, latitude]);
+        if (x >= 0 && x <= width && y >= 0 && y <= height) {
+            points.push([normalizeLongitude(longitude), latitude]);
+        }
+    }
+    return points.map(([longitude, latitude]) => {
+        const [x, y] = forwardMollweide(longitude, latitude);
+        return [x, x, y, y];
+    });
+}
+
 export function chunkKeysForBounds(boxes, size) {
     if (size === OVERVIEW_SIZE) return ["overview"];
     const { chunkKm } = LEVELS[size];
@@ -127,7 +172,10 @@ export function resolveGrid(requestedSize, viewState, width, height, options) {
     const anyZoom = typeof options === "boolean"
         ? options
         : (options?.anyZoom ?? false);
-    const boxes = viewportMollweideBounds(viewState, width, height);
+    const globe = options?.globe ?? false;
+    const boxes = (globe ? globeMollweideBounds : viewportMollweideBounds)(viewState, width, height);
+    // The globe's zoom runs ahead of the flat map's, so switching keeps the size shown.
+    const zoom = viewState.zoom - (globe ? GLOBE_ZOOM_BOOST : 0);
     const candidates = [...GRID_SIZES.filter(size => size >= requestedSize), OVERVIEW_SIZE];
     let fallback = { size: OVERVIEW_SIZE, keys: ["overview"], boxes };
     for (const size of candidates) {
@@ -136,7 +184,7 @@ export function resolveGrid(requestedSize, viewState, width, height, options) {
         // viewports fall back up the size ladder as before.
         const isRequested = size === requestedSize;
         if (size !== OVERVIEW_SIZE && !(anyZoom && isRequested) &&
-            viewState.zoom < LEVELS[size].minZoom) continue;
+            zoom < LEVELS[size].minZoom) continue;
         const keys = chunkKeysForBounds(boxes, size);
         fallback = { size, keys, boxes };
         if (keys.length <= MAX_VIEWPORT_REQUESTS) return fallback;

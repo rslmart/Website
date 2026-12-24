@@ -4,10 +4,15 @@ import { MapView } from "@deck.gl/core";
 import { SolidPolygonLayer } from "@deck.gl/layers";
 import { AttributionControl, Map as MapboxMap } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
+import MapGlobeSwitch, {
+    GLOBE_CONTROLLER, GLOBE_DATA_PROPS, GLOBE_VIEW, globeBackgroundLayers, GlobeCredit,
+    toGlobeViewState, toMapViewState,
+} from "../components/globe";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
+import { useViewport } from "../hooks/useViewport";
 import {
-    colorForCell, DENSITY_BANDS, GRID_SIZES, loadGrid, NO_DATA_COLOR, YEAR,
+    colorForCell, DENSITY_BANDS, globeViewport, GRID_SIZES, isNearSide, loadGrid, NO_DATA_COLOR, YEAR,
 } from "./grid";
 import "./population.css";
 
@@ -27,6 +32,8 @@ const MAP_VIEW = new MapView({ repeat: true });
 const EMPTY_PARTS = [];
 const HEIGHT_PER_DENSITY = 0.35;
 const LOAD_DELAY_MS = 30;
+const VIEW_KEYS = ["longitude", "latitude", "zoom", "pitch", "bearing"];
+const centreOf = polygon => [0, 1].map(axis => polygon.reduce((sum, point) => sum + point[axis], 0) / polygon.length);
 const formatNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 function formatEstimate(value) {
@@ -75,6 +82,11 @@ export default function Population() {
     const [hovered, setHovered] = useState(null);
     const [selected, setSelected] = useState(null);
     const [result, setResult] = useState(null);
+    const [mode, setMode] = useState("map");
+    const globe = mode === "globe";
+    // The flat map's tilt and rotation, kept while the globe is up.
+    const flatView = useRef(INITIAL_VIEW);
+    const { isMobile } = useViewport();
     const deck = useRef(null);
     const mapElement = useRef(null);
     const cache = useRef(new Map());
@@ -107,7 +119,7 @@ export default function Population() {
         setResult(null);
         setHovered(null);
         const timer = window.setTimeout(() => {
-            loadGrid(requestedSize, viewState, dimensions.width, dimensions.height, cache.current, request.signal, { anyZoom })
+            loadGrid(requestedSize, viewState, dimensions.width, dimensions.height, cache.current, request.signal, { anyZoom, globe })
                 .then(data => {
                     if (!request.signal.aborted) setResult({ ...data, requestedSize, sequence });
                 }, () => {
@@ -118,13 +130,24 @@ export default function Population() {
             window.clearTimeout(timer);
             request.abort();
         };
-    }, [requestedSize, viewState, dimensions, anyZoom]);
+    }, [requestedSize, viewState, dimensions, anyZoom, globe]);
 
+    // A column past the globe's edge would poke up from behind it, so it goes
+    // whole once the centre of its footprint turns away.
+    const shown = useMemo(() => {
+        if (!globe || !extruded || !dimensions) return parts;
+        const viewport = globeViewport(viewState, dimensions.width, dimensions.height);
+        return parts.filter(part => isNearSide(viewport, centreOf(part.polygon)));
+    }, [parts, globe, extruded, viewState, dimensions]);
     const highlightedObjectIndex = inspected
-        ? parts.findIndex(part => part.cell.id === inspected.id) : -1;
-    const layers = useMemo(() => [new SolidPolygonLayer({
+        ? shown.findIndex(part => part.cell.id === inspected.id) : -1;
+    // Dark in both themes, like the flat basemap.
+    const background = useMemo(() => (globe ? globeBackgroundLayers("dark") : []), [globe]);
+    const layers = useMemo(() => [...background, new SolidPolygonLayer({
+        // Columns hide each other by depth; flat squares are cut at the horizon.
+        ...(globe && !extruded ? GLOBE_DATA_PROPS : {}),
         id: "population-grid",
-        data: parts,
+        data: shown,
         getPolygon: part => part.polygon,
         getFillColor: part => colorForCell(part.cell),
         getElevation: part => (part.cell.density ?? 0) * HEIGHT_PER_DENSITY,
@@ -135,10 +158,32 @@ export default function Population() {
         pickable: true,
         highlightedObjectIndex,
         highlightColor: [255, 255, 255, 105],
-    })], [parts, extruded, height, opacity, highlightedObjectIndex]);
+    })], [background, shown, globe, extruded, height, opacity, highlightedObjectIndex]);
+
+    // Keeps the settings, selected cell and place.
+    function switchMode(next) {
+        setMode(next);
+        setHovered(null);
+        if (next === "globe") {
+            flatView.current = viewState;
+            setViewState(toGlobeViewState(viewState));
+            return;
+        }
+        const { longitude, latitude, zoom } = toMapViewState(viewState, mapElement.current.clientHeight || dimensions.height);
+        setViewState({
+            ...INITIAL_VIEW,
+            longitude,
+            latitude,
+            zoom: Math.max(zoom, INITIAL_VIEW.minZoom),
+            pitch: extruded ? flatView.current.pitch || 38 : 0,
+            bearing: flatView.current.bearing,
+            maxPitch: extruded ? 60 : 0,
+        });
+    }
 
     function changeView(use3D) {
         setExtruded(use3D);
+        if (globe) return;
         setViewState(previous => ({ ...previous, pitch: use3D ? 38 : 0, maxPitch: use3D ? 60 : 0 }));
     }
 
@@ -152,23 +197,32 @@ export default function Population() {
     return (
         <main className="population-page">
             <HomeButton />
-            <section ref={mapElement} className="population-map" aria-label="Global population density map" onClick={pickTouchCell}>
+            <section ref={mapElement} className="population-map" aria-label="Global population density map" data-view-mode={mode} onClick={pickTouchCell}>
+                <MapGlobeSwitch mode={mode} onChange={switchMode} isMobile={isMobile} />
+                {/* Remounted per mode: deck.gl mis-draws when the view type changes in place. */}
                 <DeckGL
+                    key={mode}
                     ref={deck}
-                    views={MAP_VIEW}
+                    views={globe ? GLOBE_VIEW : MAP_VIEW}
                     viewState={viewState}
                     onViewStateChange={event => {
+                        const moved = VIEW_KEYS.some(key => event.viewState[key] !== viewState[key]);
                         setViewState(event.viewState);
-                        setSelected(null);
+                        // A newly mounted map reports its view once without moving it.
+                        if (moved) setSelected(null);
                     }}
-                    controller={{ dragRotate: extruded, touchRotate: extruded, inertia: false, doubleClickZoom: false }}
+                    controller={{
+                        ...(globe ? GLOBE_CONTROLLER : { dragRotate: extruded, touchRotate: extruded }),
+                        inertia: false,
+                        doubleClickZoom: false,
+                    }}
                     layers={layers}
                     onHover={({ object }) => setHovered(object?.cell.id ?? null)}
                     onClick={({ object }, event) => {
                         if (event?.pointerType !== "touch") setSelected(object?.cell.id ?? null);
                     }}
                 >
-                    {MAPBOX_TOKEN && (
+                    {MAPBOX_TOKEN && !globe && (
                         <MapboxMap
                             reuseMaps
                             mapboxAccessToken={MAPBOX_TOKEN}
@@ -236,6 +290,9 @@ export default function Population() {
                         <label><input type="radio" name="population-view" checked={!extruded} onChange={() => changeView(false)} /> Flat</label>
                         <label><input type="radio" name="population-view" checked={extruded} onChange={() => changeView(true)} /> 3D</label>
                     </fieldset>
+                    {globe && extruded && (
+                        <p className="population-resolution">The globe can’t tilt; 3D heights show towards its edge.</p>
+                    )}
                     <label className="population-range">
                         <span>Opacity</span>
                         <output>{opacity}%</output>
@@ -267,6 +324,7 @@ export default function Population() {
                     {" "}<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
                     Global aggregation and reprojection for display.
                 </p>
+                {globe && <div className="population-credit"><GlobeCredit /></div>}
             </aside>
         </main>
     );

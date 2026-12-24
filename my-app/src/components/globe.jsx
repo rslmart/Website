@@ -148,7 +148,7 @@ export const GLOBE_VIEW = new SteadyGlobeView({resolution: GLOBE_RESOLUTION});
 
 // Switching keeps the centre. The globe is drawn a little closer than the flat
 // map, so the default views fill the screen instead of floating small in it.
-const GLOBE_ZOOM_BOOST = 0.5;
+export const GLOBE_ZOOM_BOOST = 0.5;
 const place = ({longitude, latitude}, zoom) => ({longitude, latitude, zoom, pitch: 0, bearing: 0});
 
 export function toGlobeViewState(mapViewState) {

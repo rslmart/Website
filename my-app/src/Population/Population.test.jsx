@@ -3,11 +3,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { lastDeckProps } from "../test/mocks/deckglReact";
 import { server } from "../test/networkGuard";
 import Population from "./Population";
 import { colorForCell } from "./grid";
+
+// The globe's viewport maths is deck.gl's own.
+vi.unmock("@deck.gl/core");
 
 const cells = [[0, 0, 125.25], [1, 0, 0], [2, 0, null]];
 const layer = () => lastDeckProps.current.layers[0].props;
@@ -110,4 +113,44 @@ it("toggles requested grid at any zoom and restores minZoom gating", async () =>
         expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "10");
     });
     expect(screen.getByText("Showing 10 km squares. Zoom in for smaller squares.")).toBeVisible();
+});
+
+it("keeps the selected cell on the globe and drops columns past its edge", async () => {
+    // One cell at 0,0 and one 18,000 km west of it, behind a globe centred near 0.
+    server.use(http.get(/\/population\/.*/, () => HttpResponse.json({ size: 200, cells: [[0, 0, 100], [-89, 0, 100]] })));
+    const user = userEvent.setup();
+    render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
+    const grid = () => lastDeckProps.current.layers.find(found => found.id === "population-grid").props;
+    const move = viewState => act(() => lastDeckProps.current.onViewStateChange({
+        viewState: { longitude: 0, latitude: 0, zoom: 2, pitch: 0, bearing: 0, ...viewState },
+    }));
+    await screen.findByText("Select a cell to inspect it.");
+    move();
+    await screen.findByText("Select a cell to inspect it.");
+    act(() => lastDeckProps.current.onClick({ object: grid().data[0] }));
+    await user.click(screen.getByRole("button", { name: "Globe" }));
+
+    const readout = screen.getByRole("region", { name: /population.*map/ });
+    await within(readout).findByText("200 km cell · 2020");
+    expect(screen.queryByTestId("mock-map")).toBeNull();
+    expect(screen.getByText(/made with Natural Earth/)).toBeVisible();
+    // The newly mounted globe reports its view without moving it.
+    act(() => lastDeckProps.current.onViewStateChange({ viewState: lastDeckProps.current.viewState }));
+    expect(within(readout).getByText("200 km cell · 2020")).toBeVisible();
+    // Flat squares are cut at the horizon by the shader, without writing depth.
+    expect(grid().parameters.depthWriteEnabled).toBe(false);
+    expect(grid().extensions).toHaveLength(1);
+    expect(grid().data).toHaveLength(2);
+
+    await user.click(screen.getByRole("radio", { name: "3D" }));
+    expect(screen.getByText(/The globe can’t tilt/)).toBeVisible();
+    await within(readout).findByText("200 km cell · 2020");
+    expect(grid().parameters).toBeUndefined();
+    expect(grid().data.map(part => part.cell.id)).toEqual(["200km_0_0"]);
+    // A pick of the ocean has no object.
+    act(() => lastDeckProps.current.onClick({ layer: lastDeckProps.current.layers[0] }));
+    expect(within(readout).getByText("Select a cell to inspect it.")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    expect(lastDeckProps.current.viewState).toMatchObject({ zoom: 2, pitch: 38, maxPitch: 60, minZoom: 1, maxZoom: 14 });
 });

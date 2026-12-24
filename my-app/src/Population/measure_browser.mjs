@@ -141,7 +141,7 @@ async function run(width, height, mobile, sample) {
     await page.screenshot({ path: path.join(output, `detail-${width}-${sample}.png`), fullPage: true });
 
     // At the current detailed zoom every requested width can display natively.
-    const slider = page.getByRole("slider", { name: "Equal-area grid width" });
+    const slider = page.getByRole("slider", { name: "Grid size" });
     await slider.focus();
     await page.keyboard.press("Home");
     for (let attempt = 0; attempt < 10 && await readout.getAttribute("data-displayed-size") !== "1"; attempt += 1) {
