@@ -806,7 +806,8 @@ class RoyalTree extends Component {
       const x = saved ? saved.x : node.position('x');
       const y = placed && Number.isFinite(placed.y) ? placed.y : (saved ? saved.y : 0);
       node.position({ x, y });
-      if (placed && node.data('type') !== 'marriage') {
+      // A fallback year only gives the portrait somewhere to stand, so no bar.
+      if (placed && placed.source !== 'fallback' && node.data('type') !== 'marriage') {
         people.push({
           id: node.id(),
           x,

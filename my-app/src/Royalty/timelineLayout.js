@@ -403,7 +403,7 @@ export function assignTimelineY(nodes, edges) {
 const LIFESPAN_GAP = 9;
 const LIFESPAN_LANE = 11;
 const LIFESPAN_LANES = 4;
-const LIVING_MAX_AGE = 110;
+const MAX_AGE = 110;
 
 // The year of death, or the middle of the decade when only that is known.
 function deathYear(value) {
@@ -421,17 +421,19 @@ function deathYear(value) {
  *   birth is the year the person is placed at; death is the raw record value.
  * @param {number} thisYear the end of the bar for someone still living.
  * @returns {Array<{id, x, y1, y2, dashed: boolean}>} x is relative to the person, so the bar
- *   follows a dragged portrait. No bar when the end is unknown.
+ *   follows a dragged portrait. No bar when the end is unknown
+ *   or the life would be impossibly long.
  */
 export function lifespanBars(people, thisYear = new Date().getFullYear()) {
   const placed = [];
   const columns = new Map();
   [...people].sort((a, b) => a.birth - b.birth).forEach((person) => {
     let end = person.death ? deathYear(person.death) : null;
-    if (!person.death && !person.imputed && thisYear - person.birth <= LIVING_MAX_AGE) {
+    if (!person.death && !person.imputed && thisYear - person.birth <= MAX_AGE) {
       end = { year: thisYear, approximate: false };
     }
-    if (!end || end.year <= person.birth) return;
+    // A longer life than that means one of the two years is wrong.
+    if (!end || end.year <= person.birth || end.year - person.birth > MAX_AGE) return;
     const y1 = person.birth * TIMELINE_PX_PER_YEAR;
     const y2 = end.year * TIMELINE_PX_PER_YEAR;
     // Step outwards past the bars of others in the same column, such as a father

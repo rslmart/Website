@@ -240,9 +240,10 @@ describe('timeline year assignment', () => {
       at('father', 1500, year('1560')),
       at('son', 1530, year('1590')),
       at('decade', 969, year('1014', 8), { imputed: true }),
-      at('bce', -1400, year('-1370', 8)),
+      at('bce', -1420, year('-1370', 8)),
       at('unknown', 1700, undefined),
       at('century', 1700, year('1701', 7)),
+      at('impossible', 1143, year('1569'), { imputed: true }),
       at('living', 1980, undefined),
     ], 2026).map((bar) => [bar.id, bar]));
     expect(Object.keys(bars).sort()).toEqual(['bce', 'decade', 'father', 'living', 'son']);
