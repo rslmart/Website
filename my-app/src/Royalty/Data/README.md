@@ -7,7 +7,9 @@ come from the Wikidata Query Service
 stored as kind `wdqs`. The walk projects a single best-rank QID into a
 father, mother or child link and leaves a tie explicit. Dates reach the page
 as `{time, precision}`. Kind `person` rows stay, and `parse_person` is still
-the legacy parser used when a row is refreshed through `wbgetentities`.
+the legacy parser used when a row is refreshed through `wbgetentities`, and
+for the image, places and occupation of a person the walk keeps who has no
+`person` row yet.
 Labels try WDQS first and fall back to `wbgetentities` when WDQS does not
 answer. Portraits come from Wikimedia Commons.
 
@@ -212,7 +214,7 @@ summary):
 | `lists` (only if a list is missing, or `--lists`) | `GetListOfMonarchs.get_monarch_lists` | Wikipedia + Wikidata | `data/monarch_list.json` |
 | `refetch-conflicts` (only with `--refresh-conflicts`) | `cli.refresh_conflicts` | Wikidata | store |
 | `revision-check`, `refetch` (only with `--refresh`/`--since`) | `cli.refresh` | Wikidata `props=info` | store |
-| `traverse:<M>` per requested tree | `graph.traverse_tree` | WDQS facts query for people not in the store; after the walk, the dates query and the positions query in batches of 400 for the people the tree kept. The walk does not fetch inverse edges. `wbgetentities` only if a label query fails | store: kind `wdqs` (kind `person` is left in place), the tree's paths, ancestors and member set |
+| `traverse:<M>` per requested tree | `graph.traverse_tree` | WDQS facts query for people not in the store; after the walk, the dates query and the positions query in batches of 400 for the people the tree kept. The walk does not fetch inverse edges. Then `wbgetentities` (50 per request) for kept people with no `person` row, for image, places and occupation. `wbgetentities` for labels only if a label query fails | store: kind `wdqs`, kind `person` for kept people who had none (existing `person` rows are left in place), the tree's paths, ancestors and member set |
 | `combine` (every stored tree) | `build.combine` | WDQS labels, then `wbgetentities` if WDQS does not answer | nothing yet |
 | `write-combined` | `build.write_combined` | | `data/monarchy_data.json`, `monarchy_family_trees.json`, `monarchy_ancestors.json` |
 | `houses` | `BuildHouses.build_houses` | | `data/houses.json` |
@@ -250,11 +252,10 @@ table, so the Kievan Rus list misses him.
 **Adding a tree to a stale store.** `build` rewrites the combined files from
 every tree in the store, so on a store that predates hand-checked corrections it
 would undo them. Build the new trees with `--data-dir` and `--out-dir` pointing
-at a scratch copy of the store and the committed combined files. The walk's
-WDQS facts query carries no image, places or occupation, so refetch the people
-who have no `person` row through `wbgetentities` (`graph.Retriever._fetch`, the
-`--refresh` path) and rebuild those trees `--offline`. Then copy only
-the new trees' lists, succession paths, ancestors and the people new to the
+at a scratch copy of the store and the committed combined files. The online
+build also fetches the image, places and occupation of kept people who have no
+`person` row (`Retriever.attach_display_fields`), so no separate backfill is
+needed. Then copy only the new trees' lists, succession paths, ancestors and the people new to the
 pool into the committed combined files (an existing person keeps the committed
 record) and run `split`. `validate.py diff` must show no change to an existing
 monarchy payload; house payloads may gain members.

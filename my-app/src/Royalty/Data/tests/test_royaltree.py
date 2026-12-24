@@ -316,7 +316,7 @@ def test_walk_does_not_call_the_live_inverse_lookup(tmp_path, monkeypatch):
         assert calls == []
 
 
-def test_walk_sends_facts_then_dates_and_positions_once(tmp_path, monkeypatch):
+def test_walk_sends_facts_then_dates_and_positions_once(tmp_path, monkeypatch, fake_http):
     calls = []
     inverse = []
 
@@ -347,9 +347,16 @@ def test_walk_sends_facts_then_dates_and_positions_once(tmp_path, monkeypatch):
     monkeypatch.setattr(graph.wdqs, "fetch_typed", fake_fetch)
     monkeypatch.setattr(graph.wdqs, "fetch_inverse", lambda qids, **kwargs: inverse.append(list(qids)))
     monkeypatch.setattr(graph.wdqs, "fetch_labels", lambda qids, **kwargs: {})
+    q1 = entity(person("Q1"), rev=7)
+    q1["claims"]["P18"] = [{"mainsnak": {"datavalue": {"value": "Q1.jpg"}}}]
+    fake_http.entities["Q1"] = q1
     with Store(str(tmp_path)) as store:
         artefacts = graph.traverse_tree("Alpha", ["Q1", "Q2"], store, offline=False, counters=Counter())
         stored = store.get("wdqs", ["Q1"])["Q1"]
+        legacy = store.get("person", ["Q1"])["Q1"]
+    # Display fields: one wbgetentities call for the kept people with no legacy row.
+    assert [c["params"]["ids"] for c in fake_http.calls] == ["Q1|Q2"]
+    assert legacy["image"] == ["Q1.jpg"]
     assert [groups for groups, _qids in calls] == [("facts",), ("dates", "positions")]
     assert calls[0][1] == ["Q1", "Q2"]
     assert calls[1][1] == ["Q1", "Q2"]

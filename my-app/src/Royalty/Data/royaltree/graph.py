@@ -7,8 +7,9 @@ missing people with the facts query only. A frontier is one ``VALUES`` batch,
 capped at 400, and usually smaller, so that is one request. After succession
 and the ancestor walk, the dates query and the positions query run once, in
 batches of 400, over the people the tree kept. Offline, a missing person
-counts as absent. The legacy person refresh still uses 50-ID ``wbgetentities``
-batches. The walk does not.
+counts as absent. The walk itself never calls ``wbgetentities``. Afterwards,
+kept people with no legacy ``person`` row get one from 50-ID ``wbgetentities``
+batches, for the image, places and occupation the WDQS queries do not carry.
 """
 
 from royaltree import http, wdqs, wikidata
@@ -179,6 +180,27 @@ class Retriever:
         for qid, rec in merged.items():
             self.cache[qid] = wdqs.merge_person(rec, legacy.get(qid))
 
+    def attach_display_fields(self):
+        """Legacy ``wbgetentities`` rows for kept people who have none yet.
+
+        The facts, dates and positions queries carry no image, places or
+        occupation. The legacy row does, and ``merge_person`` keeps those
+        fields under the typed ones, so a new person gets them on the first
+        build. 50 IDs per request. Offline runs leave the store as it is.
+        """
+        if self.offline:
+            return
+        qids = self._kept()
+        have = self.store.info("person", qids)
+        need = [qid for qid in qids if qid not in have]
+        if not need:
+            return
+        self._fetch(need)
+        typed = self.store.get(wdqs.KIND, need)
+        legacy = self.store.get("person", need)
+        for qid in need:
+            self.cache[qid] = wdqs.merge_person(typed.get(qid), legacy.get(qid))
+
     def attach_missing_labels(self):
         """English labels for typed rows that do not have one yet.
 
@@ -315,6 +337,7 @@ def traverse_tree(monarchy, monarch_ids, store, offline, counters, fresh_members
     if settings:
         artefacts["ancestors"] = gather_ancestors(monarch_ids, retriever, *settings)
     retriever.attach_dates_and_positions()
+    retriever.attach_display_fields()
     retriever.attach_missing_labels()
     touched = {q for q in retriever.touched if retriever.present(q)}
     if not fresh_membership:
