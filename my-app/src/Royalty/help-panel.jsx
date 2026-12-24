@@ -13,8 +13,10 @@ function HelpPanel({ open, onOpen, onClose, fabPosition = { bottom: 20, left: 20
         >
             <p style={{ marginTop: 8, color: "var(--color-text-muted)" }}>
                 The chart opens on England. Circles are people, reconstructed from Wikidata.
-                A small dot is a marriage: the lines into it are the spouses, and the line out
-                of it is their child. When only one parent is on the chart, the line runs
+                A line with two linked rings joins a married couple, men on the left and women on
+                the right where the tree allows, and the arrows out of the rings lead to their
+                children. A plain dot joins parents with no marriage on record. A line over the top
+                of someone leads to a further husband or wife. When only one parent is on the chart, the line runs
                 straight from that parent to the child. A sibling line is drawn only when two
                 people do not already share a parent on the chart. Gold arrows, while Show
                 succession is on, trace the crown from ruler to ruler. They are not blood

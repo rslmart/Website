@@ -27,6 +27,10 @@ function getMarriageName(father, mother) {
   return [father, mother].sort().join('');
 }
 
+function isSpouse(person, id) {
+  return Array.isArray(person.spouse) && person.spouse.includes(id);
+}
+
 function getMarriageLabel(father, mother) {
   return [father, mother].sort().join(' + ');
 }
@@ -172,6 +176,7 @@ export function convertToChart(
             id: marriageName,
             label: getMarriageLabel(person.label, spouse.label),
             type: 'marriage',
+            married: true,
           });
           nodeSet.add(marriageName);
 
@@ -179,11 +184,13 @@ export function convertToChart(
           edges.push({
             source: person.id,
             target: marriageName,
+            couple: true,
             style: { stroke: SEX_COLORS[person["sex or gender"]] }
           });
           edges.push({
             source: spouseId,
             target: marriageName,
+            couple: true,
             style: { stroke: SEX_COLORS[spouse["sex or gender"]] }
           });
         }
@@ -203,6 +210,8 @@ export function convertToChart(
           id: marriageName,
           label: getMarriageLabel(data[motherId].label, data[fatherId].label),
           type: 'marriage',
+          // Parents with no recorded marriage get a plain dot, not the rings.
+          married: isSpouse(data[motherId], fatherId) || isSpouse(data[fatherId], motherId),
         });
         nodeSet.add(marriageName);
 
@@ -210,11 +219,13 @@ export function convertToChart(
         edges.push({
           source: motherId,
           target: marriageName,
+          couple: true,
           style: { stroke: SEX_COLORS.female }
         });
         edges.push({
           source: fatherId,
           target: marriageName,
+          couple: true,
           style: { stroke: SEX_COLORS.male }
         });
       }

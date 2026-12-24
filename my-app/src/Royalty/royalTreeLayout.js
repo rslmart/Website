@@ -21,14 +21,14 @@ cytoscape.use(dagre);
 // these (dagre is given each node's outer box), so the page spreads them into
 // its own style and the headless layout graph uses the same values.
 export const PERSON_SIZE_STYLE = { width: 80, height: 100, 'border-width': 5, padding: '10px' };
-export const MARRIAGE_SIZE_STYLE = { width: 5, height: 5, 'border-width': 2 };
+// `padding` is set because the page's person padding would otherwise apply.
+export const MARRIAGE_SIZE_STYLE = { width: 24, height: 24, 'border-width': 2, padding: '0px' };
 // Larger than a person, same border width. The page draws monarchs at this
 // size too, so dagre leaves room and bodies do not overlap. Shape and the
 // crown glyph are paint-only; they are not part of the layout box.
 // Wider than a person, same height. A taller body dropped the couple-layout
-// height saving under 35%, and a wider one overlaps the marriage mark: the
-// mark sits 75px from a spouse centre and padding makes the body wider than
-// the style width. The ellipse and the crown glyph carry the rest of the cue.
+// height saving under 35%. The ellipse and the crown glyph carry the rest of
+// the cue.
 export const MONARCH_SIZE_STYLE = { width: 90, height: 100, 'border-width': 5, padding: '10px' };
 
 const LAYOUT_STYLE = [
@@ -40,9 +40,9 @@ const LAYOUT_STYLE = [
 export const DAGRE_OPTIONS = { nodeSep: 50, rankSep: 100 };
 
 // Center distance between a person and the next person in a couple row.
-// Person bodies are 80px and labels 120px, so 150 leaves a gap for the
-// marriage mark and keeps the label boxes apart.
-export const COUPLE_PITCH = 150;
+// Bodies are up to 120px wide with padding and border, and the marriage mark is
+// about 26px, so 220 leaves about 40px of visible line on each side of the mark.
+export const COUPLE_PITCH = 220;
 
 // dagre 0.8.5's network-simplex ranker recomputes every cut value on every
 // pivot, so it grows roughly quadratically: ~0.16s for England (261 nodes),
@@ -90,6 +90,7 @@ export function toLayoutElements(elements) {
       if (d.label) data.label = d.label;
       if (d.band != null) data.band = d.band;
       if (d.monarch) data.monarch = true;
+      if (d['sex or gender']) data.sex = d['sex or gender'];
       out.push({ group: 'nodes', data });
     } else if (d.relation !== 'succession' && !d.crossBand) {
       out.push({ group: 'edges', data: { source: d.source, target: d.target } });
@@ -154,27 +155,26 @@ export function compareSpouses(a, b) {
   return byName || String(a.id).localeCompare(String(b.id));
 }
 
-// Horizontal row for one couple cluster. Index 0 sits on the right of the hub
-// (nearest), index 1 on the left, index 2 further right, and so on. The
-// marriage mark sits halfway between that spouse and the person toward the hub.
+// Men stand on the left of a couple and women on the right, so a woman's
+// husbands go to her left and everyone else's spouses go to the right.
+export function spousesGoLeft(hubSex, spouseSexes) {
+  if (hubSex === 'female') return true;
+  return hubSex !== 'male' && spouseSexes.length > 0 && spouseSexes.every(sex => sex === 'male');
+}
+
+// Horizontal row for one couple cluster: the hub, then the spouses outwards on
+// one side, the first one nearest. The marriage mark sits halfway between that
+// spouse and the person toward the hub.
 // Offsets are relative to the row's center. Width is the row's body width.
-export function coupleOffsets(hubId, orderedSpouseIds, marriageIdBySpouse) {
+export function coupleOffsets(hubId, orderedSpouseIds, marriageIdBySpouse, left = false) {
   const x = new Map();
   x.set(hubId, 0);
-  const right = [];
-  const left = [];
-  orderedSpouseIds.forEach((id, i) => (i % 2 === 0 ? right : left).push(id));
-  const place = (ids, sign) => {
-    ids.forEach((id, i) => {
-      const px = sign * (i + 1) * COUPLE_PITCH;
-      x.set(id, px);
-      const prev = i === 0 ? hubId : ids[i - 1];
-      const mid = marriageIdBySpouse.get(id);
-      if (mid) x.set(mid, (x.get(prev) + px) / 2);
-    });
-  };
-  place(right, 1);
-  place(left, -1);
+  const step = left ? -COUPLE_PITCH : COUPLE_PITCH;
+  orderedSpouseIds.forEach((id, i) => {
+    x.set(id, (i + 1) * step);
+    const mid = marriageIdBySpouse.get(id);
+    if (mid) x.set(mid, (i + 0.5) * step);
+  });
   const values = [...x.values()];
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -290,7 +290,8 @@ function layoutSupernode(comp, ranker) {
     assigned.add(pid);
     members.forEach(n => { if (n.id() !== pid) assigned.add(n.id()); });
     const ordered = members.filter(n => n.id() !== pid).map(spouseRecord).sort(compareSpouses);
-    const placed = coupleOffsets(pid, ordered.map(s => s.id), markOf);
+    const left = spousesGoLeft(hub.data('sex'), ordered.map(s => cy.getElementById(s.id).data('sex')));
+    const placed = coupleOffsets(pid, ordered.map(s => s.id), markOf, left);
     kept.forEach(mid => {
       memberIds.add(mid);
       assigned.add(mid);
@@ -419,7 +420,8 @@ function componentBand(nodes) {
 function componentKey(comp, ranker, couple) {
   const parts = [couple, ranker];
   comp.nodes().forEach(n => parts.push(
-    n.id() + (n.data('type') === 'marriage' ? '*' : '') + (n.data('monarch') ? 'M' : ''),
+    n.id() + (n.data('type') === 'marriage' ? '*' : '') + (n.data('monarch') ? 'M' : '')
+        + (n.data('sex') || '').charAt(0),
   ));
   parts.push('|');
   comp.edges().forEach(e => parts.push(e.data('source') + '>' + e.data('target')));
@@ -515,6 +517,30 @@ export function packComponents(cy, result) {
       comp.nodes().shift({ x: dx, y: dy });
       xOffset += bb.w + COMPONENT_GAP;
     });
+  });
+}
+
+// A second or later spouse stands beyond the first one, so a straight line from
+// the hub to that marriage would run behind the people between. Those edges go
+// over the row instead: up from the hub, across, and down to the mark. Rows that
+// are not level (Timeline) keep straight lines.
+const BRACKET_CLEARANCE = 14;
+
+export function bracketFarSpouses(cy) {
+  cy.edges('[?couple]').removeClass('couple-far');
+  cy.nodes('[type = "marriage"]').forEach(mark => {
+    const lines = mark.incomers('edge[?couple]');
+    if (lines.length !== 2) return;
+    const reach = lines.map(e => Math.abs(e.source().position('x') - mark.position('x')));
+    const far = lines[reach[0] > reach[1] ? 0 : 1];
+    if (Math.max(...reach) < 1.5 * Math.min(...reach)) return;
+    if (lines.some(e => Math.abs(e.source().position('y') - mark.position('y')) > 1)) return;
+    const hub = far.source();
+    const rise = hub.outerHeight() / 2 + BRACKET_CLEARANCE;
+    // Distances are measured to one side of the line, so "up" flips with it.
+    const up = hub.position('x') < mark.position('x') ? -rise : rise;
+    far.data('bracket', `${up} ${up}`);
+    far.addClass('couple-far');
   });
 }
 

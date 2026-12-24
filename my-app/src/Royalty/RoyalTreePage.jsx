@@ -27,7 +27,7 @@ import {
   restoreView,
   usableFocusViewport,
 } from './focusHourglass';
-import { PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, toLayoutElements, packComponents, positionsById, assignLayoutBands, bandWidths, visibleSuccession } from './royalTreeLayout';
+import { PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, toLayoutElements, packComponents, positionsById, assignLayoutBands, bandWidths, visibleSuccession, bracketFarSpouses } from './royalTreeLayout';
 import {
   TIMELINE_PX_PER_YEAR,
   assignTimelineY,
@@ -54,6 +54,11 @@ import './RoyalTreeStyle.css';
 const EMPTY_NODE = { id: '' };
 const DEFAULT_MONARCHY = "England";
 const HELP_SEEN_KEY = "royaltyHelpSeen";
+// Two linked rings, drawn on the mark that joins a married couple.
+const RINGS_ICON = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">'
+    + '<g fill="none" stroke="#333" stroke-width="2">'
+    + '<circle cx="9" cy="12" r="4.6"/><circle cx="15" cy="12" r="4.6"/></g></svg>');
 // Views with more people than this ask before laying out: the layout takes a
 // few seconds and panning gets heavier. 9 monarchies at the default look-back
 // (2 generations) are 1,627 people; at 5 generations 2,709.
@@ -466,10 +471,45 @@ class RoyalTree extends Component {
           selector: 'node[type = "marriage"]',
           style: {
             ...MARRIAGE_SIZE_STYLE,
-            'shape': 'circle',
-            'background-color': '#888',
+            'shape': 'ellipse',
+            'background-color': '#666',
+            'background-image-crossorigin': 'null',
             'border-color': '#666',
             'label': ''  // Ensure no label
+          }
+        },
+        {
+          // Recorded marriages show two linked rings. Parents with no recorded
+          // marriage keep the plain dot above.
+          selector: 'node[type = "marriage"][?married]',
+          style: {
+            'background-color': '#fff',
+            'background-image': RINGS_ICON,
+            'background-width': '100%',
+            'background-height': '100%',
+          }
+        },
+        {
+          selector: 'node.focus-mark',
+          style: { 'width': 16, 'height': 16, 'border-width': 1 }
+        },
+        {
+          // The line joining a couple: heavier than descent, and no arrowhead,
+          // because neither person descends from the other.
+          selector: 'edge[?couple]',
+          style: {
+            'width': 3,
+            'target-arrow-shape': 'none',
+          }
+        },
+        {
+          // See bracketFarSpouses.
+          selector: 'edge.couple-far',
+          style: {
+            'curve-style': 'segments',
+            'edge-distances': 'node-position',
+            'segment-weights': '0 1',
+            'segment-distances': 'data(bracket)',
           }
         },
         {
@@ -726,6 +766,7 @@ class RoyalTree extends Component {
     const run = () => {
       if (this.layoutMode === 'timeline') this.placeTimeline(cy);
       else this.restoreGeneration(cy);
+      bracketFarSpouses(cy);
     };
     if (cy.batching()) run();
     else cy.batch(run);
@@ -1093,12 +1134,15 @@ class RoyalTree extends Component {
       if (el.data.type !== 'marriage') {
         el.classes = 'focus-on';
         applyFocusFields(el.data, pool[el.data.id] || el.data, layout, !!el.data.monarch);
+      } else {
+        el.classes = 'focus-mark';
       }
       placed.push(el);
     });
     cy.elements().remove();
     cy.add(placed);
     cy.layout({ name: 'preset', fit: false, animate: false }).run();
+    bracketFarSpouses(cy);
     const bounds = cy.elements().boundingBox({ includeLabels: true });
     const fit = fitHourglassViewport(bounds, usable);
     cy.viewport(fit);

@@ -8,7 +8,7 @@ describe('RoyalTree help copy', () => {
         render(<HelpPanel open onOpen={() => {}} onClose={() => {}} />);
         const dialog = screen.getByRole('dialog');
         expect(dialog).toHaveTextContent(/opens on England/);
-        expect(dialog).toHaveTextContent(/small dot is a marriage/);
+        expect(dialog).toHaveTextContent(/two linked rings joins a married couple/);
         expect(dialog).toHaveTextContent(/sibling line is drawn only when/);
         expect(dialog).toHaveTextContent(/not blood relationships/);
         expect(dialog).toHaveTextContent(/Monarchs only/);

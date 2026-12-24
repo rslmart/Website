@@ -48,7 +48,7 @@ const PAGE_STYLE = [
 const OLD_PAGE_STYLE = [
   { selector: 'node', style: { shape: 'rectangle', width: 80, height: 100, 'border-width': 5, padding: '10px', label: 'data(label)' } },
   { selector: 'node[?monarch]', style: { ...MONARCH_SIZE_STYLE, label: 'data(label)' } },
-  { selector: 'node[type = "marriage"]', style: { width: 5, height: 5, 'border-width': 2 } },
+  { selector: 'node[type = "marriage"]', style: { width: 24, height: 24, 'border-width': 2, padding: '0px' } },
 ];
 
 // The pre-worker algorithm: dagre run in place on each bloodline component.

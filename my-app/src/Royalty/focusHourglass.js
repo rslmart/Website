@@ -6,6 +6,8 @@
 //
 // The focused person itself is the React state key `focusedPersonId`.
 
+import { spousesGoLeft } from './royalTreeLayout';
+
 export const FOCUS_STATE_KEY = 'focusedPersonId';
 export const DEFAULT_FOCUS_UP = 3;
 export const DEFAULT_FOCUS_DOWN = 2;
@@ -293,8 +295,10 @@ export function layoutHourglass(pool, model, usable) {
     const spouses = spouseIds(pool[id], pool)
       .filter((sid) => side.has(sid) && genOf(sid) === genOf(id))
       .sort((a, b) => String(pool[a].label || a).localeCompare(String(pool[b].label || b)));
-    const leftCount = Math.floor(spouses.length / 2);
-    return [...spouses.slice(0, leftCount), id, ...spouses.slice(leftCount)];
+    const sexOf = (pid) => pool[pid]['sex or gender'];
+    return spousesGoLeft(sexOf(id), spouses.map(sexOf))
+      ? [...spouses.reverse(), id]
+      : [id, ...spouses];
   };
   const bloodParents = (id) => {
     const g = genOf(id);
@@ -440,7 +444,9 @@ export function layoutHourglass(pool, model, usable) {
   };
 }
 
-// Marriage dots sit on the same row as the couple, halfway between them.
+// Marriage marks sit on the same row as the couple, halfway between them. When
+// someone stands between the two, the mark goes beside the spouse with fewer
+// marriages, so it never lands on a person.
 export function placeMarriageNodes(positions, nodes, edges) {
   const marriages = new Set((nodes || []).filter((node) => node.type === 'marriage').map((node) => node.id));
   const incoming = new Map();
@@ -450,7 +456,23 @@ export function placeMarriageNodes(positions, nodes, edges) {
     list.push(edge.source);
     incoming.set(edge.target, list);
   }
+  const marriageCount = new Map();
+  for (const sources of incoming.values()) {
+    for (const source of sources) marriageCount.set(source, (marriageCount.get(source) || 0) + 1);
+  }
+  const people = [...positions.values()];
   for (const [id, sources] of incoming) {
+    if (sources.length === 2) {
+      const [hub, outer] = [...sources].sort((a, b) => marriageCount.get(b) - marriageCount.get(a))
+        .map((source) => positions.get(source));
+      const between = people.filter((point) => point.y === hub.y && outer.y === hub.y
+        && (point.x - hub.x) * (point.x - outer.x) < 0);
+      if (between.length) {
+        const near = between.reduce((a, b) => (Math.abs(b.x - outer.x) < Math.abs(a.x - outer.x) ? b : a));
+        positions.set(id, { x: (near.x + outer.x) / 2, y: outer.y });
+        continue;
+      }
+    }
     const pts = sources.map((source) => positions.get(source)).filter(Boolean);
     if (!pts.length) continue;
     positions.set(id, {

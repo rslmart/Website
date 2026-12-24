@@ -10,8 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import cytoscape from 'cytoscape';
 import { convertToChart, mergeMonarchies, DEFAULT_BRIDGE_OPTIONS } from './RoyalTreeUtils';
 import {
-  assignLayoutBands, bandWidths, clearLayoutCache, compareSpouses, coupleOffsets, layoutGraph,
-  packComponents, PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, positionsById,
+  assignLayoutBands, bandWidths, bracketFarSpouses, clearLayoutCache, compareSpouses, coupleOffsets, layoutGraph,
+  packComponents, PERSON_SIZE_STYLE, MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, positionsById, spousesGoLeft,
   toLayoutElements, visibleSuccession,
 } from './royalTreeLayout';
 
@@ -180,7 +180,7 @@ function coupleReport(cy, hub, spouses, data) {
   return { row, children, order, markOverlap, hubX: cy.getElementById(hub).position('x') };
 }
 
-// Nearest spouse on the right, the next on the left, then further right, and so on.
+// Both hubs here are men: the husband, then his wives in order.
 function expectedLeftToRight(hubId, spouseIds, data) {
   const ordered = spouseIds.map(id => ({
     id,
@@ -188,10 +188,7 @@ function expectedLeftToRight(hubId, spouseIds, data) {
     dob: data[id]['date of birth'],
     marriageYear: data[id].marriageYear,
   })).sort(compareSpouses);
-  const right = [];
-  const left = [];
-  ordered.forEach((s, i) => (i % 2 === 0 ? right : left).push(s.id));
-  return [...left.reverse(), hubId, ...right];
+  return [hubId, ...ordered.map(s => s.id)];
 }
 
 const NINE = ['England', 'France', 'Germany', 'Austria', 'Spain', 'Holy_Roman_Empire', 'Bavaria', 'Bohemia', 'Hungary'];
@@ -201,19 +198,40 @@ const RECORDED_LAYOUT_MS = 2400;
 describe('couple and band layout', () => {
   beforeEach(() => clearLayoutCache());
 
-  it('places a three-spouse row with marks between people', () => {
-    const { offsets } = coupleOffsets('H', ['S1', 'S2', 'S3'], new Map([['S1', 'M1'], ['S2', 'M2'], ['S3', 'M3']]));
-    const xs = Object.fromEntries([...offsets.entries()]);
-    // Nearest (S1) on the right, S2 on the left, S3 further right.
-    expect(xs.S2).toBeLessThan(xs.H);
-    expect(xs.H).toBeLessThan(xs.S1);
-    expect(xs.S1).toBeLessThan(xs.S3);
-    expect(xs.M2).toBeGreaterThan(xs.S2);
-    expect(xs.M2).toBeLessThan(xs.H);
-    expect(xs.M1).toBeGreaterThan(xs.H);
-    expect(xs.M1).toBeLessThan(xs.S1);
-    expect(xs.M3).toBeGreaterThan(xs.S1);
-    expect(xs.M3).toBeLessThan(xs.S3);
+  it('puts men on the left and women on the right, with marks between people', () => {
+    const marks = new Map([['S1', 'M1'], ['S2', 'M2']]);
+    const order = (left) => [...coupleOffsets('H', ['S1', 'S2'], marks, left).offsets]
+        .sort((a, b) => a[1] - b[1]).map(([id]) => id);
+    expect(order(spousesGoLeft('male', ['female', 'female']))).toEqual(['H', 'M1', 'S1', 'M2', 'S2']);
+    expect(order(spousesGoLeft('female', ['male', 'male']))).toEqual(['S2', 'M2', 'S1', 'M1', 'H']);
+    expect(spousesGoLeft(undefined, ['male'])).toBe(true);
+    expect(spousesGoLeft(undefined, ['female'])).toBe(false);
+  });
+
+  it('leaves room for the line and takes later marriages over the row', () => {
+    const { cy } = place(['England'], 'supernode');
+    bracketFarSpouses(cy);
+    const line = (id) => cy.getElementById(marriageId(HENRY, id)).incomers('edge')
+        .filter(e => e.source().id() === HENRY);
+    const far = WIVES.map(([id]) => line(id).hasClass('couple-far'));
+    expect(far.filter(Boolean).length).toBe(2);
+    let couples = 0;
+    let manLeft = 0;
+    cy.nodes('[type = "marriage"]').forEach(mark => {
+      const [a, b] = mark.incomers('edge').sources().toArray();
+      if (!b || Math.abs(a.position('y') - b.position('y')) > 1) return;
+      const man = [a, b].find(n => n.data('sex or gender') === 'male');
+      const woman = [a, b].find(n => n.data('sex or gender') === 'female');
+      if (!man || !woman || Math.abs(mark.position('y') - a.position('y')) > 1) return;
+      couples += 1;
+      if (man.position('x') < woman.position('x')) manLeft += 1;
+      const gap = Math.min(...[a, b].map(n => Math.abs(n.position('x') - mark.position('x'))
+          - n.outerWidth() / 2 - mark.outerWidth() / 2));
+      expect(gap).toBeGreaterThan(30);
+    });
+    expect(couples).toBeGreaterThan(50);
+    expect(manLeft).toBe(couples);
+    cy.destroy();
   });
 
   it('meets couple criteria 1-4 on England and England + Scotland', () => {
