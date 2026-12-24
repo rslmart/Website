@@ -1594,8 +1594,11 @@ class RoyalTree extends Component {
     this.loadToken++;
     this.renderToken++;
     if (!rendered) {
-      this.setState({ capWarning: null, layingOut: 0, loading: false });
+      // Nothing is drawn yet, so the trees came from a link: open the default.
+      this.pendingLink = null;
+      this.setState({ capWarning: null, layingOut: 0 });
       this.revealCanvas();
+      this.loadMonarchies([DEFAULT_MONARCHY]);
       return;
     }
     this.loadedPayloads = rendered.payloads;

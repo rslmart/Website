@@ -162,7 +162,8 @@ ignores unknown trees and malformed ids, loads the trees (the node-cap warning
 still applies) and, once they are drawn, opens the person or the focus.
 Someone who is in none of the trees is skipped and dropped from the address.
 A link still waiting for its trees is dropped as soon as the visitor pins
-someone, focuses or picks other trees, so it never overrides them.
+someone, focuses or picks other trees, so it never overrides them. Declining
+the node-cap warning on a linked view opens the default tree.
 
 ## Undated reigns on the strip
 

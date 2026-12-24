@@ -186,20 +186,7 @@ const NodeToolTip = ({ data, onFocus, pinned = false }) => {
                 {title}
             </div>
 
-            {rows.map((row) => (
-                <div key={row.key} style={{
-                    margin: '4px 0',
-                    lineHeight: '1.4'
-                }}>
-                    <span style={{ fontWeight: '500', color: 'var(--color-text-muted)' }}>
-                      {row.label}:
-                    </span>
-                    <span style={{ marginLeft: '8px', color: 'var(--color-text)' }}>
-                      {row.value}
-                    </span>
-                </div>
-            ))}
-
+            {/* Above the record, which can be long enough to scroll. */}
             {(links.length > 0 || (pinned && isQid(data.id))) && (
                 <div className="royal-tree-source-links">
                     {links.map((link) => (
@@ -217,6 +204,20 @@ const NodeToolTip = ({ data, onFocus, pinned = false }) => {
                     {pinned && isQid(data.id) && <CopyLinkButton key={data.id} />}
                 </div>
             )}
+
+            {rows.map((row) => (
+                <div key={row.key} style={{
+                    margin: '4px 0',
+                    lineHeight: '1.4'
+                }}>
+                    <span style={{ fontWeight: '500', color: 'var(--color-text-muted)' }}>
+                      {row.label}:
+                    </span>
+                    <span style={{ marginLeft: '8px', color: 'var(--color-text)' }}>
+                      {row.value}
+                    </span>
+                </div>
+            ))}
         </div>
     );
 };

@@ -35,8 +35,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    margin-top: 10px;
+    gap: 6px;
+    margin-bottom: 10px;
 }
 
 /* Links and Copy link share one look and a comfortable tap size. */
@@ -44,7 +44,7 @@
     display: inline-flex;
     align-items: center;
     min-height: 36px;
-    padding: 0 12px;
+    padding: 0 10px;
     font: inherit;
     font-size: 14px;
     color: var(--color-primary);
