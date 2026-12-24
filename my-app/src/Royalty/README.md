@@ -130,8 +130,9 @@ Everyone else renders as a solid coloured node.
   Cytoscape nodes/edges (parent→marriage→child, spouse, sibling, and gold
   succession edges), colors nodes by monarchy and sex, and flags people shared
   across realms.
-- Layout runs dagre per connected component, ordered left-to-right by median
-  birth year. Clicking a shared node highlights the bloodline path to the nearest
+- Layout runs per connected component, ordered left-to-right by median birth
+  year: [`familyLayout.js`](familyLayout.js) when only houses are shown (siblings
+  together under their parents), dagre for any view with a monarchy. Clicking a shared node highlights the bloodline path to the nearest
   monarch in each connected realm. Pinning anyone else's details dims all but
   their parents, spouses and children (`kinOf`).
 - A view of houses alone shows the ranked members and their spouses, and joins

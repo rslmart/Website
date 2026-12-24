@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Family layout (the ?layout=family trial): siblings together, one place per
+// Family layout (house views): siblings together, one place per
 // person, no overlapping bodies, men left, and awkward data that must not crash.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { convertToChart, mergeMonarchies, DEFAULT_BRIDGE_OPTIONS, DEFAULT_VISIBLE_RANKS } from './RoyalTreeUtils';
 import { familyLayout } from './familyLayout';
 import {
-  assignLayoutBands, clearLayoutCache, layoutGraph, layoutOptionsFromSearch, positionsById, toLayoutElements,
+  assignLayoutBands, clearLayoutCache, layoutGraph, positionsById, toLayoutElements,
   MARRIAGE_SIZE_STYLE, MONARCH_SIZE_STYLE, PERSON_SIZE_STYLE,
 } from './royalTreeLayout';
 
@@ -73,11 +73,6 @@ const wed = (a, b) => [{ source: a, target: `${a}+${b}` }, { source: b, target: 
 const child = (a, b, c) => ({ source: `${a}+${b}`, target: c });
 
 describe('familyLayout', () => {
-  it('turns on only for ?layout=family', () => {
-    expect(layoutOptionsFromSearch('?trees=Germany&layout=family')).toEqual({ couple: 'family' });
-    expect(layoutOptionsFromSearch('?trees=Germany')).toEqual({});
-  });
-
   it('keeps siblings together by birth year, men left of their wives', () => {
     const nodes = [
       node('Dad', 'male', '1650'), node('Mum', 'female', '1655'), mark('Dad', 'Mum'),
@@ -111,8 +106,8 @@ describe('familyLayout', () => {
 
   it.each([
     [['House_of_Habsburg']],
-    [['Germany']],
-    [['England', 'France']],
+    [['House_of_Wittelsbach']],
+    [['House_of_Habsburg', 'House_of_Habsburg_Lorraine']],
   ])('places everyone once, without overlaps and with men on the left, on %j', (names) => {
     const elements = layoutElements(names);
     const nodes = elements.filter(el => el.group === 'nodes').map(el => el.data);

@@ -777,6 +777,7 @@ export function mergeMonarchies(
 
   return {
     data,
+    housesOnly,
     branchOf,
     highlightedNodes,
     sharedNodes,

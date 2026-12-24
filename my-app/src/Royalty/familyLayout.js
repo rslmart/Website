@@ -1,4 +1,6 @@
-// Family layout for one RoyalTree component: positions only, no dagre.
+// Family layout for one RoyalTree component: positions only, no dagre. Used
+// when only houses are shown; a monarchy is many families joined by marriage,
+// which dagre draws with fewer crossings.
 //
 // 1. Blocks. Everyone joined by marriages forms one block on one row: the
 //    person with most marriages is the hub, their spouses go outwards on one

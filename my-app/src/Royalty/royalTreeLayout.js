@@ -386,7 +386,7 @@ function layoutSupernode(comp, ranker) {
 
 // Lay out one connected component. Returns flat [x0, y0, x1, y1, ...] in the
 // component's node order. `couple` is 'off' (plain dagre), 'supernode', or
-// 'family' (familyLayout.js, the trial behind ?layout=family).
+// 'family' (familyLayout.js, used when only houses are shown).
 function layoutComponent(comp, ranker, couple) {
   if (couple === 'supernode') return layoutSupernode(comp, ranker);
   if (couple === 'family') {
@@ -434,15 +434,6 @@ function componentKey(comp, ranker, couple) {
   parts.push('|');
   comp.edges().forEach(e => parts.push(e.data('source') + (e.data('relation') ? '~' : '>') + e.data('target')));
   return parts.join(',');
-}
-
-// Layout options from the address: ?layout=family tries familyLayout.js.
-export function layoutOptionsFromSearch(search) {
-  try {
-    return new URLSearchParams(search).get('layout') === 'family' ? { couple: 'family' } : {};
-  } catch (e) {
-    return {};
-  }
 }
 
 export function clearLayoutCache() {
