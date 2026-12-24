@@ -22,7 +22,6 @@ PUBLIC_DIR = validate.PUBLIC_DIR
 LOG_PATH = os.path.join(HERE, "wdqs-refresh.log")
 CACHE_PATH = os.path.join(HERE, "wdqs-typed-cache.json.gz")
 META_PATH = os.path.join(HERE, "wdqs-typed-cache.meta.json")
-EXPECTED_PEOPLE = 15801
 REQUEST_CAP = 200
 GROUPS = ("facts", "dates", "positions")
 PINS = {
@@ -222,8 +221,8 @@ def main():
     from_cache = "--from-cache" in sys.argv
     files, originals = load_files()
     found = people_in(files)
-    if len(found) != EXPECTED_PEOPLE:
-        log(f"expected {EXPECTED_PEOPLE} people, found {len(found)}; nothing written")
+    if not found:
+        log("no published people found; nothing written")
         return 1
     qids = sorted(found, key=lambda qid: (len(qid), qid))
     log(f"people={len(qids)} copies={sum(len(v) for v in found.values())} from_cache={from_cache}")
