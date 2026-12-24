@@ -141,14 +141,13 @@ export function sourceLinks(data) {
 // browser without clipboard access says so instead of throwing.
 function CopyLinkButton() {
     const [status, setStatus] = React.useState('');
-    const copy = () => {
-        let copying;
+    const copy = async () => {
         try {
-            copying = navigator.clipboard.writeText(window.location.href);
+            await navigator.clipboard.writeText(window.location.href);
+            setStatus('Link copied');
         } catch (error) {
-            copying = Promise.reject(error);
+            setStatus('Could not copy');
         }
-        Promise.resolve(copying).then(() => setStatus('Link copied'), () => setStatus('Could not copy'));
     };
     return (
         <>

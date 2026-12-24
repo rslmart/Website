@@ -646,10 +646,14 @@ class RoyalTree extends Component {
   };
 
   // Opens the linked person once their trees are drawn. A person or focus who
-  // is not in them is skipped, and the address then drops them.
+  // is not in them is skipped, and the address then drops them. Without a
+  // link, the address takes the trees just drawn.
   restoreLink = () => {
     const link = this.pendingLink;
-    if (!link) return;
+    if (!link) {
+      this.syncLink();
+      return;
+    }
     this.pendingLink = null;
     const findPerson = () => (link.person ? this.cy.getElementById(link.person) : null);
     if (link.focus && personPool(this.loadedPayloads)[link.focus]) {
@@ -666,10 +670,13 @@ class RoyalTree extends Component {
     else this.syncLink();
   };
 
+  // The trees are the ones drawn, not the ones asked for, so a load or layout
+  // that is running or failed never pairs the open person with other trees.
   syncLink = () => {
-    const { selectedMonarchs, showNodeToolTip, tooltipPinned, tooltipData, focusedPersonId } = this.state;
+    if (!this.rendered) return;
+    const { showNodeToolTip, tooltipPinned, tooltipData, focusedPersonId } = this.state;
     const person = showNodeToolTip && tooltipPinned && isQid(tooltipData?.id) ? tooltipData.id : null;
-    writeTreeLink({ trees: selectedMonarchs, person, focus: focusedPersonId }, [DEFAULT_MONARCHY]);
+    writeTreeLink({ trees: this.rendered.selected, person, focus: focusedPersonId }, [DEFAULT_MONARCHY]);
   };
 
   // Show the canvas again after applyGraph hid it.
@@ -1252,12 +1259,11 @@ class RoyalTree extends Component {
   };
 
   zoomToNode = (id) => {
-    if (!this.cy) {
-      this.setState({ railHighlightId: id });
-      return;
-    }
-    const node = this.cy.getElementById(id);
+    const node = this.cy?.getElementById(id);
     if (!node || node.empty()) {
+      // Picked on the reign strip before the tree is drawn: this person
+      // replaces the one a waiting link would open.
+      if (this.pendingLink) this.pendingLink = { ...this.pendingLink, person: id, focus: null };
       this.setState({ railHighlightId: id });
       return;
     }
@@ -1392,7 +1398,7 @@ class RoyalTree extends Component {
       return;
     }
     if (this.pendingLink) return;
-    if (['selectedMonarchs', 'showNodeToolTip', 'tooltipPinned', 'tooltipData', 'focusedPersonId']
+    if (['showNodeToolTip', 'tooltipPinned', 'tooltipData', 'focusedPersonId']
       .some((key) => state[key] !== prevState[key])) {
       this.syncLink();
     }
@@ -1439,6 +1445,8 @@ class RoyalTree extends Component {
     if (selected.length === 0) {
       this.loadedPayloads = [];
       this.loadedSelected = [];
+      this.treeSnapshot = null;
+      this.focusBackStack = [];
       const token = ++this.renderToken; // drop any render still in flight
       const config = { payloads: [], selected: [], bridgeOptions: this.state.bridgeOptions, rankOptions: this.state.rankOptions };
       this.setState(
@@ -1460,6 +1468,10 @@ class RoyalTree extends Component {
             rootId: '',
             showNodeToolTip: false,
             tooltipPinned: false,
+            focusedPersonId: null,
+            focusBadges: [],
+            focusExpandedUp: {},
+            focusExpandedDown: {},
             railHighlightId: null,
             loading: false,
             layingOut: 0,

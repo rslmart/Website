@@ -5,6 +5,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cytoscape from "cytoscape";
 import RoyalTreePage from "./RoyalTreePage";
+import { requestLayout } from "./layoutClient";
+import { layoutGraph } from "./royalTreeLayout";
+
+vi.mock("./layoutClient", async (importOriginal) => {
+    const real = await importOriginal();
+    return { ...real, requestLayout: vi.fn(real.requestLayout) };
+});
 
 // One Q-id person per tree. The cytoscape mock has no nodes, so each graph it
 // creates answers getElementById for these people with a small fake node.
@@ -21,7 +28,8 @@ function okJson(value) {
 }
 
 function payload(monarchy) {
-    const person = { ...PEOPLE[monarchy], "sex or gender": "male" };
+    const reign = { label: `monarch of ${monarchy}`, "start time": "+1500-01-01T00:00:00Z", "end time": "+1520-01-01T00:00:00Z" };
+    const person = { ...PEOPLE[monarchy], "sex or gender": "male", "position held": [reign] };
     return { nodes: { [person.id]: person }, extendedNodes: {}, monarchList: [person.id] };
 }
 
@@ -111,5 +119,44 @@ describe("RoyalTree shareable links", () => {
         await waitFor(() => expect(title()).toBe("England"));
         await waitFor(() => expect(address()).toBe("/RoyalTree"));
         expect(document.querySelector(".royal-tree-error")).toBeNull();
+    });
+
+    it("opens the ruler picked on the reign strip instead of the one in a link that is still being laid out", async () => {
+        let finishLayout;
+        requestLayout.mockImplementationOnce((elements, options) => new Promise((resolve) => {
+            finishLayout = () => resolve(layoutGraph(elements, options));
+        }));
+        window.history.replaceState(null, "", "/RoyalTree?trees=France,Spain&person=Q2");
+        mockFetches();
+        render(<MemoryRouter><RoyalTreePage /></MemoryRouter>);
+        await waitFor(() => expect(finishLayout).toBeDefined());
+        const bar = () => document.querySelector('.succession-rail-bar[data-person="Q3"]');
+        await waitFor(() => expect(bar()).not.toBeNull());
+        fireEvent.click(bar());
+        finishLayout();
+        expect(await screen.findByRole("link", { name: /^C Monarch on Wikidata/ })).toBeInTheDocument();
+        await waitFor(() => expect(address()).toBe("/RoyalTree?trees=France,Spain&person=Q3"));
+    });
+
+    it("leaves Focus when the last tree is cleared", async () => {
+        window.history.replaceState(null, "", "/RoyalTree?trees=France&focus=Q2");
+        mockFetches();
+        render(<MemoryRouter><RoyalTreePage /></MemoryRouter>);
+        expect(await screen.findByRole("button", { name: /back/i })).toBeInTheDocument();
+        expect(address()).toBe("/RoyalTree?trees=France&focus=Q2");
+        fireEvent.click(screen.getByRole("checkbox", { name: "France" }));
+        await waitFor(() => expect(address()).toBe("/RoyalTree"));
+        expect(screen.queryByRole("button", { name: /back/i })).not.toBeInTheDocument();
+    });
+
+    it("keeps the address of the drawn trees when the next view fails", async () => {
+        window.history.replaceState(null, "", "/RoyalTree?trees=England,France&person=Q1");
+        mockFetches();
+        render(<MemoryRouter><RoyalTreePage /></MemoryRouter>);
+        await screen.findByRole("link", { name: /^A Monarch on Wikidata/ });
+        requestLayout.mockRejectedValueOnce(new Error("worker failed"));
+        fireEvent.click(screen.getByRole("checkbox", { name: "England" }));
+        await waitFor(() => expect(document.querySelector(".royal-tree-error")).not.toBeNull());
+        expect(address()).toBe("/RoyalTree?trees=England,France&person=Q1");
     });
 });
