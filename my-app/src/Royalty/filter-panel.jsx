@@ -221,7 +221,8 @@ function FilterPanel(props) {
                             </label>
                         ))}
                         <div style={PANEL_STYLES.connectionsHint}>
-                            Monarchs are always shown, with members' spouses.
+                            Monarchs are always shown{housesOnly ? ", with members' spouses" : ''}. If nobody
+                            holds a chosen rank, the highest one is shown.
                         </div>
                         {housesOnly && (
                             <label style={PANEL_STYLES.connectionsRow}>

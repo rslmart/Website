@@ -615,15 +615,18 @@ function houseViewPeople(startIds, pool, allRelatives) {
 
 // A payload's start members and its lookup pool. Monarchies contribute their
 // baked compact node set; houses contribute the rank-filtered members (monarchs
-// always included) drawn from their member+ancestor pool.
+// always included) drawn from their member+ancestor pool. A house with nobody at
+// the chosen ranks shows its highest rank, so it never opens blank.
 function payloadStart(payload, visibleRanks) {
   const pool = { ...(payload.nodes || {}), ...(payload.extendedNodes || {}) };
   if (payload.type === 'house') {
     const members = payload.members || {};
     const monarchSet = new Set(payload.monarchList || []);
-    const startIds = Object.keys(members).filter(qid =>
-        (qid in pool) && (monarchSet.has(qid) || visibleRanks.has(members[qid])));
-    return { isHouse: true, pool, startIds };
+    const inPool = Object.keys(members).filter(qid => qid in pool);
+    const startIds = inPool.filter(qid => monarchSet.has(qid) || visibleRanks.has(members[qid]));
+    if (startIds.length) return { isHouse: true, pool, startIds };
+    const highest = Math.max(...inPool.map(qid => members[qid]));
+    return { isHouse: true, pool, startIds: inPool.filter(qid => members[qid] === highest) };
   }
   return { isHouse: false, pool, startIds: Object.keys(payload.nodes || {}) };
 }

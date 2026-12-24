@@ -279,6 +279,12 @@ describe("house views", () => {
         expect(groups).toEqual([["a", "b", "c"], expect.arrayContaining(["s", "t", "u", "v"])]);
     });
 
+    it("show the highest rank when nobody holds a chosen one", () => {
+        const nodes = { c: person("c", "Count"), d: person("d", "Other") };
+        const house = { type: "house", members: { c: 1, d: 0 }, monarchList: [], nodes };
+        expect(Object.keys(mergeMonarchies([house], ["H"]).data)).toEqual(["c"]);
+    });
+
     it("colour lines by branch below the first split, and leave other views alone", () => {
         const house = smallHouse();
         const merged = mergeMonarchies([house], ["H"]);
