@@ -262,6 +262,27 @@ function assertHourglassFits(pool, focusId, highlighted) {
   return { model, fit };
 }
 
+// Everyone and every marriage mark in a desktop Focus view, as "x,y" strings.
+function focusSpots(tree, focusId) {
+  const pool = personPool([loadMonarchy(tree)]);
+  const model = buildHourglass(pool, focusId, { up: 3, down: 2 });
+  const layout = layoutHourglass(pool, model, usableFocusViewport(1440, 900));
+  const chart = convertToChart(Object.fromEntries(model.people.map((id) => [id, pool[id]])), []);
+  placeMarriageNodes(layout.positions, chart.nodes, chart.edges);
+  return [...layout.positions.values()].map(({ x, y }) => `${Math.round(x)},${Math.round(y)}`);
+}
+
+describe('Focus rows with several marriages', () => {
+  it.each([
+    ['Francis II, whose ancestor Louis XII married twice', 'France', 'Q132548'],
+    ['Geoffrey Plantagenet, whose ancestors remarried', 'England', 'Q111490'],
+  ])('gives every person and marriage their own place: %s', (_, tree, focusId) => {
+    const spots = focusSpots(tree, focusId);
+    expect(spots.length).toBeGreaterThan(10);
+    expect(new Set(spots).size).toBe(spots.length);
+  });
+});
+
 describe('+k counts and phone fit', () => {
   const england = personPool([loadMonarchy('England')]);
   const scotland = personPool([loadMonarchy('Scotland')]);

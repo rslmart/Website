@@ -490,8 +490,8 @@ class RoyalTree extends Component {
           }
         },
         {
-          selector: 'node.focus-mark',
-          style: { 'width': 16, 'height': 16, 'border-width': 1 }
+          selector: 'node[markSize]',
+          style: { 'width': 'data(markSize)', 'height': 'data(markSize)', 'border-width': 1 }
         },
         {
           // The line joining a couple: heavier than descent, and no arrowhead,
@@ -1135,7 +1135,7 @@ class RoyalTree extends Component {
         el.classes = 'focus-on';
         applyFocusFields(el.data, pool[el.data.id] || el.data, layout, !!el.data.monarch);
       } else {
-        el.classes = 'focus-mark';
+        el.data.markSize = layout.markSize;
       }
       placed.push(el);
     });

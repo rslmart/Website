@@ -370,8 +370,10 @@ export function layoutHourglass(pool, model, usable) {
     const pars = bloodParents(id).filter((pid) => !placedA.has(pid));
     let parsW = 0;
     for (const pid of pars) parsW += ancW.get(pid) || 0;
+    // Above the person where that fits, but always inside this branch's own
+    // width, so neighbouring branches cannot overlap.
     const px = positions.get(id)?.x ?? center;
-    let x = px - parsW / 2;
+    let x = Math.min(Math.max(px - parsW / 2, left), left + w - parsW);
     for (const pid of pars) {
       placeAnc(pid, x);
       x += ancW.get(pid) || 0;
@@ -409,7 +411,9 @@ export function layoutHourglass(pool, model, usable) {
   const budget = modelBudget(usable || { x: 0, y: 0, w: 360, h: 640 });
   const gaps = Math.max(0, maxX - minX);
   const pitchX = Math.min(88, budget.maxW / Math.max(gaps + 1, 1));
-  const nodeW = Math.min(48, Math.max(24, pitchX - 18));
+  const nodeW = Math.min(48, Math.max(24, pitchX - 26));
+  // Bodies have a 5px border on each side. The mark takes under half of the gap.
+  const markSize = Math.min(16, Math.max(8, (pitchX - nodeW - 10) * 0.45));
   const nodeH = Math.min(52, Math.max(28, Math.round(nodeW * 1.05)));
   // 16px "Henry" is about 43px wide, so a column just under the pitch keeps
   // that word on one line. The 9px estimate matches that measurement.
@@ -435,6 +439,7 @@ export function layoutHourglass(pool, model, usable) {
     positions: scaled,
     nodeW,
     nodeH,
+    markSize,
     labelWidth,
     charsPerLine,
     maxLines,
@@ -444,41 +449,38 @@ export function layoutHourglass(pool, model, usable) {
   };
 }
 
-// Marriage marks sit on the same row as the couple, halfway between them. When
-// someone stands between the two, the mark goes beside the spouse with fewer
-// marriages, so it never lands on a person.
+// Marriage marks sit halfway between the couple. When people stand between the
+// two on the same row, the mark takes the free gap nearest the middle instead.
+// The closest couples choose first, so neighbours keep the gap they share and
+// no two marriages take the same one.
 export function placeMarriageNodes(positions, nodes, edges) {
   const marriages = new Set((nodes || []).filter((node) => node.type === 'marriage').map((node) => node.id));
   const incoming = new Map();
   for (const edge of edges || []) {
     if (!marriages.has(edge.target) || !positions.has(edge.source)) continue;
     const list = incoming.get(edge.target) || [];
-    list.push(edge.source);
+    list.push(positions.get(edge.source));
     incoming.set(edge.target, list);
   }
-  const marriageCount = new Map();
-  for (const sources of incoming.values()) {
-    for (const source of sources) marriageCount.set(source, (marriageCount.get(source) || 0) + 1);
-  }
   const people = [...positions.values()];
-  for (const [id, sources] of incoming) {
-    if (sources.length === 2) {
-      const [hub, outer] = [...sources].sort((a, b) => marriageCount.get(b) - marriageCount.get(a))
-        .map((source) => positions.get(source));
-      const between = people.filter((point) => point.y === hub.y && outer.y === hub.y
-        && (point.x - hub.x) * (point.x - outer.x) < 0);
-      if (between.length) {
-        const near = between.reduce((a, b) => (Math.abs(b.x - outer.x) < Math.abs(a.x - outer.x) ? b : a));
-        positions.set(id, { x: (near.x + outer.x) / 2, y: outer.y });
-        continue;
-      }
-    }
-    const pts = sources.map((source) => positions.get(source)).filter(Boolean);
-    if (!pts.length) continue;
-    positions.set(id, {
+  const taken = new Set();
+  const span = ([, pts]) => Math.abs(pts[0].x - pts[pts.length - 1].x);
+  for (const [id, pts] of [...incoming].sort((a, b) => span(a) - span(b))) {
+    const middle = {
       x: pts.reduce((sum, point) => sum + point.x, 0) / pts.length,
       y: pts.reduce((sum, point) => sum + point.y, 0) / pts.length,
-    });
+    };
+    let x = middle.x;
+    if (pts.length === 2 && pts[0].y === pts[1].y) {
+      const [from, to] = [pts[0].x, pts[1].x].sort((a, b) => a - b);
+      const row = people.filter((point) => point.y === middle.y && point.x >= from && point.x <= to)
+        .map((point) => point.x).sort((a, b) => a - b);
+      const gaps = row.slice(1).map((right, i) => (row[i] + right) / 2)
+        .sort((a, b) => Math.abs(a - middle.x) - Math.abs(b - middle.x));
+      x = gaps.find((gap) => !taken.has(`${gap},${middle.y}`)) ?? gaps[0] ?? middle.x;
+    }
+    taken.add(`${x},${middle.y}`);
+    positions.set(id, { x, y: middle.y });
   }
   return positions;
 }

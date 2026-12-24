@@ -107,6 +107,13 @@ export function monarchImageUrl(id) {
 // the blue/red bloodline palette.
 export const SUCCESSION_EDGE_COLOR = '#d4af37';
 
+// Line colours, one per house in order of appearance. Each keeps at least 3:1
+// contrast with the light canvas, and none is close to the succession gold.
+export const HOUSE_LINE_COLORS = [
+  '#e6194B', '#15803d', '#4363d8', '#c2410c', '#0284c7', '#c026d3', '#8c2f5b', '#0f766e',
+  '#7c3aed', '#9A6324', '#6b7f00', '#800000', '#3f6212', '#000075', '#475569', '#000000',
+];
+
 export function convertToChart(
     data,
     highlightedNodes,
@@ -275,7 +282,6 @@ export function convertToChart(
       nodeSet.has(edge.source) && nodeSet.has(edge.target)
   );
 
-  let colors = ['#e6194B', '#3cb44b', '#4363d8', '#f58231', '#42d4f4', '#f032e6', '#fabed4', '#469990', '#dcbeff', '#9A6324', '#fffac8', '#800000', '#aaffc3', '#000075', '#a9a9a9', '#000000']
   let familyColors = {}
   edges.forEach(edge => {
     var family = ""
@@ -291,7 +297,7 @@ export function convertToChart(
         edge['color'] = familyColors[family]
       }
       else {
-        let color = colors[Object.keys(familyColors).length % colors.length];
+        let color = HOUSE_LINE_COLORS[Object.keys(familyColors).length % HOUSE_LINE_COLORS.length];
         familyColors[family] = color
         edge['color'] = color
       }

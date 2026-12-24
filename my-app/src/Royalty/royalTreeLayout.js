@@ -521,26 +521,31 @@ export function packComponents(cy, result) {
 }
 
 // A second or later spouse stands beyond the first one, so a straight line from
-// the hub to that marriage would run behind the people between. Those edges go
-// over the row instead: up from the hub, across, and down to the mark. Rows that
-// are not level (Timeline) keep straight lines.
+// the hub to that marriage would run behind the people between. Those lines go
+// over the row instead: up from the person, across, and down to the mark. Rows
+// that are not level (Timeline) keep straight lines.
 const BRACKET_CLEARANCE = 14;
 
 export function bracketFarSpouses(cy) {
-  cy.edges('[?couple]').removeClass('couple-far');
-  cy.nodes('[type = "marriage"]').forEach(mark => {
-    const lines = mark.incomers('edge[?couple]');
-    if (lines.length !== 2) return;
-    const reach = lines.map(e => Math.abs(e.source().position('x') - mark.position('x')));
-    const far = lines[reach[0] > reach[1] ? 0 : 1];
-    if (Math.max(...reach) < 1.5 * Math.min(...reach)) return;
-    if (lines.some(e => Math.abs(e.source().position('y') - mark.position('y')) > 1)) return;
-    const hub = far.source();
-    const rise = hub.outerHeight() / 2 + BRACKET_CLEARANCE;
-    // Distances are measured to one side of the line, so "up" flips with it.
-    const up = hub.position('x') < mark.position('x') ? -rise : rise;
-    far.data('bracket', `${up} ${up}`);
-    far.addClass('couple-far');
+  const rowOf = (node) => Math.round(node.position('y'));
+  const rows = new Map();
+  cy.nodes('[type != "marriage"]').forEach(node => {
+    const row = rows.get(rowOf(node));
+    if (row) row.push(node.position('x'));
+    else rows.set(rowOf(node), [node.position('x')]);
+  });
+  cy.edges('[?couple]').forEach(line => {
+    const from = line.source().position('x');
+    const to = line.target().position('x');
+    const far = rowOf(line.source()) === rowOf(line.target())
+        && rows.get(rowOf(line.source())).some(x => (x - from) * (x - to) < 0);
+    if (far) {
+      const rise = line.source().outerHeight() / 2 + BRACKET_CLEARANCE;
+      // Distances are measured to one side of the line, so "up" flips with it.
+      const up = from < to ? -rise : rise;
+      line.data('bracket', `${up} ${up}`);
+    }
+    line.toggleClass('couple-far', far);
   });
 }
 

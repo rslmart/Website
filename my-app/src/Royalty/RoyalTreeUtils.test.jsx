@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import NodeToolTip from "./NodeToolTip";
 import {
+    HOUSE_LINE_COLORS,
     convertToChart,
     createLabel,
     dataAsOfText,
@@ -197,5 +198,20 @@ describe("mergeMonarchies", () => {
         expect(merged.memberFlag.has("h2")).toBe(false);
         expect(merged.successionEdges).toEqual([]);
         expect(merged.memberCounts).toEqual([2]);
+    });
+});
+
+describe("house line colours", () => {
+    it("are distinct and keep 3:1 contrast with the light canvas", () => {
+        const luminance = (hex) => {
+            const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+                .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const canvas = luminance("#F4F5F2");
+        expect(new Set(HOUSE_LINE_COLORS).size).toBe(HOUSE_LINE_COLORS.length);
+        HOUSE_LINE_COLORS.forEach((hex) => {
+            expect((canvas + 0.05) / (luminance(hex) + 0.05), hex).toBeGreaterThanOrEqual(3);
+        });
     });
 });
