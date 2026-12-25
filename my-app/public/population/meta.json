@@ -33,12 +33,12 @@
       "minZoom": 4.5
     },
     "50": {
-      "chunkKm": 1000,
-      "minZoom": 4
+      "chunkKm": 200000,
+      "minZoom": 3
     },
     "100": {
-      "chunkKm": 1000,
-      "minZoom": 4
+      "chunkKm": 200000,
+      "minZoom": 2
     },
     "200": {
       "chunkKm": 200000,

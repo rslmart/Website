@@ -1,14 +1,20 @@
 # Global population density
 
-`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with a **200 km world overview**, then fetches bounded viewport chunks on zoom. The width slider requests 1, 2, 5, 10, 20, 50 or 100 km. If that width would be too detailed for the current zoom, the page displays the next suitable width and says which size it is showing ("Showing 200 km squares. Zoom in for smaller squares."). A "Show this size sooner as you zoom in" toggle (on by default) lets the requested width render below its usual minimum zoom whenever it fits within eight viewport requests; the eight-request cap still applies. One-kilometer cells are on-demand detail, never a world download.
+`/Density` shows modeled residential population for 2020 on the native GHS-POP equal-area grid. It starts with 100 or 50 km squares for the whole world and gets finer on zoom. The slider sets the finest width: 1, 2, 5 (default), 10, 20, 50 or 100 km. The page shows the finest width, no finer than that, whose squares are wide enough to see, and says which it is showing ("Showing 100 km squares. Zoom in for smaller squares.").
+
+- **Wide enough** is 2 pixels, or 1 pixel for 1 and 2 km, which a visitor has to ask for (`minCellPixels` in `grid.js`). This is what bounds the squares and files for a window.
+- A view that would still need more than 180 files (`MAX_VIEWPORT_CHUNKS`, about 1.8 million squares) gets the next coarser width. Only very large windows reach it.
+- With "Show this size sooner as you zoom in" unticked (on by default), each width also waits for its usual zoom, in the table below.
+
+Each chunk is drawn as its own layer from flat arrays (`decodeChunk`), so moving the map only builds the chunks that are new. The squares on screen stay until the next set has loaded.
 
 ## Globe
 
 The Map / Globe switch (`../components/globe.jsx`) keeps the grid settings, selected cell and place.
 
-- **Visible area.** The globe's `getBounds()` is wrong once its edge is on screen, so chunks come from the ground under a grid of screen points plus the on-screen horizon (`grid.js`). Chunks on the far side are not requested; the single 200 km overview is the whole world, as on the flat map.
-- **Square size.** The globe's zoom runs 0.5 ahead of the flat map's, and the minimum zooms above allow for it, so switching keeps the size. The globe shows a little less ground, so near the eight-request cap it can show a finer size than the flat map.
-- **Far side.** Flat squares are cut at the horizon. A 3D column is dropped whole once the centre of its footprint is past the horizon, so it cannot poke up from behind or be picked there.
+- **Visible area.** The globe's `getBounds()` is wrong once its edge is on screen, so chunks come from the ground under a grid of screen points plus the on-screen horizon (`visibleBounds`; the flat map uses the same grid of points). Chunks on the far side are not requested.
+- **Square size.** The globe's zoom runs 0.5 ahead of the flat map's, so switching can change the size by a step; the selected cell is dropped when it does.
+- **Far side.** Flat squares and 3D columns are cut where their base passes the horizon (`GLOBE_DATA_PROPS`, `GLOBE_COLUMN_PROPS`), so nothing pokes up from behind or can be picked there.
 - **3D.** The globe cannot tilt, so heights show only away from the centre of the screen. Close in, they are scaled down so the tallest column stays below the camera (`maxGlobeHeight`).
 
 ## Source and method
@@ -22,11 +28,11 @@ The Float64 rasters use World Mollweide (`ESRI:54009`), 1,000 m pixels and a −
 - Cells with no valid pixels are omitted. JRC does not publish tiles for open-ocean portions of the tile frame, so absence is not represented as modeled zero population.
 - The builder reads one 1,000 km source row at a time, bounding memory while allowing cells to span source-tile seams. Display corners are transformed after aggregation. The browser uses the same WGS84 semi-major radius as PROJ's `ESRI:54009`, and splits a polygon at the antimeridian without changing its source ID.
 
-Changes for publication: global aggregation to eight widths, omission of all-NoData cells, addition of overlapping chunk halos, gzip JSON overview and binary detail encoding, and WGS84 corner reprojection for display. No residential counts are rounded.
+Changes for publication: global aggregation to eight widths, omission of all-NoData cells, addition of overlapping chunk halos, gzip JSON world files and binary detail encoding, and WGS84 corner reprojection for display. No residential counts are rounded.
 
 ## Static asset layout
 
-`public/population/overview-200km.json.gz` is the only world-sized payload. Other assets are `public/population/{width}km/{chunkX}_{chunkY}.bin.gz`; a missing chunk returns 404 and represents no modeled source cells. Detail chunks use two coordinate bitsets (presence and incomplete coverage) followed by exact little-endian Float64 counts for complete cells. This measured encoding was 48.6% of JSON gzip on the 30 largest real 1 km trial chunks. The browser validates the header and payload length, then reconstructs `[cx, cy, count]` records. Each chunk includes a one-cell halo from its neighbors. The loader merges chunks by source ID, rejects conflicting counts, and counts a shared footprint once. It keeps only a 16-chunk decoded LRU and renders the current viewport's chunks, not accumulated pan history.
+`public/population/world-{100,50,200}km.json.gz` (155, 595 and 39 KB) each hold the whole world. The other widths are `public/population/{width}km/{chunkX}_{chunkY}.bin.gz`. A chunk without source cells has no file; the page never asks for one, because a chunk has a file exactly when a 100 km square inside it has data. Detail chunks use two coordinate bitsets (presence and incomplete coverage) followed by exact little-endian Float64 counts for complete cells. This measured encoding was 48.6% of JSON gzip on the 30 largest real 1 km trial chunks. The browser validates the header and payload length, then reconstructs `[cx, cy, count]` records. Each chunk file includes a one-cell halo from its neighbors, which the page skips. The loader keeps the current view's chunks and up to 24 others, and renders only the current ones.
 
 | Width | Primary chunk | Minimum native-display zoom |
 |---:|---:|---:|
@@ -35,11 +41,11 @@ Changes for publication: global aggregation to eight widths, omission of all-NoD
 | 5 km | 500 km | 7 |
 | 10 km | 1,000 km | 5.5 |
 | 20 km | 1,000 km | 4.5 |
-| 50 km | 1,000 km | 4 |
-| 100 km | 1,000 km | 4 |
-| 200 km | single world overview | initial |
+| 50 km | whole world | 3 |
+| 100 km | whole world | 2 |
+| 200 km | whole world | below that |
 
-The loader also computes actual viewport request counts and falls back to a coarser width above eight requests, including unusual aspect ratios and high latitudes. `meta.json` records the format, source, levels and license. Raw rasters, ZIPs, primary no-halo chunks, logs and verification reports stay outside Git.
+`meta.json` records the format, source, levels and license. Raw rasters, ZIPs, primary no-halo chunks, logs and verification reports stay outside Git.
 
 ## Rebuild offline after acquisition
 
@@ -80,9 +86,17 @@ node src/Population/measure_browser.mjs \
   --base-url http://127.0.0.1:4173 --repeats 3 --out "$scratch/browser"
 ```
 
-The harness uses fresh Chromium contexts at 1440 × 900 and 390 × 844, captures overview/detail screenshots, measures navigation-to-overview, zoom-to-pick and real pan-to-pick, checks every detailed width against 1 MiB and eight settled-viewport requests, and fails on browser errors. It needs no Mapbox token: the population layer runs over the local dark background. Integration still requires the Conductor's main-checkout Mapbox check and separate publication approval. Shared `Home.jsx` and `siteMeta.js` descriptions still mention Seattle; their global-wording update is deliberately left to the Conductor's shared-file integration.
+The harness uses fresh Chromium contexts at 1440 × 900 and 390 × 844, captures overview/detail screenshots, measures navigation-to-overview, zoom-to-pick and real pan-to-pick, checks every width against 1 MiB of settled-viewport files, and fails on browser errors. It needs no Mapbox token: the population layer runs over the local dark background. Integration still requires the Conductor's main-checkout Mapbox check and separate publication approval. Shared `Home.jsx` and `siteMeta.js` descriptions still mention Seattle; their global-wording update is deliberately left to the Conductor's shared-file integration.
+
+## Measured drawing (2026-12-25)
+
+Chrome on an Apple M4 Pro, 2000 × 1140 window at double resolution, on the globe over the eastern United States: 5 km is 236,000 squares, 33 files, 2.3 MB, 0.3 s; 2 km is 1.31 million squares, 161 files, 7.8 MB, 1.4 s and about 660 MB of memory. Dragging held 60 frames a second in both.
+
+The world files for 50 and 100 km were made that day from the published chunks, not from the rasters. Every chunk's halo agreed with its neighbours, and all complete 200 km squares equal the sum of their 50 and 100 km parts. `build_global.py` now writes them directly; that path has not been run on the rasters.
 
 ## Measured production evidence (2026-11-29)
+
+From before the world files, when a view was limited to eight requests and started at 200 km.
 
 Build hardware was an Apple M4 Pro with 24 GiB RAM. Acquisition downloaded 360 tiles and reused 15 (773,793,531 bytes, 22 min 53 s); all 375 passed ZIP/source validation, including the refetched `R3_C6.zip`. The v3 production build took **1,387.815 s (23 min 8 s)**, below the 45-minute ceiling. It produced **297,112,809 bytes** of gzip assets (283.4 MiB, below 1 GiB) in 24,185 detail chunks plus one overview and metadata. The 200 km overview has 4,881 cells and is **39,353 bytes**, below 500 KiB. Raw rasters and intermediate chunks remain in scratch.
 

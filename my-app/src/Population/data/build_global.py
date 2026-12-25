@@ -1,4 +1,4 @@
-"""Build global GHS-POP 2020 overview and overlapping viewport chunks.
+"""Build global GHS-POP 2020 world files and overlapping viewport chunks.
 
 One 1,000 km source row is held in memory at a time. Cells use the global
 ESRI:54009 1 km lattice; counts are summed before display projection. A final
@@ -21,9 +21,10 @@ from rasterio.enums import MaskFlags
 
 SIZES = (1, 2, 5, 10, 20, 50, 100, 200)
 CHUNK_KM = {1: 100, 2: 200, 5: 500, 10: 1000, 20: 1000,
-            50: 1000, 100: 1000, 200: 200000}
+            50: 200000, 100: 200000, 200: 200000}
 MIN_ZOOM = {1: 10.5, 2: 9, 5: 7, 10: 5.5, 20: 4.5,
-            50: 4, 100: 4, 200: 0}
+            50: 3, 100: 2, 200: 0}
+WORLD_SIZES = (50, 100, 200)  # One file each, small enough to load whole.
 PREFIX = "GHS_POP_E2020_GLOBE_R2023A_54009_1000_V1_0"
 SOURCE = "https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe"
 NOTICE = ("https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/"
@@ -47,6 +48,12 @@ def write_gzip(path, value):
     temporary.write_bytes(blob)
     temporary.replace(path)
     return len(blob)
+
+
+def write_world(output, size, cells):
+    return write_gzip(output / f"world-{size}km.json.gz", {
+        "size": size, "cells": sorted(cells, key=lambda cell: (cell[1], cell[0])),
+    })
 
 
 def write_chunk(path, size, chunk_x, chunk_y, cells, halo):
@@ -239,7 +246,7 @@ def main():
 
     started = time.monotonic()
     generated = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    overview = []
+    world = {size: [] for size in WORLD_SIZES}
     stats = {str(size): {"cells": 0, "zero": 0, "incomplete": 0} for size in SIZES}
     for row in range(1, 19):
         row_started = time.monotonic()
@@ -261,8 +268,8 @@ def main():
                     level["cells"] += len(entries)
                     level["zero"] += sum(cell[2] == 0 for cell in entries)
                     level["incomplete"] += sum(cell[2] is None for cell in entries)
-                    if size == 200:
-                        overview.extend(entries)
+                    if size in WORLD_SIZES:
+                        world[size].extend(entries)
                     else:
                         level["primaryBytes"] = level.get("primaryBytes", 0) + write_chunk(
                             primary_path(args.scratch, size, chunk_x, chunk_y),
@@ -270,14 +277,12 @@ def main():
         del data, mask, sums, masked
         print(f"  {time.monotonic() - row_started:.1f}s; total {time.monotonic() - started:.1f}s", flush=True)
 
-    for size in SIZES[:-1]:
-        add_halos(args.scratch, args.output, size, stats[str(size)])
-    overview.sort(key=lambda cell: (cell[1], cell[0]))
-    overview_bytes = write_gzip(args.output / "overview-200km.json.gz", {
-        "kind": "overview", "size": 200, "cells": overview,
-    })
-    stats["200"]["bytes"] = overview_bytes
-    total_bytes = overview_bytes + sum(stats[str(size)]["bytesWithHalos"] for size in SIZES[:-1])
+    for size in SIZES:
+        if size in WORLD_SIZES:
+            stats[str(size)]["bytes"] = write_world(args.output, size, world[size])
+        else:
+            add_halos(args.scratch, args.output, size, stats[str(size)])
+    total_bytes = sum(level.get("bytes", 0) + level.get("bytesWithHalos", 0) for level in stats.values())
     metadata = {
         "format": 2, "year": 2020, "source": SOURCE, "product": "GHS-POP R2023A E2020 V1.0",
         "copyright": "© European Union, 1995–2026",
@@ -290,12 +295,11 @@ def main():
     (args.output / "meta.json").write_text(json.dumps(metadata, indent=2) + "\n")
     report = {
         "generatedAt": generated, "elapsedSeconds": round(time.monotonic() - started, 3),
-        "tileCount": 375, "overviewBytes": overview_bytes,
-        "totalAssetBytes": total_bytes, "levels": stats,
+        "tileCount": 375, "totalAssetBytes": total_bytes, "levels": stats,
     }
     args.report.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"elapsedSeconds": report["elapsedSeconds"],
-                      "overviewBytes": overview_bytes, "totalAssetBytes": total_bytes}))
+                      "totalAssetBytes": total_bytes}))
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ const PROJECTS = [
     {
         to: "/Density",
         title: "Density",
-        desc: "Explore modeled global population density in flat and 3D views, from a 200 km world overview down to 1 km on demand.",
+        desc: "Explore modeled global population density in flat and 3D views, from a world overview down to 1 km squares.",
     },
     {
         to: "/RoyalTree",

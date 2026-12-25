@@ -5,14 +5,14 @@ import { SolidPolygonLayer } from "@deck.gl/layers";
 import { AttributionControl, Map as MapboxMap } from "react-map-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapGlobeSwitch, {
-    GLOBE_CONTROLLER, GLOBE_DATA_PROPS, GLOBE_VIEW, globeBackgroundLayers, GlobeCredit,
-    isNearSide, maxGlobeHeight, toGlobeViewState, toMapViewState,
+    GLOBE_COLUMN_PROPS, GLOBE_CONTROLLER, GLOBE_DATA_PROPS, GLOBE_VIEW, globeBackgroundLayers, GlobeCredit,
+    maxGlobeHeight, toGlobeViewState, toMapViewState,
 } from "../components/globe";
 import HomeButton from "../components/HomeButton";
 import { isolateMapControls } from "../hooks/mapControls";
 import { useViewport } from "../hooks/useViewport";
 import {
-    colorForCell, DENSITY_BANDS, GRID_SIZES, loadGrid, NO_DATA_COLOR, YEAR,
+    cellAt, DENSITY_BANDS, GRID_SIZES, loadGrid, NO_DATA_COLOR, YEAR,
 } from "./grid";
 import "./population.css";
 
@@ -29,11 +29,15 @@ const INITIAL_VIEW = {
 const MAP_STYLE = "mapbox://styles/mapbox/dark-v9";
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 const MAP_VIEW = new MapView({ repeat: true });
-const EMPTY_PARTS = [];
+const NO_CHUNKS = [];
 const HEIGHT_PER_DENSITY = 0.35;
 const LOAD_DELAY_MS = 30;
 const VIEW_KEYS = ["longitude", "latitude", "zoom", "pitch", "bearing"];
-const centreOf = polygon => [0, 1].map(axis => polygon.reduce((sum, point) => sum + point[axis], 0) / polygon.length);
+// The square under the pointer; the globe's ocean and land have no chunk.
+const pickedCell = info => {
+    const chunkId = info?.layer?.props.data?.chunkId;
+    return chunkId && info.index >= 0 ? { chunkId, index: info.index } : null;
+};
 const formatNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 function formatEstimate(value) {
@@ -92,10 +96,10 @@ export default function Population() {
     const cache = useRef(new Map());
     const loadSequence = useRef(0);
     const requestedSize = GRID_SIZES[sizeIndex];
-    const current = result?.requestedSize === requestedSize ? result : null;
-    const parts = current?.renderData ?? EMPTY_PARTS;
-    const cellsById = useMemo(() => new Map(current?.cells?.map(cell => [cell.id, cell])), [current]);
-    const inspected = cellsById.get(hovered ?? selected);
+    const chunks = result?.chunks ?? NO_CHUNKS;
+    const highlighted = hovered ?? selected;
+    const inspectedChunk = highlighted && chunks.find(chunk => chunk.id === highlighted.chunkId);
+    const inspected = inspectedChunk && cellAt(inspectedChunk, highlighted.index);
 
     useLayoutEffect(() => {
         const element = mapElement.current;
@@ -116,14 +120,13 @@ export default function Population() {
         if (!dimensions) return undefined;
         const request = new AbortController();
         const sequence = ++loadSequence.current;
-        setResult(null);
         setHovered(null);
         const timer = window.setTimeout(() => {
             loadGrid(requestedSize, viewState, dimensions.width, dimensions.height, cache.current, request.signal, { anyZoom, globe })
                 .then(data => {
-                    if (!request.signal.aborted) setResult({ ...data, requestedSize, sequence });
+                    if (!request.signal.aborted) setResult({ ...data, sequence });
                 }, () => {
-                    if (!request.signal.aborted) setResult({ requestedSize, sequence, error: true });
+                    if (!request.signal.aborted) setResult({ sequence, error: true });
                 });
         }, LOAD_DELAY_MS);
         return () => {
@@ -132,39 +135,29 @@ export default function Population() {
         };
     }, [requestedSize, viewState, dimensions, anyZoom, globe]);
 
-    // A column past the globe's edge would poke up from behind it, so it goes
-    // whole once the centre of its footprint turns away.
-    const shown = useMemo(() => {
-        if (!globe || !extruded || !dimensions) return parts;
-        return parts.filter(part => isNearSide(viewState, dimensions.height, centreOf(part.polygon)));
-    }, [parts, globe, extruded, viewState, dimensions]);
     // Close in, the tallest column would reach past the globe's camera.
     const heightScale = useMemo(() => {
         const scale = height / 100;
         if (!globe || !extruded || !dimensions) return scale;
-        const tallest = shown.reduce((most, part) => Math.max(most, part.cell.density ?? 0), 0) * HEIGHT_PER_DENSITY;
+        const tallest = chunks.reduce((most, chunk) => Math.max(most, chunk.tallest), 0) * HEIGHT_PER_DENSITY;
         return Math.min(scale, maxGlobeHeight(viewState.zoom, dimensions.height) / Math.max(tallest, 1));
-    }, [height, globe, extruded, dimensions, shown, viewState.zoom]);
-    const highlightedObjectIndex = inspected
-        ? shown.findIndex(part => part.cell.id === inspected.id) : -1;
+    }, [height, globe, extruded, dimensions, chunks, viewState.zoom]);
     // Dark in both themes, like the flat basemap.
     const background = useMemo(() => (globe ? globeBackgroundLayers("dark") : []), [globe]);
-    const layers = useMemo(() => [...background, new SolidPolygonLayer({
-        // Columns hide each other by depth; flat squares are cut at the horizon.
-        ...(globe && !extruded ? GLOBE_DATA_PROPS : {}),
-        id: "population-grid",
-        data: shown,
-        getPolygon: part => part.polygon,
-        getFillColor: part => colorForCell(part.cell),
-        getElevation: part => (part.cell.density ?? 0) * HEIGHT_PER_DENSITY,
-        elevationScale: heightScale,
+    const layers = useMemo(() => [...background, ...chunks.map(chunk => new SolidPolygonLayer({
+        // Columns hide each other by depth; flat squares do not.
+        ...(globe && (extruded ? GLOBE_COLUMN_PROPS : GLOBE_DATA_PROPS)),
+        id: `population-grid-${chunk.id}`,
+        data: chunk.data,
+        _normalize: false,
+        elevationScale: heightScale * HEIGHT_PER_DENSITY,
         extruded,
         material: false,
         opacity: opacity / 100,
         pickable: true,
-        highlightedObjectIndex,
+        highlightedObjectIndex: highlighted?.chunkId === chunk.id ? highlighted.index : -1,
         highlightColor: [255, 255, 255, 105],
-    })], [background, shown, globe, extruded, heightScale, opacity, highlightedObjectIndex]);
+    }))], [background, chunks, globe, extruded, heightScale, opacity, highlighted]);
 
     // Keeps the settings, selected cell and place.
     function switchMode(next) {
@@ -196,7 +189,7 @@ export default function Population() {
         const map = deck.current;
         if (nativeEvent.pointerType !== "touch" || target !== map?.deck?.getCanvas()) return;
         const { offsetX: x, offsetY: y } = nativeEvent;
-        setSelected(map.pickObject({ x, y })?.object?.cell.id ?? null);
+        setSelected(pickedCell(map.pickObject({ x, y })));
     }
 
     return (
@@ -222,9 +215,9 @@ export default function Population() {
                         doubleClickZoom: false,
                     }}
                     layers={layers}
-                    onHover={({ object }) => setHovered(object?.cell.id ?? null)}
-                    onClick={({ object }, event) => {
-                        if (event?.pointerType !== "touch") setSelected(object?.cell.id ?? null);
+                    onHover={info => setHovered(pickedCell(info))}
+                    onClick={(info, event) => {
+                        if (event?.pointerType !== "touch") setSelected(pickedCell(info));
                     }}
                 >
                     {MAPBOX_TOKEN && !globe && (
@@ -242,16 +235,16 @@ export default function Population() {
                 </DeckGL>
                 <div
                     className="population-readout"
-                    data-selected-id={selected ?? ""}
+                    data-selected-id={selected ? `${selected.chunkId}:${selected.index}` : ""}
                     data-load-sequence={loadSequence.current}
-                    data-loaded-sequence={current?.sequence ?? ""}
-                    data-displayed-size={current?.size ?? ""}
-                    data-request-count={current?.keys?.length ?? ""}
-                    data-request-keys={current?.keys?.join(",") ?? ""}
-                    data-cell-count={current?.cells?.length ?? ""}
+                    data-loaded-sequence={result?.sequence ?? ""}
+                    data-displayed-size={result?.size ?? ""}
+                    data-request-count={result?.keys?.length ?? ""}
+                    data-request-keys={result?.keys?.join(",") ?? ""}
+                    data-cell-count={result?.chunks ? chunks.reduce((sum, chunk) => sum + chunk.cellCount, 0) : ""}
                 >
-                    {current?.cells ? <CellDetails cell={inspected} /> : (
-                        <p role="status">{current?.error ? "Population grid could not be loaded." : "Loading population grid…"}</p>
+                    {result?.chunks ? <CellDetails cell={inspected} /> : (
+                        <p role="status">{result?.error ? "Population grid could not be loaded." : "Loading population grid…"}</p>
                     )}
                 </div>
             </section>
@@ -285,9 +278,9 @@ export default function Population() {
                         />
                         <span>Show this size sooner as you zoom in</span>
                     </label>
-                    {current?.size && requestedSize !== current.size && (
+                    {result?.size && requestedSize !== result.size && (
                         <p className="population-resolution" role="status">
-                            Showing {current.size} km squares. Zoom in for smaller squares.
+                            Showing {result.size} km squares. Zoom in for smaller squares.
                         </p>
                     )}
                     <fieldset className="population-views">
@@ -323,7 +316,7 @@ export default function Population() {
                 </div>
                 <DensityLegend />
                 <p className="population-method">
-                    A 200 km world overview gives way to bounded viewport chunks on zoom. Density uses full native equal-area cell area, including coastal water. Projected shapes and edge lengths vary on this web map.
+                    Squares get finer as you zoom in. Density uses full native equal-area cell area, including coastal water. Projected shapes and edge lengths vary on this web map.
                 </p>
                 <p className="population-credit">
                     <a href="https://data.jrc.ec.europa.eu/dataset/2ff68a52-5b5b-4a22-8f40-c41da8332cfe">GHS-POP R2023A</a> ·

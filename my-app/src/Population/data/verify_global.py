@@ -12,7 +12,7 @@ from pyproj import Transformer
 import rasterio
 from rasterio.windows import Window
 
-from build_global import CHUNK_KM, MIN_ZOOM, PREFIX, SIZES, X_MIN, Y_TOP, read_chunk
+from build_global import CHUNK_KM, MIN_ZOOM, PREFIX, SIZES, WORLD_SIZES, X_MIN, Y_TOP, read_chunk
 
 TOLERANCE = 1e-6  # people; permits NumPy vs math.fsum association differences
 FORWARD = Transformer.from_crs("EPSG:4326", "ESRI:54009", always_xy=True)
@@ -30,21 +30,21 @@ def owner(size, cx, cy):
 
 
 def chunk_path(output, size, key):
+    if size in WORLD_SIZES:
+        return output / f"world-{size}km.json.gz"
     return output / f"{size}km" / f"{key[0]}_{key[1]}.bin.gz"
 
 
 @lru_cache(maxsize=256)
 def get_chunk(output, size, key):
     path = chunk_path(output, size, key)
+    if size in WORLD_SIZES:
+        return load(path)["cells"]
     return read_chunk(path)["cells"] if path.exists() else []
 
 
 def get_cell(output, size, cx, cy, key=None):
-    records = load(output / "overview-200km.json.gz")["cells"] if size == 200 else None
-    if records is None:
-        key = key or owner(size, cx, cy)
-        records = get_chunk(output, size, key)
-    for record in records:
+    for record in get_chunk(output, size, key or owner(size, cx, cy)):
         if record[:2] == [cx, cy]:
             return record
     return None
@@ -210,12 +210,14 @@ def main():
     for size in SIZES:
         assert metadata["levels"][str(size)]["chunkKm"] == CHUNK_KM[size]
         assert metadata["levels"][str(size)]["minZoom"] == MIN_ZOOM[size]
-    overview_path = args.output / "overview-200km.json.gz"
-    overview = load(overview_path)
-    overview_ids = [tuple(cell[:2]) for cell in overview["cells"]]
-    assert overview["size"] == 200 and len(overview_ids) == len(set(overview_ids))
-    assert overview_path.stat().st_size <= 500 * 1024, overview_path.stat().st_size
-    report["overview"] = {"bytes": overview_path.stat().st_size, "cells": len(overview_ids)}
+    report["world"] = {}
+    for size in WORLD_SIZES:
+        path = chunk_path(args.output, size, None)
+        payload = load(path)
+        ids = {tuple(cell[:2]) for cell in payload["cells"]}
+        assert payload["size"] == size and len(ids) == len(payload["cells"]), path
+        assert path.stat().st_size <= 1024 * 1024, path
+        report["world"][str(size)] = {"bytes": path.stat().st_size, "cells": len(ids)}
     chunk_files = defaultdict(int)
     for path in args.output.rglob("*.bin.gz"):
         payload = read_chunk(path)
@@ -225,7 +227,7 @@ def main():
         assert all(count is None or (math.isfinite(count) and count >= 0)
                    for _, _, count in payload["cells"]), path
         chunk_files[str(size)] += 1
-    assert set(chunk_files) == {str(size) for size in SIZES[:-1]}
+    assert set(chunk_files) == {str(size) for size in SIZES if size not in WORLD_SIZES}
     report["chunkFiles"] = dict(chunk_files)
     report["totalAssetBytes"] = sum(path.stat().st_size for path in args.output.rglob("*.gz"))
     assert report["totalAssetBytes"] <= 1024 ** 3, report["totalAssetBytes"]

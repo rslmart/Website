@@ -30,18 +30,25 @@ export const GLOBE_CONTROLLER = {minZoom: GLOBE_MIN_ZOOM, maxZoom: GLOBE_MAX_ZOO
 // Degrees per tile when flat shapes are bent onto the sphere.
 const GLOBE_RESOLUTION = 2;
 
+// Straight down a column to the ground.
+const COLUMN_BASE = 'normalize(geometry.position.xyz) * GLOBE_RADIUS';
+
 /* The ocean and land sit a little below the data, so at the globe's edge a thin
    strip from just past the horizon would still show and answer the pointer.
    This drops every point the camera could not see on a bare sphere. */
 class HorizonExtension extends LayerExtension {
     static extensionName = 'HorizonExtension';
 
-    getShaders() {
+    constructor({columns = false} = {}) {
+        super({columns});
+    }
+
+    getShaders({opts}) {
         return {
             inject: {
                 'vs:#decl': 'out float globeFront;',
                 'vs:DECKGL_FILTER_GL_POSITION': `
-                    vec3 fromCentre = geometry.position.xyz;
+                    vec3 fromCentre = ${opts.columns ? COLUMN_BASE : 'geometry.position.xyz'};
                     globeFront = dot(fromCentre, project.cameraPosition) - dot(fromCentre, fromCentre);`,
                 'fs:#decl': 'in float globeFront;',
                 'fs:#main-start': 'if (globeFront < 0.0) discard;',
@@ -55,6 +62,12 @@ class HorizonExtension extends LayerExtension {
 export const GLOBE_DATA_PROPS = {
     parameters: {depthWriteEnabled: false},
     extensions: [new HorizonExtension()],
+};
+
+// For extruded shapes: cut where their base passes the horizon, so none pokes
+// up from behind the globe. They write depth, to hide each other.
+export const GLOBE_COLUMN_PROPS = {
+    extensions: [new HorizonExtension({columns: true})],
 };
 
 // For ScatterplotLayer. A marker turned to the viewer is hidden or shown whole,

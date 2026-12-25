@@ -24,7 +24,7 @@ export const ROUTES = [
     {
         path: "/Density",
         title: "Density · Makoa Martin",
-        description: "Modeled global population density in flat and 3D views, from a 200 km world overview down to 1 km on demand.",
+        description: "Modeled global population density in flat and 3D views, from a world overview down to 1 km squares.",
     },
     {
         path: "/RoyalTree",

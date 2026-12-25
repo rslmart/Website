@@ -58,8 +58,6 @@ async function run(width, height, mobile, sample) {
     page.on("pageerror", error => errors.push(String(error)));
     page.on("console", message => {
         if (message.type() !== "error") return;
-        const asset = populationPath(message.location().url ?? "");
-        if (asset?.endsWith(".bin.gz") && message.text().includes("404")) return;
         errors.push(message.text());
     });
 
@@ -67,7 +65,7 @@ async function run(width, height, mobile, sample) {
     const ready = async size => {
         await page.waitForFunction(expected => {
             const element = document.querySelector(".population-readout");
-            return element?.dataset.displayedSize === String(expected)
+            return (!expected || element?.dataset.displayedSize === String(expected))
                 && Number(element?.dataset.cellCount) > 0
                 && element?.dataset.loadedSequence === element?.dataset.loadSequence;
         }, size, { timeout: 30_000 });
@@ -81,7 +79,7 @@ async function run(width, height, mobile, sample) {
         const state = await readout.evaluate(element => ({ ...element.dataset }));
         const size = Number(state.displayedSize);
         const keys = state.requestKeys ? state.requestKeys.split(",") : [];
-        const assets = keys.map(key => size === 200 ? "overview-200km.json.gz" : `${size}km/${key}.bin.gz`);
+        const assets = keys.map(key => key === "world" ? `world-${size}km.json.gz` : `${size}km/${key}.bin.gz`);
         return {
             size, cells: Number(state.cellCount), requests: keys.length,
             bytes: assets.reduce((sum, asset) => sum + (responses.get(asset)?.bytes ?? 0), 0),
@@ -91,7 +89,7 @@ async function run(width, height, mobile, sample) {
 
     const started = Date.now();
     await page.goto(`${baseUrl}/Density`, { waitUntil: "domcontentloaded" });
-    await ready(200);
+    await ready();
     const coldToOverviewMs = Date.now() - started;
     const overview = await currentAssets();
     await page.screenshot({ path: path.join(output, `overview-${width}-${sample}.png`), fullPage: true });
@@ -157,14 +155,14 @@ async function run(width, height, mobile, sample) {
         for (let step = 0; step < index; step += 1) await page.keyboard.press("ArrowRight");
         await ready(sizes[index]);
         levels[sizes[index]] = await currentAssets();
-        if (levels[sizes[index]].requests > 8 || levels[sizes[index]].bytes > 1024 * 1024) {
+        if (levels[sizes[index]].bytes > 1024 * 1024) {
             throw new Error(`Detail budget failed at ${sizes[index]} km: ${JSON.stringify(levels[sizes[index]])}`);
         }
     }
     if (panToPickMs > 250) throw new Error(`Pan-to-pick budget failed: ${panToPickMs} ms at ${width}px`);
-    if (overview.bytes > 500 * 1024) throw new Error(`Overview budget failed: ${overview.bytes} bytes`);
+    if (overview.bytes > 1024 * 1024) throw new Error(`Overview budget failed: ${overview.bytes} bytes`);
     if (errors.length) throw new Error(`Browser errors: ${errors.join(" | ")}`);
-    const uniqueFineAssets = [...responses.keys()].filter(asset => asset !== "overview-200km.json.gz");
+    const uniqueFineAssets = [...responses.keys()].filter(asset => !asset.startsWith("world-"));
     const record = {
         width, height, mobile, sample, coldToOverviewMs, zoomToPickMs, panToPickMs,
         overview, zoom, pan, levels, uniqueFineRequests: uniqueFineAssets.length,

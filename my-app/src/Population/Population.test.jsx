@@ -7,21 +7,24 @@ import { expect, it, vi } from "vitest";
 import { lastDeckProps } from "../test/mocks/deckglReact";
 import { server } from "../test/networkGuard";
 import Population from "./Population";
-import { colorForCell } from "./grid";
 
 // The globe's viewport maths is deck.gl's own.
 vi.unmock("@deck.gl/core");
 
 const cells = [[0, 0, 125.25], [1, 0, 0], [2, 0, null]];
-const layer = () => lastDeckProps.current.layers[0].props;
+const grids = () => lastDeckProps.current.layers.filter(({ id }) => id.startsWith("population-grid-"));
+const layer = () => grids()[0].props;
+const pick = index => ({ layer: grids()[0], index });
+const readoutData = () => document.querySelector(".population-readout").dataset;
 
 it("loads the world overview, inspects cells, and fetches bounded detail on zoom", async () => {
     const requested = [];
     server.use(http.get(/\/population\/.*/, ({ request }) => {
         const pathname = new URL(request.url).pathname;
-        if (pathname.endsWith("overview-200km.json.gz")) {
-            requested.push("overview-200km.json.gz");
-            return HttpResponse.json({ size: 200, cells });
+        const world = pathname.match(/\/world-(?:50|100)km\.json\.gz$/);
+        if (world) {
+            requested.push(world[0].slice(1));
+            return HttpResponse.json({ cells });
         }
         const match = pathname.match(/\/population\/(\d+)km\/([^/]+)$/);
         expect(match).not.toBeNull();
@@ -32,33 +35,30 @@ it("loads the world overview, inspects cells, and fetches bounded detail on zoom
     render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
 
     await screen.findByText("Select a cell to inspect it.");
-    expect(screen.getByText("Showing 200 km squares. Zoom in for smaller squares.")).toBeVisible();
+    expect(screen.getByText("Showing 50 km squares. Zoom in for smaller squares.")).toBeVisible();
     const readout = screen.getByRole("region", { name: /population.*map/ });
-    const populated = layer().data[0].cell;
-    expect(populated.density).toBe(125.25 / 200 ** 2);
-    expect(requested).toEqual(["overview-200km.json.gz"]);
+    expect(requested).toEqual(["world-100km.json.gz", "world-50km.json.gz"]);
 
-    act(() => lastDeckProps.current.onHover({ object: layer().data[0] }));
+    act(() => lastDeckProps.current.onHover(pick(0)));
     expect(within(readout).getByText("125.25")).toBeVisible();
-    expect(within(readout).getByText("<0.01")).toBeVisible();
+    expect(within(readout).getByText("0.05")).toBeVisible();
     act(() => {
-        lastDeckProps.current.onClick({ object: layer().data[0] });
-        lastDeckProps.current.onHover({ object: null });
+        lastDeckProps.current.onClick(pick(0));
+        lastDeckProps.current.onHover({ layer: null, index: -1 });
     });
     await user.click(screen.getByRole("radio", { name: "3D" }));
-    expect(await within(readout).findByText("200 km cell · 2020")).toBeVisible();
+    expect(await within(readout).findByText("50 km cell · 2020")).toBeVisible();
     expect(layer()).toMatchObject({ extruded: true, highlightedObjectIndex: 0 });
-    expect(layer().getFillColor(layer().data[0])).toEqual(colorForCell(populated));
-    expect(layer().getElevation(layer().data[0])).toBeCloseTo(populated.density * 0.35);
+    expect(layer().elevationScale).toBe(0.35);
 
     fireEvent.change(screen.getByRole("slider", { name: "3D height scale" }), { target: { value: "125" } });
-    expect(layer().elevationScale).toBe(1.25);
+    expect(layer().elevationScale).toBeCloseTo(1.25 * 0.35);
     fireEvent.change(screen.getByRole("slider", { name: "Opacity" }), { target: { value: "77" } });
     expect(layer().opacity).toBe(0.77);
 
-    act(() => lastDeckProps.current.onClick({ object: layer().data[1] }));
+    act(() => lastDeckProps.current.onClick(pick(1)));
     expect(within(readout).getAllByText("0")).toHaveLength(2);
-    act(() => lastDeckProps.current.onClick({ object: layer().data[2] }));
+    act(() => lastDeckProps.current.onClick(pick(2)));
     expect(within(readout).getByText("Incomplete source coverage")).toBeVisible();
     expect(within(readout).queryByText("Estimated residents")).toBeNull();
 
@@ -70,8 +70,16 @@ it("loads the world overview, inspects cells, and fetches bounded detail on zoom
         expect(document.querySelector(".population-readout")).toHaveAttribute("data-displayed-size", "5");
         expect(Number(document.querySelector(".population-readout").dataset.cellCount)).toBeGreaterThan(0);
     });
-    expect(Number(document.querySelector(".population-readout").dataset.requestCount)).toBeLessThanOrEqual(8);
-    expect(requested).toEqual(expect.arrayContaining([expect.stringMatching(/^5/)]));
+    // Only the chunk with a published 100 km square; the other three in view are open sea.
+    expect(requested).toEqual(["world-100km.json.gz", "world-50km.json.gz", "5km/0_0.bin.gz"]);
+
+    // Moving within the same squares keeps them on screen and asks for nothing.
+    const { data } = layer();
+    act(() => lastDeckProps.current.onViewStateChange({ viewState: { ...lastDeckProps.current.viewState, longitude: 0.01 } }));
+    expect(layer().data).toBe(data);
+    await waitFor(() => expect(readoutData().loadedSequence).toBe(readoutData().loadSequence));
+    expect(layer().data).toBe(data);
+    expect(requested).toHaveLength(3);
 
     const size = screen.getByRole("slider", { name: "Grid size" });
     fireEvent.change(size, { target: { value: "1" } });
@@ -84,9 +92,10 @@ it("toggles requested grid at any zoom and restores minZoom gating", async () =>
     const requested = [];
     server.use(http.get(/\/population\/.*/, ({ request }) => {
         const pathname = new URL(request.url).pathname;
-        if (pathname.endsWith("overview-200km.json.gz")) {
-            requested.push("overview-200km.json.gz");
-            return HttpResponse.json({ size: 200, cells });
+        const world = pathname.match(/\/world-(?:50|100)km\.json\.gz$/);
+        if (world) {
+            requested.push(world[0].slice(1));
+            return HttpResponse.json({ cells });
         }
         const match = pathname.match(/\/population\/(\d+)km\/([^/]+)$/);
         expect(match).not.toBeNull();
@@ -115,53 +124,47 @@ it("toggles requested grid at any zoom and restores minZoom gating", async () =>
     expect(screen.getByText("Showing 10 km squares. Zoom in for smaller squares.")).toBeVisible();
 });
 
-it("keeps the selected cell on the globe and drops columns past its edge", async () => {
-    // One cell at 0,0 and one 18,000 km west of it, behind a globe centred near 0.
-    server.use(http.get(/\/population\/.*/, () => HttpResponse.json({ size: 200, cells: [[0, 0, 1e10], [-89, 0, 100]] })));
+it("keeps the selected cell on the globe and keeps columns below its camera", async () => {
+    server.use(http.get(/\/population\/.*/, () => HttpResponse.json({ cells: [[0, 0, 1e10], [-170, 0, 100]] })));
     const user = userEvent.setup();
     render(<MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><Population /></MemoryRouter>);
-    const grid = () => lastDeckProps.current.layers.find(found => found.id === "population-grid").props;
     const move = viewState => act(() => lastDeckProps.current.onViewStateChange({
-        viewState: { longitude: 0, latitude: 0, zoom: 2, pitch: 0, bearing: 0, ...viewState },
+        viewState: { longitude: 0, latitude: 0, zoom: 1, pitch: 0, bearing: 0, ...viewState },
     }));
     await screen.findByText("Select a cell to inspect it.");
     move();
-    await screen.findByText("Select a cell to inspect it.");
-    act(() => lastDeckProps.current.onClick({ object: grid().data[0] }));
+    await waitFor(() => expect(readoutData().displayedSize).toBe("100"));
+    act(() => lastDeckProps.current.onClick(pick(0)));
     await user.click(screen.getByRole("button", { name: "Globe" }));
 
     const readout = screen.getByRole("region", { name: /population.*map/ });
-    await within(readout).findByText("200 km cell · 2020");
+    await within(readout).findByText("100 km cell · 2020");
     expect(screen.queryByTestId("mock-map")).toBeNull();
     expect(screen.getByText(/made with Natural Earth/)).toBeVisible();
     // The newly mounted globe reports its view without moving it.
     act(() => lastDeckProps.current.onViewStateChange({ viewState: lastDeckProps.current.viewState }));
-    expect(within(readout).getByText("200 km cell · 2020")).toBeVisible();
-    // Flat squares are cut at the horizon by the shader, without writing depth.
-    expect(grid().parameters.depthWriteEnabled).toBe(false);
-    expect(grid().extensions).toHaveLength(1);
-    expect(grid().data).toHaveLength(2);
-
+    expect(within(readout).getByText("100 km cell · 2020")).toBeVisible();
+    // Flat squares do not write depth; columns do. Both are cut at the horizon.
+    expect(layer().parameters.depthWriteEnabled).toBe(false);
+    expect(layer().extensions[0].opts.columns).toBe(false);
     await user.click(screen.getByRole("radio", { name: "3D" }));
     expect(screen.getByText(/The globe can’t tilt/)).toBeVisible();
-    await within(readout).findByText("200 km cell · 2020");
-    expect(grid().parameters).toBeUndefined();
-    expect(grid().data.map(part => part.cell.id)).toEqual(["200km_0_0"]);
-    // A pick of the ocean has no object.
-    act(() => lastDeckProps.current.onClick({ layer: lastDeckProps.current.layers[0] }));
+    expect(layer().parameters?.depthWriteEnabled).toBeUndefined();
+    expect(layer().extensions[0].opts.columns).toBe(true);
+    // A pick of the ocean has no cell.
+    act(() => lastDeckProps.current.onClick({ layer: lastDeckProps.current.layers[0], index: 0 }));
     expect(within(readout).getByText("Select a cell to inspect it.")).toBeVisible();
 
     // Close in, the tallest column stays below the camera.
-    expect(grid().elevationScale).toBe(1);
+    expect(layer().elevationScale).toBe(0.35);
     const far = lastDeckProps.current.viewState;
     move({ zoom: 11 });
-    await waitFor(() => expect(grid().data.length).toBeGreaterThan(0));
-    const { data, elevationScale, getElevation } = grid();
+    await waitFor(() => expect(readoutData().displayedSize).toBe("5"));
     const camera = 1.5 * 600 * 40.03e6 / (512 * 2 ** 11);
-    expect(elevationScale * getElevation(data[0])).toBeCloseTo(camera / 2, -3);
+    expect(layer().elevationScale * 1e10 / 5 ** 2).toBeCloseTo(camera / 2, -3);
     expect(screen.getByText(/They are lowered this close in/)).toBeVisible();
     move(far);
 
     await user.click(screen.getByRole("button", { name: "Map" }));
-    expect(lastDeckProps.current.viewState).toMatchObject({ zoom: 2, pitch: 38, maxPitch: 60, minZoom: 1, maxZoom: 14 });
+    expect(lastDeckProps.current.viewState).toMatchObject({ zoom: 1, pitch: 38, maxPitch: 60, minZoom: 1, maxZoom: 14 });
 });

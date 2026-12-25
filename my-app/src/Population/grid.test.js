@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-    cellGeometry, chunkKeysForBounds, decodeBinaryChunk, decodeChunk, forwardMollweide,
-    inverseMollweide, mergeChunks, resolveGrid, splitDateline,
+    cellAt, cellGeometry, chunkKeysForBounds, decodeBinaryChunk, decodeChunk, forwardMollweide,
+    inverseMollweide, MAX_VIEWPORT_CHUNKS, resolveGrid, splitDateline, visibleBounds,
 } from "./grid";
 
 // The globe's viewport maths is deck.gl's own.
@@ -26,22 +26,32 @@ describe("global population grid", () => {
         expect(parts).toHaveLength(2);
         expect(parts.flat(2).filter((_, index) => index % 2 === 0)
             .every(longitude => longitude >= -180 && longitude <= 180)).toBe(true);
-        const cells = decodeChunk({ size: 20, cells: [[880, -90, 4]] });
-        expect(cells[0].polygons.length).toBeGreaterThan(0);
-        expect(cellGeometry(880, -90, 20)).toEqual(cells[0].polygons);
-        const crossing = decodeChunk({ size: 5, cells: [[3029, -981, 7]] });
-        const merged = mergeChunks([crossing, crossing]);
-        expect(crossing[0].polygons).toHaveLength(2);
-        expect(merged.renderData).toHaveLength(2);
-        expect(merged.cells).toHaveLength(1);
-        expect(merged.cells[0]).toMatchObject({ id: "5km_3029_-981", count: 7 });
+        // The cell itself is two polygons, and picking either finds it.
+        expect(cellGeometry(3029, -981, 5)).toHaveLength(2);
+        const chunk = decodeChunk({ size: 5, cells: [[0, 0, null], [3029, -981, 7]] }, "5/x");
+        expect(chunk.data.length).toBe(3);
+        expect(cellAt(chunk, 0)).toEqual({ id: "5km_0_0", size: 5, count: null, density: null });
+        for (const polygon of [1, 2]) {
+            expect(cellAt(chunk, polygon)).toEqual({ id: "5km_3029_-981", size: 5, count: 7, density: 7 / 25 });
+        }
+    });
+
+    it("packs closed rings and triangles for deck.gl", () => {
+        const { data, tallest } = decodeChunk({ size: 100, cells: [[0, 0, 2e6], [1, 0, 0]] }, "100/world");
+        const { getPolygon, getFillColor, getElevation, indices } = data.attributes;
+        expect([...data.startIndices]).toEqual([0, 5, 10]);
+        expect([...getPolygon.value.slice(0, 2)]).toEqual([...getPolygon.value.slice(8, 10)]);
+        expect([...indices.value]).toEqual([0, 1, 2, 0, 2, 3, 5, 6, 7, 5, 7, 8]);
+        expect([...getFillColor.value.slice(0, 4)]).toEqual([142, 198, 116, 255]);
+        expect(getElevation.value[0]).toBe(200);
+        expect(tallest).toBe(200);
     });
 
     it("decodes exact binary counts and rejects truncated chunks", () => {
         const dimension = 102;
         const bitBytes = Math.ceil(dimension * dimension / 8);
         const countsOffset = 24 + 2 * bitBytes;
-        const buffer = new ArrayBuffer(countsOffset + 16);
+        const buffer = new ArrayBuffer(countsOffset + 24);
         const bytes = new Uint8Array(buffer);
         const view = new DataView(buffer);
         bytes.set([71, 72, 83, 49]);
@@ -50,42 +60,46 @@ describe("global population grid", () => {
         view.setUint32(12, 1, true);
         view.setUint32(16, 100, true);
         view.setUint32(20, 1, true);
-        bytes[24] = 0b111;
-        bytes[24 + bitBytes] = 0b100;
-        view.setFloat64(countsOffset, 1.25, true);
-        view.setFloat64(countsOffset + 8, 0, true);
+        // Three squares of the chunk itself, after one of the halo, which is dropped.
+        const mark = (offset, index) => { bytes[offset + Math.floor(index / 8)] |= 1 << (index % 8); };
+        for (const index of [102, 103, 104, 105]) mark(24, index);
+        mark(24 + bitBytes, 105);
+        view.setFloat64(countsOffset, 9, true);
+        view.setFloat64(countsOffset + 8, 1.25, true);
+        view.setFloat64(countsOffset + 16, 0, true);
         expect(decodeBinaryChunk(buffer).cells).toEqual([
-            [99, 99, 1.25], [100, 99, 0], [101, 99, null],
+            [100, 100, 1.25], [101, 100, 0], [102, 100, null],
         ]);
         expect(() => decodeBinaryChunk(buffer.slice(0, buffer.byteLength - 1))).toThrow("Truncated");
     });
 
-    it("deduplicates overlapping chunks by source ID and rejects inconsistent counts", () => {
-        const left = decodeChunk({ size: 5, cells: [[0, 0, 12.5], [1, 0, 0]] });
-        const right = decodeChunk({ size: 5, cells: [[0, 0, 12.5], [1, 0, 0], [2, 0, null]] });
-        const merged = mergeChunks([left, right]);
-        expect(merged.cells.map(cell => cell.id)).toEqual(["5km_0_0", "5km_1_0", "5km_2_0"]);
-        expect(merged.cells[0].count).toBe(12.5);
-        expect(merged.cells[1].density).toBe(0);
-        expect(merged.cells[2].density).toBeNull();
-        const conflict = decodeChunk({ size: 5, cells: [[0, 0, 13]] });
-        expect(() => mergeChunks([left, conflict])).toThrow("Conflicting population cell 5km_0_0");
+    it("shows the finest squares that are wide enough to see", () => {
+        const size = (requested, zoom, options = { anyZoom: true }) =>
+            resolveGrid(requested, { ...view, latitude: 38, longitude: -95, zoom }, 1700, 1100, options).size;
+        expect(resolveGrid(5, { ...view, zoom: 1.25 }, 1440, 900, { anyZoom: true })).toEqual({ size: 100, keys: ["world"] });
+        expect([2.5, 3.5, 4.2, 5].map(zoom => size(5, zoom))).toEqual([50, 20, 10, 5]);
+        // Asking for 2 km gets it at one pixel, once open sea is left out of the file count.
+        const published = (_, key) => Number(key.split("_")[1]) % 2 === 0;
+        expect([3.5, 4.2, 5].map(zoom => size(2, zoom, { anyZoom: true, published }))).toEqual([20, 10, 2]);
+        expect(size(2, 5)).toBe(5);
+        // Unticked, each size waits for its usual zoom.
+        expect([1.5, 2, 3, 4.5, 5.5, 7].map(zoom => size(5, zoom, {}))).toEqual([200, 100, 50, 20, 10, 5]);
     });
 
-    it("uses one 200 km overview request and bounds fine viewport requests", () => {
-        expect(resolveGrid(5, { ...view, zoom: 1.25 }, 1440, 900)).toMatchObject({
-            size: 200, keys: ["overview"],
-        });
-        for (const requested of [1, 2, 5, 10, 20, 50, 100]) {
-            for (const zoom of [4, 7, 9, 11, 13]) {
-                const resolved = resolveGrid(requested, { ...view, zoom }, 1440, 900);
-                expect(resolved.keys.length).toBeLessThanOrEqual(8);
-                expect(resolved.size).toBeGreaterThanOrEqual(requested);
-            }
-        }
-        expect(resolveGrid(5, view, 800, 600).keys).toEqual(["-1_-1", "-1_0", "0_-1", "0_0"]);
-        expect(resolveGrid(1, view, 1440, 900).size).toBe(1);
-        expect(resolveGrid(1, view, 1440, 900).keys.length).toBeGreaterThan(0);
+    it("falls back to coarser squares when a huge window needs too many files", () => {
+        const wide = { ...view, zoom: 8 };
+        expect(resolveGrid(1, wide, 1400, 900, { anyZoom: true }).size).toBe(1);
+        const resolved = resolveGrid(1, wide, 10000, 10000, { anyZoom: true });
+        expect(resolved.size).toBeGreaterThan(1);
+        expect(resolved.keys.length).toBeLessThanOrEqual(MAX_VIEWPORT_CHUNKS);
+    });
+
+    it("covers the flat view on both sides of 180 degrees and nothing between", () => {
+        const boxes = visibleBounds({ ...view, longitude: 180, latitude: -17, zoom: 5 }, 800, 600);
+        const columns = chunkKeysForBounds(boxes, 10).map(key => Number(key.split("_")[0]));
+        expect(Math.min(...columns)).toBeLessThan(-14);
+        expect(Math.max(...columns)).toBeGreaterThan(14);
+        expect(columns.every(column => Math.abs(column) > 14)).toBe(true);
     });
 
     it("requests both sides of a dateline viewport in native source chunks", () => {
@@ -95,41 +109,16 @@ describe("global population grid", () => {
         expect(keys.some(key => key.startsWith("15_") || key.startsWith("16_") || key.startsWith("17_"))).toBe(true);
         expect(keys.some(key => key.startsWith("-19_") || key.startsWith("-18_") || key.startsWith("-17_"))).toBe(true);
     });
-
-    it("renders the requested grid below its minZoom when anyZoom is on and chunks fit", () => {
-        const lowZoom = { ...view, zoom: 9 };
-        expect(resolveGrid(1, lowZoom, 800, 600, { anyZoom: true })).toMatchObject({ size: 1 });
-        expect(resolveGrid(1, lowZoom, 800, 600, { anyZoom: true }).keys.length).toBeLessThanOrEqual(8);
-        // default (off) keeps the minZoom gate
-        expect(resolveGrid(1, lowZoom, 800, 600).size).toBeGreaterThan(1);
-        expect(resolveGrid(1, lowZoom, 800, 600, false).size).toBeGreaterThan(1);
-    });
-
-    it("falls back up the size ladder when the requested grid exceeds the chunk cap", () => {
-        const lowZoom = { ...view, zoom: 9 };
-        const resolved = resolveGrid(1, lowZoom, 10000, 10000, { anyZoom: true });
-        expect(resolved.size).toBeGreaterThan(1);
-        expect(resolved.keys.length).toBeLessThanOrEqual(8);
-    });
-
-    it("keeps fallback minZoom gating while anyZoom is on", () => {
-        // Requested 5 km at zoom 5 needs 16 chunks; 10 km fits (4) but stays
-        // gated until 5.5, so the ladder must land on 20 km with four requests.
-        const zoom = { ...view, zoom: 5 };
-        const resolved = resolveGrid(5, zoom, 800, 600, { anyZoom: true });
-        expect(resolved.size).toBe(20);
-        expect(resolved.keys.length).toBe(4);
-    });
 });
 
 describe("globe viewport", () => {
     // Chunk columns east (+) and south of the middle of the grid, 1,000 km each.
-    const chunks = (viewState, size = 100) => resolveGrid(size, viewState, 390, 400, { anyZoom: true, globe: true });
+    const chunks = (viewState, size = 10) => resolveGrid(size, viewState, 390, 400, { anyZoom: true, globe: true });
     const columns = ({ keys }) => keys.map(key => Number(key.split("_")[0]));
 
     it("asks for both sides of 180 degrees and nothing across the world", () => {
         const resolved = chunks({ longitude: 180, latitude: -17, zoom: 5 });
-        expect(resolved.size).toBe(100);
+        expect(resolved.size).toBe(10);
         expect(Math.min(...columns(resolved))).toBeLessThan(-14);
         expect(Math.max(...columns(resolved))).toBeGreaterThan(14);
         expect(columns(resolved).every(column => Math.abs(column) > 14)).toBe(true);
@@ -143,7 +132,7 @@ describe("globe viewport", () => {
         expect(keys.every(key => Number(key.split("_")[1]) >= 6)).toBe(true);
     });
 
-    it("shows the same size of square as the flat map it was switched from", () => {
+    it("keeps each size's usual zoom in step with the flat map", () => {
         // 1 km squares start at flat zoom 10.5, which is 11 on the globe.
         const at = zoom => resolveGrid(1, { longitude: 0, latitude: 0, zoom }, 390, 400, { globe: true }).size;
         expect(at(11)).toBe(1);
