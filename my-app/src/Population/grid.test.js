@@ -1,7 +1,9 @@
+import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
+import { server } from "../test/networkGuard";
 import {
     cellAt, cellGeometry, chunkKeysForBounds, decodeBinaryChunk, decodeChunk, forwardMollweide,
-    inverseMollweide, MAX_VIEWPORT_CHUNKS, resolveGrid, splitDateline, visibleBounds,
+    inverseMollweide, loadGrid, MAX_VIEWPORT_CHUNKS, resolveGrid, splitDateline, visibleBounds,
 } from "./grid";
 
 // The globe's viewport maths is deck.gl's own.
@@ -111,6 +113,35 @@ describe("global population grid", () => {
     });
 });
 
+it("covers the inside of a tilted view across 180 degrees", () => {
+    const tilted = { longitude: 175, latitude: 45, zoom: 4.5, pitch: 60, bearing: 135 };
+    // Fiji, near the far edge of the screen.
+    expect(chunkKeysForBounds(visibleBounds(tilted, 1680, 1040), 5)).toEqual(expect.arrayContaining(["35_-5", "-36_-5"]));
+});
+
+it("bounds the cache while views are left before they finish loading", async () => {
+    const all = Array.from({ length: 2000 }, (_, index) => [Math.floor(index / 20) - 50, index % 20 - 10, 1]);
+    let left = 0;
+    server.use(http.get(/\/population\//, ({ request }) => {
+        if (request.url.includes("world-100km")) return HttpResponse.json({ cells: all });
+        // The last file of each view never arrives.
+        left -= 1;
+        return left === 0 ? new Promise(() => {}) : HttpResponse.json({ cells: [[0, 0, 1]] });
+    }));
+    const cache = new Map();
+    for (const longitude of [-27, -18, -9, 0, 9, 18, 27]) {
+        const at = { ...view, longitude, zoom: 7 };
+        const options = { anyZoom: true };
+        left = resolveGrid(1, at, 1400, 1000, options).keys.length;
+        const request = new AbortController();
+        const loading = loadGrid(1, at, 1400, 1000, cache, request.signal, options).catch(() => {});
+        await new Promise(resolve => { setTimeout(resolve, 400); });
+        request.abort();
+        await loading;
+    }
+    expect(cache.size).toBe(MAX_VIEWPORT_CHUNKS + 24);
+});
+
 describe("globe viewport", () => {
     // Chunk columns east (+) and south of the middle of the grid, 1,000 km each.
     const chunks = (viewState, size = 10) => resolveGrid(size, viewState, 390, 400, { anyZoom: true, globe: true });
@@ -122,6 +153,12 @@ describe("globe viewport", () => {
         expect(Math.min(...columns(resolved))).toBeLessThan(-14);
         expect(Math.max(...columns(resolved))).toBeGreaterThan(14);
         expect(columns(resolved).every(column => Math.abs(column) > 14)).toBe(true);
+    });
+
+    it("covers the strip between the last screen sample and the globe's edge", () => {
+        // Manaus, close to the western edge.
+        const boxes = visibleBounds({ longitude: 0, latitude: 0, zoom: 3 }, 1120, 900, true);
+        expect(chunkKeysForBounds(boxes, 20)).toEqual(expect.arrayContaining(["-7_-1", "-7_0"]));
     });
 
     it("reaches round the pole, where the screen's corners give no bounds", () => {

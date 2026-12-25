@@ -70,56 +70,90 @@ export function inverseMollweide(x, y) {
     return [normalizeLongitude(longitude), latitude];
 }
 
-const SCREEN_STEPS = 48;
-
 const makeViewport = (viewState, width, height, globe) => (globe
     ? GLOBE_VIEW.makeViewport({ width, height, viewState })
     : new WebMercatorViewport({ ...viewState, width, height }));
 
-/* Mollweide boxes covering the ground on screen: one per tile of a grid of
- * screen points. getBounds() is no use here: the globe's is wrong once its edge
- * is on screen, and one box round a wide flat view takes in twice the ground. */
+const SCREEN_TILES = 24;
+const MAX_TILE_DEGREES = 3;
+const MAX_TILE_SPLITS = 5;
+const DATELINE_DEGREES = 3;
+
+/** The Mollweide box round a small patch of ground given by its corners, or
+ * one at each end of the grid near 180 degrees. */
+function mollweideBoxes(corners) {
+    const latitudes = corners.map(([, latitude]) => latitude);
+    let south = Math.min(...latitudes);
+    let north = Math.max(...latitudes);
+    const first = corners[0][0];
+    const longitudes = corners.map(([longitude]) => first + normalizeLongitude(longitude - first));
+    let west = Math.min(...longitudes);
+    let east = Math.max(...longitudes);
+    if (east - west > 150) {
+        // Round a pole.
+        [west, east] = [-180, 180];
+        if (north > 0) north = 90;
+        else south = -90;
+    }
+    // Sides curve a little between corners.
+    const margin = (north - south) * 0.1;
+    south = Math.max(-90, south - margin);
+    north = Math.min(90, north + margin);
+    // Near 180 degrees, both ends of the grid. Its outermost squares stick out
+    // past the end and are drawn on the other side, so neither box is cut there.
+    const ranges = [[west, east]];
+    if (east > 180 - DATELINE_DEGREES) ranges.push([west - 360, east - 360]);
+    if (west < DATELINE_DEGREES - 180) ranges.push([west + 360, east + 360]);
+    // A meridian is furthest from the middle where it is nearest the equator.
+    const rows = [south, north, Math.max(south, Math.min(north, 0))];
+    return ranges.map(([from, to]) => {
+        const points = rows.flatMap(latitude => [forwardMollweide(from, latitude), forwardMollweide(to, latitude)]);
+        const xs = points.map(([x]) => x);
+        const ys = points.map(([, y]) => y);
+        return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    });
+}
+
+/* Mollweide boxes covering the ground on screen, from tiles of the screen that
+ * are split until each covers little ground. getBounds() is no use here: the
+ * globe's is wrong once its edge is on screen, and one box round a wide flat
+ * view takes in twice the ground. */
 export function visibleBounds(viewState, width, height, globe = false) {
     const viewport = makeViewport(viewState, width, height, globe);
-    const points = [];
-    const at = (column, row) => points[column * (SCREEN_STEPS + 1) + row];
-    for (let column = 0; column <= SCREEN_STEPS; column += 1) {
-        for (let row = 0; row <= SCREEN_STEPS; row += 1) {
-            const pixel = [width * column / SCREEN_STEPS, height * row / SCREEN_STEPS];
-            const ground = viewport.unproject(pixel);
-            const [x, y] = viewport.project(ground);
-            // Off the globe, unproject answers with a point that is not under the pixel.
-            points.push(Math.hypot(x - pixel[0], y - pixel[1]) < 1
-                ? [normalizeLongitude(ground[0]), ground[1]] : null);
-        }
-    }
+    const centre = [viewport.longitude, viewport.latitude];
+    const horizon = globe ? horizonDegrees(viewState.zoom, height) : 0;
+    // The ground under a pixel; beside the globe, the nearest point of its edge.
+    const groundAt = pixel => {
+        const ground = viewport.unproject(pixel);
+        const [x, y] = viewport.project(ground);
+        // Off the globe, unproject answers with a point that is not under the pixel.
+        if (Math.hypot(x - pixel[0], y - pixel[1]) < 1) return { ground };
+        const azimuth = Math.atan2(pixel[0] - width / 2, height / 2 - pixel[1]);
+        return { ground: destinationPoint(centre, azimuth, horizon), beside: true };
+    };
     const boxes = [];
-    const cover = corners => {
-        const longitudes = corners.map(([longitude]) => longitude);
-        // Round a pole or across 180 degrees, one box would span the world.
-        if (Math.max(...longitudes) - Math.min(...longitudes) > 180) {
-            corners.forEach(corner => cover([corner]));
+    const cover = (left, top, tileWidth, tileHeight, splits) => {
+        const corners = [[0, 0], [1, 0], [0, 1], [1, 1]]
+            .map(([right, down]) => groundAt([left + right * tileWidth, top + down * tileHeight]));
+        const beside = corners.filter(corner => corner.beside).length;
+        if (beside === 4) return;
+        const points = corners.map(({ ground }) => ground);
+        const [[longitude, latitude]] = points;
+        const far = points.some(point => Math.abs(point[1] - latitude) > MAX_TILE_DEGREES
+            || Math.abs(normalizeLongitude(point[0] - longitude)) * Math.cos(latitude * Math.PI / 180) > MAX_TILE_DEGREES);
+        if ((beside || far) && splits < MAX_TILE_SPLITS) {
+            for (const [right, down] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) {
+                cover(left + right * tileWidth, top + down * tileHeight, tileWidth / 2, tileHeight / 2, splits + 1);
+            }
             return;
         }
-        const projected = corners.map(corner => forwardMollweide(...corner));
-        const xs = projected.map(([x]) => x);
-        const ys = projected.map(([, y]) => y);
-        boxes.push([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]);
+        boxes.push(...mollweideBoxes(points));
     };
-    for (let column = 0; column < SCREEN_STEPS; column += 1) {
-        for (let row = 0; row < SCREEN_STEPS; row += 1) {
-            const corners = [at(column, row), at(column + 1, row), at(column, row + 1), at(column + 1, row + 1)]
-                .filter(Boolean);
-            if (corners.length) cover(corners);
+    for (let column = 0; column < SCREEN_TILES; column += 1) {
+        for (let row = 0; row < SCREEN_TILES; row += 1) {
+            cover(width * column / SCREEN_TILES, height * row / SCREEN_TILES,
+                width / SCREEN_TILES, height / SCREEN_TILES, 0);
         }
-    }
-    if (!globe) return boxes;
-    const centre = [viewport.longitude, viewport.latitude];
-    const horizon = horizonDegrees(viewState.zoom, height);
-    for (let degrees = 0; degrees < 360; degrees += 1) {
-        const [longitude, latitude] = destinationPoint(centre, degrees * Math.PI / 180, horizon - 0.1);
-        const [x, y] = viewport.project([longitude, latitude]);
-        if (x >= 0 && x <= width && y >= 0 && y <= height) cover([[normalizeLongitude(longitude), latitude]]);
     }
     return boxes;
 }
@@ -345,6 +379,12 @@ async function fetchPayload(url, signal) {
     return JSON.parse(new TextDecoder().decode(buffer));
 }
 
+const SPARE_CHUNKS = 24;
+
+function trimCache(cache, most) {
+    while (cache.size > most) cache.delete(cache.keys().next().value);
+}
+
 async function loadChunk(size, key, cache, signal) {
     const id = `${size}/${key}`;
     // Taken out and put back, so the oldest entry is the least recently used.
@@ -356,6 +396,8 @@ async function loadChunk(size, key, cache, signal) {
         chunk = decodeChunk({ ...payload, size }, id);
     }
     cache.set(id, chunk);
+    // Here too, for a visitor who keeps moving before a view has finished loading.
+    trimCache(cache, MAX_VIEWPORT_CHUNKS + SPARE_CHUNKS);
     return chunk;
 }
 
@@ -377,12 +419,11 @@ function publishedChunks({ coordinates }) {
     };
 }
 
-const SPARE_CHUNKS = 24;
-
 export async function loadGrid(requestedSize, viewState, width, height, cache, signal, options) {
-    const published = publishedChunks(await loadChunk(100, "world", cache, signal));
+    const world = await loadChunk(100, "world", cache, signal);
+    const published = world.published ??= publishedChunks(world);
     const { size, keys } = resolveGrid(requestedSize, viewState, width, height, { ...options, published });
     const chunks = await Promise.all(keys.map(key => loadChunk(size, key, cache, signal)));
-    while (cache.size > keys.length + SPARE_CHUNKS) cache.delete(cache.keys().next().value);
+    trimCache(cache, keys.length + SPARE_CHUNKS);
     return { size, keys, chunks };
 }

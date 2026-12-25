@@ -12,7 +12,7 @@ Each chunk is drawn as its own layer from flat arrays (`decodeChunk`), so moving
 
 The Map / Globe switch (`../components/globe.jsx`) keeps the grid settings, selected cell and place.
 
-- **Visible area.** The globe's `getBounds()` is wrong once its edge is on screen, so chunks come from the ground under a grid of screen points plus the on-screen horizon (`visibleBounds`; the flat map uses the same grid of points). Chunks on the far side are not requested.
+- **Visible area.** The globe's `getBounds()` is wrong once its edge is on screen, so chunks come from small tiles of the screen, split further near the globe's edge (`visibleBounds`, for the flat map too). Chunks on the far side are not requested.
 - **Square size.** The globe's zoom runs 0.5 ahead of the flat map's, so switching can change the size by a step; the selected cell is dropped when it does.
 - **Far side.** Flat squares and 3D columns are cut where their base passes the horizon (`GLOBE_DATA_PROPS`, `GLOBE_COLUMN_PROPS`), so nothing pokes up from behind or can be picked there.
 - **3D.** The globe cannot tilt, so heights show only away from the centre of the screen. Close in, they are scaled down so the tallest column stays below the camera (`maxGlobeHeight`).
@@ -32,7 +32,7 @@ Changes for publication: global aggregation to eight widths, omission of all-NoD
 
 ## Static asset layout
 
-`public/population/world-{100,50,200}km.json.gz` (155, 595 and 39 KB) each hold the whole world. The other widths are `public/population/{width}km/{chunkX}_{chunkY}.bin.gz`. A chunk without source cells has no file; the page never asks for one, because a chunk has a file exactly when a 100 km square inside it has data. Detail chunks use two coordinate bitsets (presence and incomplete coverage) followed by exact little-endian Float64 counts for complete cells. This measured encoding was 48.6% of JSON gzip on the 30 largest real 1 km trial chunks. The browser validates the header and payload length, then reconstructs `[cx, cy, count]` records. Each chunk file includes a one-cell halo from its neighbors, which the page skips. The loader keeps the current view's chunks and up to 24 others, and renders only the current ones.
+`public/population/world-{100,50,200}km.json.gz` (155, 595 and 39 KB) each hold the whole world. The other widths are `public/population/{width}km/{chunkX}_{chunkY}.bin.gz`. A chunk without source cells has no file; the page never asks for one, because a chunk has a file exactly when a 100 km square inside it has data. Detail chunks use two coordinate bitsets (presence and incomplete coverage) followed by exact little-endian Float64 counts for complete cells. This measured encoding was 48.6% of JSON gzip on the 30 largest real 1 km trial chunks. The browser validates the header and payload length, then reconstructs `[cx, cy, count]` records. Each chunk file includes a one-cell halo from its neighbors, which the page skips. The loader keeps the current view's chunks and up to 24 others (never more than 204), and renders only the current ones.
 
 | Width | Primary chunk | Minimum native-display zoom |
 |---:|---:|---:|
